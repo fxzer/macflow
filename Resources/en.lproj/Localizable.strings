@@ -126,6 +126,7 @@
 "打开系统设置" = "Open System Settings";
 "打开项目…" = "Open Project…";
 "显示%@" = "Show %@";
+"显示窗口" = "Show Window";
 "%@菜单" = "%@ Menu";
 "最近项目" = "Recent Projects";
 "暂无最近项目" = "No Recent Projects";
@@ -133,6 +134,7 @@
 "下次录制系统声音" = "Record System Audio Next Time";
 "下次录制麦克风" = "Record Microphone Next Time";
 "下次录制麦克风（%@）" = "Record Microphone Next Time (%@)";
+"当前麦克风：%@" = "Current microphone: %@";
 "退出%@" = "Quit %@";
 "设置…" = "Settings…";
 "偏好设置…" = "Preferences…";
@@ -408,6 +410,7 @@
 "运镜类型" = "Motion Type";
 "系统" = "System";
 "麦克风" = "Microphone";
+"使用引导…" = "Tour…";
 "线性" = "Linear";
 "聚拢" = "Converge";
 "侧滑" = "Side Slide";

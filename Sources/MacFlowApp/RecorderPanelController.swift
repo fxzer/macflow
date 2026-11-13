@@ -269,10 +269,9 @@ final class MacFlowApplicationDelegate: NSObject,
 
     private func rebuildStatusMenu(_ menu: NSMenu) {
         menu.removeAllItems()
-        let applicationName = AppIdentity.displayName
 
         let showApp = NSMenuItem(
-            title: String(format: appLocalized("显示%@"), applicationName),
+            title: appLocalized("显示窗口"),
             action: #selector(showCurrentWindowFromStatusItem(_:)),
             keyEquivalent: ""
         )
@@ -311,19 +310,8 @@ final class MacFlowApplicationDelegate: NSObject,
         menu.addItem(recentRoot)
         menu.addItem(.separator())
 
-        let sound = NSMenuItem(
-            title: appLocalized("导出完成提示音"),
-            action: #selector(toggleExportCompletionSound(_:)),
-            keyEquivalent: ""
-        )
-        sound.target = self
-        sound.state = AppPreferences.isExportCompletionSoundEnabled ? .on : .off
-        menu.addItem(sound)
-
-        menu.addItem(.separator())
-
         let systemAudio = NSMenuItem(
-            title: appLocalized("下次录制系统声音"),
+            title: appLocalized("系统声音"),
             action: #selector(toggleDefaultSystemAudio(_:)),
             keyEquivalent: ""
         )
@@ -337,13 +325,14 @@ final class MacFlowApplicationDelegate: NSObject,
             forKey: CaptureDevicePreferenceKey.microphoneName
         )
         let microphone = NSMenuItem(
-            title: microphoneName.map {
-                String(format: appLocalized("下次录制麦克风（%@）"), $0)
-            } ?? appLocalized("下次录制麦克风"),
+            title: appLocalized("麦克风"),
             action: #selector(toggleDefaultMicrophone(_:)),
             keyEquivalent: ""
         )
         microphone.target = self
+        microphone.toolTip = microphoneName.map {
+            String(format: appLocalized("当前麦克风：%@"), $0)
+        }
         microphone.state = AppPreferences.isDefaultMicrophoneRecordingEnabled
             ? .on : .off
         microphone.isEnabled = canChangeRecordingAudioDefaults
@@ -359,7 +348,7 @@ final class MacFlowApplicationDelegate: NSObject,
         menu.addItem(settings)
 
         let guide = NSMenuItem(
-            title: appLocalized("首次使用引导…"),
+            title: appLocalized("使用引导…"),
             action: #selector(openFirstLaunchGuide(_:)),
             keyEquivalent: ""
         )
@@ -369,7 +358,7 @@ final class MacFlowApplicationDelegate: NSObject,
         menu.addItem(.separator())
 
         let quit = NSMenuItem(
-            title: String(format: appLocalized("退出%@"), applicationName),
+            title: appLocalized("退出"),
             action: #selector(quitFromStatusItem(_:)),
             keyEquivalent: "q"
         )
@@ -379,15 +368,6 @@ final class MacFlowApplicationDelegate: NSObject,
 
     @objc private func showCurrentWindowFromStatusItem(_ sender: NSMenuItem) {
         WindowCoordinator.bringCurrentWindowFront()
-    }
-
-    @objc private func toggleExportCompletionSound(_ sender: NSMenuItem) {
-        let enabled = !AppPreferences.isExportCompletionSoundEnabled
-        UserDefaults.standard.set(
-            enabled,
-            forKey: AppPreferences.exportCompletionSoundEnabledKey
-        )
-        sender.state = enabled ? .on : .off
     }
 
     private var canChangeRecordingAudioDefaults: Bool {
