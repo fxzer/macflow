@@ -126,7 +126,10 @@
 "打开系统设置" = "Open System Settings";
 "打开项目…" = "Open Project…";
 "显示%@" = "Show %@";
-"显示窗口" = "Show Window";
+"显示控制条" = "Show Controls";
+"显示编辑器" = "Show Editor";
+"查看结果" = "View Result";
+"打开授权" = "Open Permissions";
 "%@菜单" = "%@ Menu";
 "最近项目" = "Recent Projects";
 "暂无最近项目" = "No Recent Projects";

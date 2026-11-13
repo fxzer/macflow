@@ -577,6 +577,22 @@ enum WindowCoordinator {
         }
     }
 
+    static func currentWindowActionTitle() -> String {
+        if permissionWindowController?.isManualGuideActive == true {
+            return appLocalized("打开授权")
+        }
+        if model?.phase == .recordingComplete {
+            return appLocalized("查看结果")
+        }
+        if activeEditorModel != nil {
+            return appLocalized("显示编辑器")
+        }
+        if model?.showsRequiredPermissionGate == true {
+            return appLocalized("打开授权")
+        }
+        return appLocalized("显示控制条")
+    }
+
     static func prepareExternalProjectPresentation() {
         guard let visibleFrame = systemMainScreen()?.visibleFrame else { return }
         if editorWindowController.moveVisibleWindow(to: visibleFrame) {

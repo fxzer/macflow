@@ -271,7 +271,7 @@ final class MacFlowApplicationDelegate: NSObject,
         menu.removeAllItems()
 
         let showApp = NSMenuItem(
-            title: appLocalized("显示窗口"),
+            title: WindowCoordinator.currentWindowActionTitle(),
             action: #selector(showCurrentWindowFromStatusItem(_:)),
             keyEquivalent: ""
         )
