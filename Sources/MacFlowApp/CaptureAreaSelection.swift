@@ -235,7 +235,7 @@ final class CaptureAreaSelectionView: NSView {
         }
         sizeWell.wantsLayer = true
         sizeWell.layer?.backgroundColor = RecorderStyle.chromeNSColor.withAlphaComponent(0.09).cgColor
-        sizeWell.layer?.cornerCurve = .continuous
+        sizeWell.layer?.cornerCurve = .circular
         controlCard.addSubview(sizeWell)
         controlCard.addSubview(presetSelection)
 
@@ -425,13 +425,13 @@ final class CaptureAreaSelectionView: NSView {
 
         // One row on one surface: shapes, size, then the two actions. Nothing
         // is boxed or ruled off; the groups are told apart by spacing alone.
-        let presetOrigins: [CGFloat] = [12, 60, 108, 156, 204]
+        let presetOrigins: [CGFloat] = [8, 58, 108, 158, 208]
         for (button, origin) in zip(presetButtons, presetOrigins) {
             button.frame = CGRect(
                 x: origin * scale,
-                y: 14 * scale,
-                width: 46 * scale,
-                height: 32 * scale
+                y: 8 * scale,
+                width: 48 * scale,
+                height: 44 * scale
             )
             button.updateScale(scale)
         }
@@ -442,23 +442,23 @@ final class CaptureAreaSelectionView: NSView {
         [widthCaption, heightCaption].forEach { $0.isHidden = true }
         // Typing a size and pressing Return applies it; no button is needed.
         applySizeButton.isHidden = true
-        sizeWell.frame = CGRect(x: 262 * scale, y: 14 * scale, width: 172 * scale, height: 32 * scale)
-        sizeWell.layer?.cornerRadius = 16 * scale
-        widthField.frame = CGRect(x: 270 * scale, y: 14 * scale, width: 60 * scale, height: 28 * scale)
-        dimensionLinkButton.frame = CGRect(x: 334 * scale, y: 16 * scale, width: 28 * scale, height: 28 * scale)
-        heightField.frame = CGRect(x: 366 * scale, y: 14 * scale, width: 60 * scale, height: 28 * scale)
-        cancelButton.frame = CGRect(x: 444 * scale, y: 8 * scale, width: 62 * scale, height: 44 * scale)
-        confirmButton.frame = CGRect(x: 510 * scale, y: 8 * scale, width: 124 * scale, height: 44 * scale)
+        sizeWell.frame = CGRect(x: 268 * scale, y: 8 * scale, width: 172 * scale, height: 44 * scale)
+        sizeWell.layer?.cornerRadius = sizeWell.bounds.height / 2
+        widthField.frame = CGRect(x: 276 * scale, y: 14 * scale, width: 60 * scale, height: 32 * scale)
+        dimensionLinkButton.frame = CGRect(x: 340 * scale, y: 16 * scale, width: 28 * scale, height: 28 * scale)
+        heightField.frame = CGRect(x: 372 * scale, y: 14 * scale, width: 60 * scale, height: 32 * scale)
+        cancelButton.frame = CGRect(x: 452 * scale, y: 8 * scale, width: 62 * scale, height: 44 * scale)
+        confirmButton.frame = CGRect(x: 522 * scale, y: 8 * scale, width: 112 * scale, height: 44 * scale)
 
         controlCard.layer?.cornerRadius = 30 * scale
-        controlCard.layer?.cornerCurve = .continuous
+        controlCard.layer?.cornerCurve = .circular
         controlCard.layer?.borderWidth = scale
         controlCard.layer?.shadowRadius = 22 * scale
         controlCard.layer?.shadowOffset = CGSize(width: 0, height: -10 * scale)
         widthCaption.font = .systemFont(ofSize: 11.5 * scale, weight: .medium)
         heightCaption.font = .systemFont(ofSize: 11.5 * scale, weight: .medium)
-        widthField.font = .monospacedDigitSystemFont(ofSize: 14 * scale, weight: .semibold)
-        heightField.font = .monospacedDigitSystemFont(ofSize: 14 * scale, weight: .semibold)
+        widthField.font = .monospacedDigitSystemFont(ofSize: 13 * scale, weight: .semibold)
+        heightField.font = .monospacedDigitSystemFont(ofSize: 13 * scale, weight: .semibold)
         widthField.layer?.cornerRadius = 8 * scale
         heightField.layer?.cornerRadius = 8 * scale
         widthField.layer?.borderWidth = 0

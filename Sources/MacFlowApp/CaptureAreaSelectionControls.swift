@@ -12,7 +12,7 @@ final class AreaPresetSelectionView: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         selectionLayer.backgroundColor = RecorderStyle.selectionNSColor.cgColor
-        selectionLayer.cornerCurve = .continuous
+        selectionLayer.cornerCurve = .circular
         layer?.addSublayer(selectionLayer)
         setAccessibilityElement(false)
     }
@@ -119,10 +119,10 @@ final class AreaPresetButton: CaptureSelectionNativeButton {
         layoutScale = scale
         captureKeyboardFocusLineWidth = 1.5 * scale
         // A ratio is its own name; the pill needs no pictogram beside it.
-        captionLabel.font = .systemFont(ofSize: 12 * scale, weight: .semibold)
+        captionLabel.font = .systemFont(ofSize: 13 * scale, weight: .semibold)
         symbolView.image = nil
         symbolView.isHidden = true
-        layer?.cornerCurve = .continuous
+        layer?.cornerCurve = .circular
         updateAppearance()
         needsLayout = true
     }
@@ -138,10 +138,11 @@ final class AreaPresetButton: CaptureSelectionNativeButton {
         let scale = layoutScale
         layer?.cornerRadius = bounds.height / 2
         symbolView.frame = .zero
-        let lineHeight = 16 * scale
+        let lineHeight = min(bounds.height, ceil(captionLabel.cell?.cellSize.height
+            ?? captionLabel.intrinsicContentSize.height))
         captionLabel.frame = CGRect(
             x: 2 * scale,
-            y: (bounds.height - lineHeight) / 2,
+            y: floor((bounds.height - lineHeight) / 2),
             width: bounds.width - 4 * scale,
             height: lineHeight
         )
@@ -201,8 +202,7 @@ final class AreaActionButton: CaptureSelectionNativeButton {
         layoutScale = scale
         captureKeyboardFocusLineWidth = 1.5 * scale
         buttonTitleLabel.font = .systemFont(ofSize: (plain ? 12 : 13) * scale, weight: .semibold)
-        layer?.cornerRadius = 22 * scale
-        layer?.cornerCurve = .continuous
+        layer?.cornerCurve = .circular
         layer?.borderWidth = 0
         layer?.shadowRadius = 2 * scale
         layer?.shadowOffset = CGSize(width: 0, height: -scale)
@@ -235,6 +235,7 @@ final class AreaActionButton: CaptureSelectionNativeButton {
     }
 
     override func layout() {
+        layer?.cornerRadius = bounds.height / 2
         super.layout()
         guard bounds.width > 0, bounds.height > 0 else {
             buttonTitleLabel.frame = .zero
