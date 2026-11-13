@@ -433,16 +433,7 @@ private struct RecordingCompletionCard: View {
                 }
                 .buttonStyle(RecorderPillButtonStyle(kind: .soft))
                 .accessibilityIdentifier("recording.completion.save")
-                Button { model.editCompletedRecording() } label: {
-                    HStack(spacing: 6) {
-                        Text("进入编辑").lineLimit(1).minimumScaleFactor(0.8)
-                        Image(systemName: "arrow.right").font(.system(size: 11, weight: .bold))
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(RecorderPillButtonStyle(kind: .primary))
-                .keyboardShortcut(.defaultAction)
-                .accessibilityIdentifier("recording.completion.edit")
+
                 Button(action: export) {
                     Text(appLocalized("导出成片"))
                         .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
@@ -450,6 +441,14 @@ private struct RecordingCompletionCard: View {
                 .buttonStyle(RecorderPillButtonStyle(kind: .soft))
                 .help(appLocalized("导出成片"))
                 .accessibilityIdentifier("recording.completion.export")
+
+                Button { model.editCompletedRecording() } label: {
+                    Text("进入编辑")
+                        .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(RecorderPillButtonStyle(kind: .primary))
+                .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("recording.completion.edit")
             }
             .frame(height: RecordingCompletionLayout.actionHeight)
             .disabled(model.isResolvingCompletedRecording)
