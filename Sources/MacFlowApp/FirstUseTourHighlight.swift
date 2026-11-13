@@ -16,7 +16,7 @@ struct FirstUseTourHighlight: Equatable {
     }
 
     static let recorderSources = Self(radius: 20, continuous: false, segments: 4, spacing: 2, inset: 2)
-    static let recorderInputs = Self(radius: 20, continuous: false, segments: 3, spacing: 0, inset: 2)
+    static let recorderInputs = Self(radius: 22, continuous: false, segments: 3, spacing: 6, inset: 0)
 
     func path(in bounds: CGRect) -> CGPath {
         let rect = bounds.insetBy(dx: inset, dy: inset)
