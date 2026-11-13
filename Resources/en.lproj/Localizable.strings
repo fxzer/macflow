@@ -1957,3 +1957,24 @@
 "取消录制倒计时" = "Cancel recording countdown";
 "重试录制" = "Retry recording";
 "恢复默认" = "Reset";
+
+/* 快速录制与跨屏选区 */
+"录制倒计时" = "Recording countdown";
+"1 秒" = "1 second";
+"3 秒" = "3 seconds";
+"取消准备录制" = "Cancel recording preparation";
+"选择屏幕并录制" = "Select a display and record";
+"选择窗口并录制" = "Select a window and record";
+"框选区域并录制" = "Select an area and record";
+"选择设备并录制" = "Select a device and record";
+"单击窗口开始录制" = "Click a window to start recording";
+"单击此屏幕开始录制" = "Click this display to start recording";
+"在任意屏幕拖动选择区域" = "Drag on any display to select an area";
+"按 Enter 开始录制" = "Press Enter to start recording";
+"按 Enter 开始录制，按 Esc 取消" = "Press Enter to record, Esc to cancel";
+"在任意屏幕拖动选择录制区域，按 Esc 取消" = "Drag on any display to select an area, Esc to cancel";
+"上次显示器不可用，请单击要录制的屏幕" = "The previous display is unavailable. Click a display to record.";
+"上次窗口不可用，请单击要录制的窗口" = "The previous window is unavailable. Click a window to record.";
+"上次区域不可用，请重新框选" = "The previous area is unavailable. Select an area again.";
+"上次设备未连接，请重新选择" = "The previous device is disconnected. Select a device again.";
+"默认录制鼠标所在屏幕。单击窗口即可开始；区域可在任意屏幕拖框，按 Enter 开始。下次可一键复用目标。" = "By default, record the display under your pointer. Click a window to record, or drag an area on any display and press Enter. Reuse your target with one click next time.";

@@ -1,0 +1,143 @@
+import XCTest
+import RecorderCore
+@testable import MacFlowApp
+
+final class RecordingTargetPreferencesTests: XCTestCase {
+    func testModesDoNotOverwriteEachOtherAndMigrateOldTarget() throws {
+        let suite = "MacFlowTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let display = CaptureSelectionTarget.display(id: 1, name: "Screen")
+        let window = CaptureSelectionTarget.window(id: 2, name: "Editor", applicationBundleIdentifier: "test.editor", applicationName: "Editor")
+        let area = CaptureSelectionTarget.area(displayID: 1, displayName: "Screen", rect: NormalizedRect(x: 0.1, y: 0.2, width: 0.5, height: 0.4))
+        let device = CaptureSelectionTarget.device(id: "phone", name: "Phone")
+        defaults.set(try JSONEncoder().encode(window), forKey: "recording.quick-target.v1")
+        for target in [display, area, device] { RecordingTargetPreferences.remember(target, defaults: defaults) }
+        for target in [display, window, area, device] {
+            XCTAssertEqual(RecordingTargetPreferences.target(for: target.source, defaults: defaults), target)
+        }
+        XCTAssertNil(defaults.object(forKey: "recording.quick-target.v1"))
+    }
+
+    func testAreaToolbarStaysInsideAvailableScreenAtAllEdges() {
+        for available in [CGRect(x: -1920, y: 30, width: 1920, height: 1050),
+                          CGRect(x: 0, y: 0, width: 800, height: 600)] {
+            let scale = CaptureAreaSelectionLayout.scale(in: available, preferred: 0.85)
+            for selection in [CGRect(x: available.minX, y: available.minY, width: 100, height: 80),
+                              CGRect(x: available.maxX - 100, y: available.maxY - 80, width: 100, height: 80),
+                              available] {
+                let toolbar = CaptureAreaSelectionLayout.toolbarFrame(for: selection, in: available, scale: scale)
+                XCTAssertTrue(available.contains(toolbar), "工具栏越过可视边界：\(toolbar)")
+            }
+        }
+    }
+
+    func testCountdownDefaultsAndDisabledValue() throws {
+        let suite = "MacFlowTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(RecordingTargetPreferences.countdownSeconds(defaults: defaults), 3)
+        for value in [0, 1, 3] {
+            defaults.set(value, forKey: RecordingTargetPreferences.countdownKey)
+            XCTAssertEqual(RecordingTargetPreferences.countdownSeconds(defaults: defaults), value)
+        }
+        defaults.set(-1, forKey: RecordingTargetPreferences.countdownKey)
+        XCTAssertEqual(RecordingTargetPreferences.countdownSeconds(defaults: defaults), 3)
+    }
+}
+
+@MainActor
+final class CaptureSetupFlowTests: XCTestCase {
+    private func controller(_ presenter: SelectorSpy) -> CaptureSetupController {
+        CaptureSetupController(presenter: presenter, providers: CaptureSetupProviders(
+            displays: { [CaptureDisplay(id: 1, name: "Screen", width: 1920, height: 1080, refreshRate: 60)] },
+            windows: { [] }, screenDevices: { [] },
+            readiness: { fps, codec, _ in
+                CaptureReadiness(hasScreenRecordingPermission: true, availableDiskBytes: nil,
+                    estimatedOneMinuteBytes: 1, displayRefreshRate: 60, targetFrameRate: fps, captureCodec: codec)
+            }, hasScreenRecordingPermission: { true }
+        ), isDesignReview: false)
+    }
+
+    func testCancelledRegionRestoresPreviousDisplayAndIgnoresLateCompletion() async throws {
+        let spy = SelectorSpy()
+        let setup = controller(spy)
+        let original = CaptureSelectionTarget.display(id: 1, name: "Screen")
+        let restored = await setup.restoreQuickRecordingTarget(original)
+        XCTAssertTrue(restored)
+        setup.selectSource(.area)
+        let token = try XCTUnwrap(setup.selectionToken)
+        let callback = try XCTUnwrap(spy.areaCompletion)
+        callback(token, .cancelled)
+        XCTAssertEqual(setup.target, original)
+        callback(token, .selected(CaptureAreaSelectionResult(
+            display: CaptureDisplayIdentity(id: 1, name: "Screen"),
+            rect: NormalizedRect(x: 0, y: 0, width: 0.5, height: 0.5))))
+        XCTAssertEqual(setup.target, original)
+    }
+
+    func testUnavailableOrObsoleteRestoreDoesNotChangeTarget() async {
+        let setup = controller(SelectorSpy())
+        let target = CaptureSelectionTarget.display(id: 1, name: "Screen")
+        let initial = await setup.restoreQuickRecordingTarget(target)
+        XCTAssertTrue(initial)
+        let stale = await setup.restoreQuickRecordingTarget(.display(id: 99, name: "Gone"))
+        XCTAssertFalse(stale)
+        let obsolete = await setup.restoreQuickRecordingTarget(
+            .area(displayID: 1, displayName: "Screen", rect: NormalizedRect(x: 0, y: 0, width: 1, height: 1)),
+            isCurrent: { false })
+        XCTAssertFalse(obsolete)
+        let empty = await setup.restoreQuickRecordingTarget(
+            .area(displayID: 1, displayName: "Screen", rect: NormalizedRect(x: 1, y: 0, width: 0, height: 1)))
+        XCTAssertFalse(empty)
+        XCTAssertEqual(setup.target, target)
+    }
+
+    func testSelectionStartsOnceAndCountdownCancelKeepsTarget() throws {
+        let spy = SelectorSpy()
+        let setup = controller(spy)
+        var starts = 0
+        setup.onStartRequested = { starts += 1 }
+        setup.selectSource(.display)
+        let token = try XCTUnwrap(setup.selectionToken)
+        let display = try XCTUnwrap(setup.availableDisplays.first)
+        spy.onDisplayStart?(display, token)
+        spy.onDisplayStart?(display, token)
+        XCTAssertEqual(starts, 1)
+        setup.presentCountdown()
+        XCTAssertFalse(setup.hasActiveSelection)
+        XCTAssertEqual(spy.countdownPresentations, 1)
+        setup.cancelCountdown()
+        XCTAssertEqual(setup.target, .display(id: 1, name: "Screen"))
+    }
+}
+
+@MainActor
+private final class SelectorSpy: CaptureSetupSelectorPresenting {
+    var onDisplaySelect: ((CaptureDisplay, CaptureSelectionToken) -> Void)?
+    var onDisplayStart: ((CaptureDisplay, CaptureSelectionToken) -> Void)?
+    var onDisplayCancel: ((CaptureSelectionToken) -> Void)?
+    var onWindowSelect: ((CaptureWindowInfo, CaptureSelectionToken) -> Void)?
+    var onWindowUnlock: ((CaptureSelectionToken) -> Void)?
+    var onWindowStart: ((CaptureWindowInfo, CaptureSelectionToken) -> Void)?
+    var onWindowCancel: ((CaptureSelectionToken) -> Void)?
+    var onDeviceSelect: ((CaptureDeviceInfo, CaptureSelectionToken) -> Void)?
+    var onDeviceStart: ((CaptureDeviceInfo, CaptureSelectionToken) -> Void)?
+    var onDeviceCancel: ((CaptureSelectionToken) -> Void)?
+    var onDeviceRefresh: (() -> Void)?
+    var onAreaSelectionChanged: ((NormalizedRect?) -> Void)?
+    var areaCompletion: ((CaptureSelectionToken, CaptureAreaSelectionOutcome) -> Void)?
+    var countdownPresentations = 0
+    func startDisplay(displays: [CaptureDisplay], token: CaptureSelectionToken) {}
+    func startWindow(token: CaptureSelectionToken) {}
+    func startArea(displayID: UInt32?, displays: [CaptureDisplay], token: CaptureSelectionToken,
+                   completion: @escaping (CaptureSelectionToken, CaptureAreaSelectionOutcome) -> Void) {
+        areaCompletion = completion
+    }
+    func startDevice(devices: [CaptureDeviceInfo], displayID: UInt32?, token: CaptureSelectionToken) {}
+    func startCurrentSelection() {}
+    func updateScreenDevices(_ devices: [CaptureDeviceInfo]) {}
+    func stopAll() {}
+    func beginRecordingPresentation(configuration: CaptureConfiguration) { countdownPresentations += 1 }
+    func updateWindowRecordingGeometry(_ geometry: CaptureWindowGeometry?) {}
+}

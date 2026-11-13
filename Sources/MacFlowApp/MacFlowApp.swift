@@ -563,7 +563,12 @@ enum WindowCoordinator {
         ] as? NSNumber)?.uint32Value
     }
 
-    static func bringCurrentWindowFront() {
+    static func bringCurrentWindowFront(activatingRecorder: Bool = true) {
+        // 倒计时只显示录制条；独立编辑器打开时也不切走目标窗口。
+        if !activatingRecorder {
+            recorderPanelController?.bringToFront(activating: false)
+            return
+        }
         if permissionWindowController?.isManualGuideActive == true {
             permissionWindowController?.bringToFront()
         } else if model?.phase == .recordingComplete {
@@ -573,7 +578,7 @@ enum WindowCoordinator {
         } else if model?.showsRequiredPermissionGate == true {
             permissionWindowController?.bringToFront()
         } else {
-            recorderPanelController?.bringToFront()
+            recorderPanelController?.bringToFront(activating: activatingRecorder)
         }
     }
 

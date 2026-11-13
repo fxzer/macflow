@@ -35,11 +35,6 @@ final class CaptureDisplaySelector {
             }
         }
         installKeyMonitor()
-        // With one display there is nothing to choose between: frame it at
-        // once so the island already offers the take.
-        if panels.count == 1, let only = panels.first?.display {
-            DispatchQueue.main.async { [weak self] in self?.select(only, token: token) }
-        }
         makePointerScreenKey()
     }
 
@@ -121,6 +116,13 @@ final class CaptureDisplaySelector {
         selectedDisplayID = display.id
         updateSelection()
         onSelect?(display, token)
+        startSelectedDisplay(token: token)
+    }
+
+    func confirmCurrentSelection() {
+        guard let token = activeToken,
+              let panel = panels.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) else { return }
+        select(panel.display, token: token)
     }
 
     private func startSelectedDisplay(token: CaptureSelectionToken) {
@@ -300,7 +302,7 @@ private struct DisplaySelectionOverlay: View {
                 // Selection changes the action in place, never pushes the
                 // outer island wider while the inner pill is releasing.
                 ZStack {
-                    Text(appLocalized("选择此显示器"))
+                    Text(appLocalized("单击此屏幕开始录制"))
                         .opacity(selected ? 0 : 1)
                     HStack(spacing: 8) {
                         Circle().fill(.white).frame(width: 8, height: 8)
@@ -313,7 +315,7 @@ private struct DisplaySelectionOverlay: View {
             }
             .buttonStyle(RecorderPillButtonStyle(kind: selected ? .record : .primary))
             .animation(RecorderMotion.fade, value: selected)
-            .accessibilityLabel(appLocalized(selected ? "开始录制" : "选择此显示器"))
+            .accessibilityLabel(appLocalized(selected ? "开始录制" : "单击此屏幕开始录制"))
         }
         .padding(8)
         .foregroundStyle(RecorderStyle.ink)

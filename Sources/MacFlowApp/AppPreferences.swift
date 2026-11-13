@@ -340,8 +340,6 @@ enum AppPreferences {
         "editor.sticker.last-used-creation-defaults.v1"
     private static let zoomCreationScaleKey =
         "editor.zoom.last-used-creation-scale.v1"
-    private static let quickRecordingTargetKey =
-        "recording.quick-target.v1"
     private static let recordingHotKeyShortcutKey =
         "recording.quick-hotkey.v1"
     private static let recordingCodecKey = "recording.defaults.codec"
@@ -575,18 +573,6 @@ enum AppPreferences {
     static func setRecordingHotKeyShortcut(_ shortcut: RecordingHotKeyShortcut) {
         guard let data = try? JSONEncoder().encode(shortcut) else { return }
         UserDefaults.standard.set(data, forKey: recordingHotKeyShortcutKey)
-    }
-
-    static var quickRecordingTarget: CaptureSelectionTarget? {
-        guard let data = UserDefaults.standard.data(forKey: quickRecordingTargetKey) else {
-            return nil
-        }
-        return try? JSONDecoder().decode(CaptureSelectionTarget.self, from: data)
-    }
-
-    static func rememberQuickRecordingTarget(_ target: CaptureSelectionTarget) {
-        guard let data = try? JSONEncoder().encode(target) else { return }
-        UserDefaults.standard.set(data, forKey: quickRecordingTargetKey)
     }
 
     static func applyingRecordingDefaults(to configuration: CaptureConfiguration) -> CaptureConfiguration {

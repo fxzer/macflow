@@ -36,6 +36,11 @@ let package = Package(
                 ]),
             ]
         ),
+        .testTarget(
+            name: "MacFlowAppTests",
+            dependencies: ["MacFlowApp"],
+            path: "Tests/MacFlowAppTests"
+        ),
     ],
     swiftLanguageModes: [.v6]
 )

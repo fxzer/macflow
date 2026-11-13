@@ -868,6 +868,7 @@ extension AppModel {
         guard phase == .setup else { return }
         cancelQuickRecordingCountdown()
         RecorderPopoverPresenter.shared.dismiss()
+        recordingTargetNotice = nil
         guard hasRequiredRecordingPermissions else {
             captureSetup.stopPresentation()
             beginRequiredPermissionOnboardingIfNeeded()

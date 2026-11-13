@@ -243,9 +243,9 @@ final class CaptureWindowSelector {
                 return nil
             }
             let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            if modifiers.contains(.command),
-               event.charactersIgnoringModifiers?.lowercased() == "r" {
-                self?.startSelectedWindow(token: token)
+            if event.keyCode == 36 || (modifiers.contains(.command)
+                && event.charactersIgnoringModifiers?.lowercased() == "r") {
+                self?.confirmCurrentSelection()
                 return nil
             }
             return event
@@ -360,6 +360,15 @@ final class CaptureWindowSelector {
         return nil
     }
 
+    func confirmCurrentSelection() {
+        guard let token = activeToken else { return }
+        if selectedWindowID == nil, hoveredWindow != nil {
+            handleSelectionClick(at: NSEvent.mouseLocation, token: token)
+        } else {
+            startSelectedWindow(token: token)
+        }
+    }
+
     private func startSelectedWindow(token: CaptureSelectionToken) {
         guard activeToken == token else { return }
         guard let selectedWindow else { return }
@@ -427,7 +436,7 @@ final class CaptureWindowSelector {
         guard activeToken == click.token,
               selectionClickGeneration == click.generation,
               selectedWindowID == window.id else { return }
-        updateOverlays(for: window, targetFrameOverride: geometry.frame)
+        startSelectedWindow(token: click.token)
     }
 
     private func isClickTargetStillValid(_ click: PendingSelectionClick) -> Bool {
@@ -721,7 +730,7 @@ private final class WindowSelectionOverlayView: NSView {
         startButton.layer?.backgroundColor = (selectionLocked
             ? captureSelectionPlatinumNSColor : RecorderStyle.chromeNSColor.withAlphaComponent(0.1)).cgColor
         let startTitle = NSMutableAttributedString(string: selectionLocked
-            ? "●  " + appLocalized("开始录制（窗口选择）") : appLocalized("单击窗口以锁定"), attributes: [
+            ? "●  " + appLocalized("开始录制（窗口选择）") : appLocalized("单击窗口开始录制"), attributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
             .foregroundColor: selectionLocked ? NSColor.white : captureSelectionInkNSColor.withAlphaComponent(0.56)])
         if selectionLocked {

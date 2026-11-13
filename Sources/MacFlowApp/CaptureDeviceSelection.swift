@@ -97,6 +97,11 @@ final class IOSDeviceCaptureSelector {
         )
     }
 
+    func confirmCurrentSelection() {
+        guard let token = activeToken else { return }
+        startSelectedDevice(token: token)
+    }
+
     private func startSelectedDevice(token: CaptureSelectionToken) {
         guard activeToken == token else { return }
         guard let selectedDeviceID,
@@ -121,8 +126,8 @@ final class IOSDeviceCaptureSelector {
                 return nil
             }
             let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            if modifiers.contains(.command),
-               event.charactersIgnoringModifiers?.lowercased() == "r" {
+            if event.keyCode == 36 || (modifiers.contains(.command)
+                && event.charactersIgnoringModifiers?.lowercased() == "r") {
                 guard let token = self?.activeToken else { return nil }
                 self?.startSelectedDevice(token: token)
                 return nil

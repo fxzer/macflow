@@ -607,6 +607,7 @@ private struct SettingsEditorMiniature: View {
 /// viewfinder, the recording bar with the default inputs, and the floating
 /// camera in the chosen shape. Controls underneath change the scene.
 struct SettingsRecordingPage: View {
+    @AppStorage(RecordingTargetPreferences.countdownKey) private var countdownSeconds = 3
     @Binding var recordsSystemAudio: Bool
     @Binding var recordsMicrophone: Bool
     let microphoneName: String
@@ -666,6 +667,19 @@ struct SettingsRecordingPage: View {
                 )
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(appLocalized("悬浮窗形状"))
+            }
+
+            SettingsControlLine(title: "录制倒计时") {
+                SettingsSegmented(
+                    options: RecordingCountdownDelay.allCases,
+                    selection: Binding(
+                        get: { RecordingCountdownDelay(rawValue: countdownSeconds) ?? .standard },
+                        set: { countdownSeconds = $0.rawValue }
+                    ),
+                    label: { appLocalized($0.label) }
+                )
+                .frame(width: 198)
+                .accessibilityIdentifier("settings.recording.countdown")
             }
 
             SettingsControlLine(title: "全局录制快捷键") {

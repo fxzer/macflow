@@ -4,400 +4,31 @@ import RecorderCore
 import ScreenCaptureKit
 import SwiftUI
 
-@MainActor
-final class CaptureAreaSelector {
-    private var selectionWindow: NSWindow?
-    private var recordingOverlayWindow: NSWindow?
-    private var activeToken: CaptureSelectionToken?
-    private var completion: ((CaptureSelectionToken, CaptureAreaSelectionOutcome) -> Void)?
-    private var escapeKeyMonitor: Any?
-    private var screenParametersObserver: NSObjectProtocol?
-    private var activeDisplay: CaptureDisplayIdentity?
-    private var availableDisplays: [CaptureDisplay] = []
-    private var activeSelectionChanged: ((NormalizedRect?) -> Void)?
-    private let transition = CaptureSelectionTransition()
-    /// Set by the presenter; forwarded to the selection view so a settled
-    /// drag publishes or invalidates the area draft immediately.
-    var onSelectionChanged: ((NormalizedRect?) -> Void)?
-
-    func start(
-        on displayID: UInt32?,
-        displays: [CaptureDisplay],
-        token: CaptureSelectionToken,
-        completion: @escaping (CaptureSelectionToken, CaptureAreaSelectionOutcome) -> Void,
-        onSelectionChanged: ((NormalizedRect?) -> Void)? = nil
-    ) {
-        cancel()
-        hideRecordingOverlay()
-        let screens = NSScreen.screens
-        guard let screen = AppKitCaptureDisplayResolver.resolveScreen(requestedID: displayID),
-              let resolvedDisplay = AppKitCaptureDisplayResolver.identity(for: screen) else {
-            completion(token, .displayUnavailable(requestedID: displayID))
-            return
-        }
-
-        availableDisplays = connectedDisplayChoices(from: displays, screens: screens)
-        includeDisplay(resolvedDisplay, on: screen)
-        activeToken = token
-        self.completion = completion
-        activeDisplay = resolvedDisplay
-        activeSelectionChanged = onSelectionChanged ?? self.onSelectionChanged
-        observeScreenParameters()
-
-        escapeKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
-            [weak self] event in
-            guard event.keyCode == 53 else { return event }
-            self?.complete(with: nil, token: token)
-            return nil
-        }
-        presentSelectionWindow(on: screen, display: resolvedDisplay, token: token)
-    }
-
-    private func presentSelectionWindow(
-        on screen: NSScreen,
-        display: CaptureDisplayIdentity,
-        token: CaptureSelectionToken
-    ) {
-        let view = CaptureAreaSelectionView(frame: CGRect(origin: .zero, size: screen.frame.size))
-        view.onComplete = { [weak self] selection in
-            self?.complete(with: selection, token: token)
-        }
-        view.onSelectionChanged = activeSelectionChanged
-        view.onDisplaySelected = { [weak self] displayID in
-            self?.switchDisplay(to: displayID)
-        }
-        view.updateDisplays(availableDisplays, selectedDisplay: display)
-
-        let window = CaptureAreaSelectionWindow(
-            contentRect: screen.frame,
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false,
-            screen: screen
-        )
-        // Screen-relative NSWindow initialization can offset secondary displays.
-        // Anchor both the window and its drawing canvas in the resolved screen.
-        window.setFrame(screen.frame, display: false)
-        window.isReleasedWhenClosed = false
-        view.autoresizingMask = [.width, .height]
-        window.contentView = view
-        window.appearance = nil
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.hasShadow = false
-        window.hidesOnDeactivate = false
-        window.ignoresMouseEvents = false
-        window.acceptsMouseMovedEvents = true
-        window.level = CaptureWindowLevelPolicy.level(for: .selectionOverlay)
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        window.sharingType = .readOnly
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        selectionWindow = window
-        transition.present(window)
-        window.makeKeyAndOrderFront(nil)
-        window.makeFirstResponder(view)
-    }
-
-    private func switchDisplay(to requestedID: UInt32) {
-        guard let token = activeToken, let currentDisplay = activeDisplay else { return }
-        let screens = NSScreen.screens
-        availableDisplays = connectedDisplayChoices(from: availableDisplays, screens: screens)
-        guard availableDisplays.contains(where: { $0.id == requestedID }),
-              let screen = AppKitCaptureDisplayResolver.resolveScreen(requestedID: requestedID),
-              let display = AppKitCaptureDisplayResolver.identity(for: screen) else {
-            if let currentScreen = AppKitCaptureDisplayResolver.resolveScreen(
-                requestedID: currentDisplay.id
-            ), let stillActive = AppKitCaptureDisplayResolver.identity(for: currentScreen) {
-                includeDisplay(stillActive, on: currentScreen)
-                (selectionWindow?.contentView as? CaptureAreaSelectionView)?
-                    .updateDisplays(availableDisplays, selectedDisplay: stillActive)
-            } else {
-                reportDisplayUnavailable(currentDisplay.id, token: token)
-            }
-            return
-        }
-
-        guard display.id != activeDisplay?.id else {
-            (selectionWindow?.contentView as? CaptureAreaSelectionView)?
-                .updateDisplays(availableDisplays, selectedDisplay: display)
-            return
-        }
-        guard let oldWindow = selectionWindow else { return }
-
-        (oldWindow.contentView as? CaptureAreaSelectionView)?.onSelectionChanged?(nil)
-        (oldWindow.contentView as? CaptureAreaSelectionView)?.prepareForRetirement()
-        (oldWindow as? CaptureAreaSelectionWindow)?.retiring = true
-        transition.retire([oldWindow], animated: false)
-
-        activeDisplay = display
-        presentSelectionWindow(on: screen, display: display, token: token)
-    }
-
-    private func observeScreenParameters() {
-        guard screenParametersObserver == nil else { return }
-        screenParametersObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didChangeScreenParametersNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.screenParametersDidChange()
-            }
-        }
-    }
-
-    private func screenParametersDidChange() {
-        guard let token = activeToken, let activeDisplay else { return }
-        let screens = NSScreen.screens
-        guard let screen = AppKitCaptureDisplayResolver.resolveScreen(
-            requestedID: activeDisplay.id
-        ), let display = AppKitCaptureDisplayResolver.identity(for: screen) else {
-            reportDisplayUnavailable(activeDisplay.id, token: token)
-            return
-        }
-
-        availableDisplays = connectedDisplayChoices(from: availableDisplays, screens: screens)
-        includeDisplay(display, on: screen)
-        self.activeDisplay = display
-        if let window = selectionWindow {
-            if window.frame != screen.frame {
-                (window.contentView as? CaptureAreaSelectionView)?
-                    .resetSelectionForDisplayResize(to: screen.frame.size)
-                window.setFrame(screen.frame, display: true)
-            }
-            (window.contentView as? CaptureAreaSelectionView)?
-                .updateDisplays(availableDisplays, selectedDisplay: display)
-        }
-    }
-
-    private func connectedDisplayChoices(
-        from suppliedDisplays: [CaptureDisplay],
-        screens: [NSScreen]
-    ) -> [CaptureDisplay] {
-        let suppliedByID = Dictionary(
-            suppliedDisplays.map { ($0.id, $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        return CaptureDisplay.available(screens: screens).map { display in
-            suppliedByID[display.id] ?? display
-        }
-    }
-
-    private func includeDisplay(_ display: CaptureDisplayIdentity, on screen: NSScreen) {
-        guard !availableDisplays.contains(where: { $0.id == display.id }) else { return }
-        let choice = CaptureDisplay.available(screens: [screen]).first ?? CaptureDisplay(
-            id: display.id,
-            name: display.name,
-            width: max(Int(screen.frame.width.rounded()), 1),
-            height: max(Int(screen.frame.height.rounded()), 1),
-            refreshRate: max(screen.maximumFramesPerSecond, 1)
-        )
-        availableDisplays.append(choice)
-    }
-
-    private func reportDisplayUnavailable(_ requestedID: UInt32, token: CaptureSelectionToken) {
-        guard activeToken == token else { return }
-        let completion = completion
-        closeSelection(animated: false)
-        completion?(token, .displayUnavailable(requestedID: requestedID))
-    }
-
-    func cancel(preservingRetiringPanels: Bool = false) {
-        if let activeToken { complete(with: nil, token: activeToken, animated: false) }
-        if !preservingRetiringPanels { transition.finishImmediately() }
-    }
-
-    /// Keeps a valid selection's existing mask as the recording guide, without
-    /// emitting a cancellation callback or waiting for the controls to fade.
-    func dismissWithoutCompleting() {
-        if !adoptSelectionForRecording() { closeSelection(animated: false) }
-        transition.finishImmediately()
-    }
-
-    private func takeSelectionWindow() -> NSWindow? {
-        activeToken = nil
-        if let escapeKeyMonitor {
-            NSEvent.removeMonitor(escapeKeyMonitor)
-            self.escapeKeyMonitor = nil
-        }
-        if let screenParametersObserver {
-            NotificationCenter.default.removeObserver(screenParametersObserver)
-            self.screenParametersObserver = nil
-        }
-        let retiringWindow = selectionWindow
-        selectionWindow = nil
-        completion = nil
-        activeDisplay = nil
-        availableDisplays = []
-        activeSelectionChanged = nil
-        return retiringWindow
-    }
-
-    private func closeSelection(animated: Bool) {
-        guard let retiringWindow = takeSelectionWindow() else { return }
-        (retiringWindow.contentView as? CaptureAreaSelectionView)?.prepareForRetirement()
-        (retiringWindow as? CaptureAreaSelectionWindow)?.retiring = true
-        transition.retire([retiringWindow], animated: animated)
-    }
-
-    private func adoptSelectionForRecording() -> Bool {
-        guard let window = selectionWindow,
-              let view = window.contentView as? CaptureAreaSelectionView,
-              view.hasValidSelection else { return false }
-        _ = takeSelectionWindow()
-        (window as? CaptureAreaSelectionWindow)?.retiring = true
-        window.ignoresMouseEvents = true
-        window.makeFirstResponder(nil)
-        window.resignKey()
-        window.resignMain()
-        transition.settlePresentation([window])
-        window.level = CaptureWindowLevelPolicy.level(for: .recordingGuideOverlay)
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        _ = view.beginRecordingHighlight()
-        hideRecordingOverlay()
-        recordingOverlayWindow = window
-        return true
-    }
-
-    func showRecordingOverlay(selection: NormalizedRect, on displayID: UInt32?) {
-        guard let screen = AppKitCaptureDisplayResolver.resolveScreen(requestedID: displayID) else {
-            hideRecordingOverlay()
-            return
-        }
-        if let window = recordingOverlayWindow,
-           window.frame == screen.frame,
-           let view = window.contentView as? CaptureAreaSelectionView,
-           view.beginRecordingHighlight(selection: selection.constrained()) {
-            window.orderFrontRegardless()
-            return
-        }
-        hideRecordingOverlay()
-
-        let view = CaptureAreaRecordingOverlayView(
-            frame: CGRect(origin: .zero, size: screen.frame.size),
-            selection: selection.constrained()
-        )
-        let window = CaptureAreaRecordingOverlayWindow(
-            contentRect: screen.frame,
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false,
-            screen: screen
-        )
-        // Screen-relative NSWindow initialization can offset secondary displays.
-        // Anchor both the window and its drawing canvas in the resolved screen.
-        window.setFrame(screen.frame, display: false)
-        window.isReleasedWhenClosed = false
-        view.autoresizingMask = [.width, .height]
-        window.contentView = view
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.hasShadow = false
-        window.ignoresMouseEvents = true
-        window.hidesOnDeactivate = false
-        window.level = CaptureWindowLevelPolicy.level(for: .recordingGuideOverlay)
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        window.sharingType = .readOnly
-        window.orderFrontRegardless()
-        recordingOverlayWindow = window
-    }
-
-    func hideRecordingOverlay() {
-        (recordingOverlayWindow?.contentView as? CaptureAreaSelectionView)?.prepareForRetirement()
-        recordingOverlayWindow?.orderOut(nil)
-        recordingOverlayWindow?.close()
-        recordingOverlayWindow = nil
-    }
-
-    private func complete(
-        with selection: NormalizedRect?,
-        token: CaptureSelectionToken,
-        animated: Bool = true
-    ) {
-        guard activeToken == token else { return }
-        let completion = completion
-        let display = activeDisplay
-        if selection != nil, display != nil {
-            if !adoptSelectionForRecording() { closeSelection(animated: false) }
-        } else {
-            closeSelection(animated: animated)
-        }
-        if let selection, let display {
-            let result = CaptureAreaSelectionResult(
-                display: display,
-                rect: selection.constrained()
-            )
-            completion?(token, .selected(result))
-        } else {
-            completion?(token, .cancelled)
-        }
-    }
-}
-
-private final class CaptureAreaSelectionWindow: NSWindow {
-    var retiring = false
-    override var canBecomeKey: Bool { !retiring }
-    override var canBecomeMain: Bool { !retiring }
-}
-
-private final class CaptureAreaRecordingOverlayWindow: NSWindow {
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
-}
-
-private final class CaptureAreaRecordingOverlayView: NSView {
-    private let selection: NormalizedRect
-
-    init(frame frameRect: NSRect, selection: NormalizedRect) {
-        self.selection = selection
-        super.init(frame: frameRect)
-        wantsLayer = true
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let selectedRect = CGRect(
-            x: bounds.width * selection.x,
-            y: bounds.height * (1 - selection.y - selection.height),
-            width: bounds.width * selection.width,
-            height: bounds.height * selection.height
-        ).integral
-
-        context.setFillColor(NSColor.black.withAlphaComponent(0.42).cgColor)
-        context.fill(bounds)
-        context.clear(selectedRect)
-
-        let borderRect = selectedRect.insetBy(dx: 1.5, dy: 1.5)
-        context.setStrokeColor(captureSelectionAccentNSColor.withAlphaComponent(0.96).cgColor)
-        context.setLineWidth(3)
-        context.stroke(borderRect)
-        context.setStrokeColor(NSColor.white.withAlphaComponent(0.82).cgColor)
-        context.setLineWidth(1)
-        context.setLineDash(phase: 0, lengths: [7, 7])
-        context.stroke(borderRect)
-    }
-}
-
-private final class CaptureAreaSelectionView: NSView {
+final class CaptureAreaSelectionView: NSView {
     var onComplete: ((NormalizedRect?) -> Void)?
     /// Publishes or invalidates the region draft as the user edits the selection.
     var onSelectionChanged: ((NormalizedRect?) -> Void)?
-    var onDisplaySelected: ((UInt32) -> Void)?
+    var onInteractionBegan: (() -> Void)?
+    private var pointerHintVisible = true
 
-    func updateDisplays(_ displays: [CaptureDisplay], selectedDisplay: CaptureDisplayIdentity) {
-        escapeHintContent.setDisplayChoices(
-            displays,
-            selectedDisplayID: selectedDisplay.id,
-            selectedDisplayName: selectedDisplay.name,
-            allowsSelection: acceptsSelectionInput,
-            onSelection: onDisplaySelected
-        )
+    func showPointerHint(_ visible: Bool) {
+        guard pointerHintVisible != visible else { return }
+        pointerHintVisible = visible
         needsLayout = true
-        layoutSubtreeIfNeeded()
+    }
+
+    func clearSelection() {
+        stopSizeTransition()
+        selectionRect = nil
+        dragOperation = nil
+        updateSelectionUI()
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    func confirmCurrentSelection() {
+        guard dragOperation == nil else { return }
+        confirmSelection(nil)
     }
 
     private enum AspectPreset: Int, CaseIterable {
@@ -524,9 +155,7 @@ private final class CaptureAreaSelectionView: NSView {
         if !controlCard.isHidden {
             addCursorRect(controlCard.frame, cursor: .arrow)
         }
-        if let pickerFrame = escapeHintContent.displayPickerCursorRect {
-            addCursorRect(escapeHintContent.convert(pickerFrame, to: self), cursor: .arrow)
-        }
+
     }
 
     private var selectedPreset: AspectPreset = .free
@@ -699,10 +328,9 @@ private final class CaptureAreaSelectionView: NSView {
         acceptsSelectionInput = false
         onComplete = nil
         onSelectionChanged = nil
-        onDisplaySelected = nil
+        onInteractionBegan = nil
         dragOperation = nil
         controlCardTransition.stop()
-        escapeHintContent.setDisplaySelectionEnabled(false)
         presetButtons.forEach { $0.isEnabled = false }
         [applySizeButton, cancelButton, confirmButton, dimensionLinkButton].forEach {
             $0.isEnabled = false
@@ -901,8 +529,7 @@ private final class CaptureAreaSelectionView: NSView {
     private func layoutEscapeHint(scale: CGFloat) {
         let ready = hasValidSelection && dragOperation == nil
         escapeHintContent.showsStartShortcut = ready
-        escapeHintContent.setDisplaySelectionEnabled(acceptsSelectionInput)
-        escapeHintCard.isHidden = dragOperation != nil
+        escapeHintCard.isHidden = dragOperation != nil || !pointerHintVisible
         let escapeHintWidth = escapeHintContent.preferredWidth(for: scale)
         let hintHeight: CGFloat = 44 * scale
         let available = controlsAvailableBounds
@@ -931,7 +558,9 @@ private final class CaptureAreaSelectionView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         guard controlCard.isHidden || !controlCardTransition.visibleFrame(of: controlCard).contains(point) else { return }
 
+        onInteractionBegan?()
         stopSizeTransition(adoptingVisibleSelection: true)
+        window?.makeKey()
         window?.makeFirstResponder(self)
 
         if let selectionRect,

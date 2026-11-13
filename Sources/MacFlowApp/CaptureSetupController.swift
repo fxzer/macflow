@@ -36,6 +36,7 @@ protocol CaptureSetupSelectorPresenting: AnyObject {
         displayID: UInt32?,
         token: CaptureSelectionToken
     )
+    func startCurrentSelection()
     func updateScreenDevices(_ devices: [CaptureDeviceInfo])
     func stopAll()
     func stopAll(preservingRetiringSelections: Bool)
@@ -135,6 +136,13 @@ final class CaptureSetupSelectorPresenter: CaptureSetupSelectorPresenting {
         token: CaptureSelectionToken
     ) {
         deviceSelector.start(devices: devices, on: displayID, token: token)
+    }
+
+    func startCurrentSelection() {
+        areaSelector.confirmCurrentSelection()
+        windowSelector.confirmCurrentSelection()
+        displaySelector.confirmCurrentSelection()
+        deviceSelector.confirmCurrentSelection()
     }
 
     func updateScreenDevices(_ devices: [CaptureDeviceInfo]) {
@@ -340,7 +348,10 @@ final class CaptureSetupController: ObservableObject {
         refreshReadiness()
     }
 
-    func restoreQuickRecordingTarget(_ requested: CaptureSelectionTarget) async -> Bool {
+    func restoreQuickRecordingTarget(
+        _ requested: CaptureSelectionTarget,
+        isCurrent: () -> Bool = { true }
+    ) async -> Bool {
         let restored: CaptureSelectionTarget
         switch requested {
         case let .display(id, _):
@@ -353,7 +364,7 @@ final class CaptureSetupController: ObservableObject {
             availableDisplays = providers.displays()
             guard let displayID, rect == rect.constrained(),
                   rect.x.isFinite, rect.y.isFinite,
-                  rect.width.isFinite, rect.height.isFinite,
+                  rect.width.isFinite, rect.height.isFinite, rect.width > 0, rect.height > 0,
                   let display = availableDisplays.first(where: { $0.id == displayID }) else {
                 return false
             }
@@ -362,11 +373,18 @@ final class CaptureSetupController: ObservableObject {
                 displayName: display.name,
                 rect: rect
             )
-        case let .window(id, _, _, _):
+        case let .window(id, _, bundleID, _):
             do {
                 let windows = try await providers.windows()
                 guard !Task.isCancelled,
-                      let window = windows.first(where: { $0.id == id }) else { return false }
+                      let window = windows.first(where: {
+                          // 导航可改变标题；窗口 ID 与所属应用才是录制身份。
+                          $0.id == id && $0.applicationBundleIdentifier == bundleID
+                      }), CaptureWindowGeometryLookup.live(windowID: id) != nil,
+                      let visibleWindows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]],
+                      visibleWindows.contains(where: {
+                          ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value == id
+                      }) else { return false }
                 availableWindows = windows
                 restored = .window(
                     id: window.id,
@@ -385,7 +403,7 @@ final class CaptureSetupController: ObservableObject {
             }
             restored = .device(id: device.id, name: device.name)
         }
-        guard !Task.isCancelled else { return false }
+        guard !Task.isCancelled, isCurrent() else { return false }
 
         stopPresentation()
         selectionBaselineToken = nil
@@ -400,6 +418,25 @@ final class CaptureSetupController: ObservableObject {
         guard confirm(restored, token: session.token) else { return false }
         refreshReadiness()
         return true
+    }
+
+    func startCurrentSelection() {
+        guard hasActiveSelection else { return }
+        presenter.startCurrentSelection()
+    }
+
+    func presentCountdown() {
+        guard target != nil else { return }
+        presenter.beginRecordingPresentation(configuration: configuration)
+        if presentationSource != nil {
+            presentationSource = nil
+            onSelectionPresentationEnded?()
+        }
+    }
+
+    func cancelCountdown() {
+        stopPresentation()
+        restoreFocus(allowingSelectedSource: true)
     }
 
     func setResolutionLimit(_ limit: CaptureResolutionLimit) {

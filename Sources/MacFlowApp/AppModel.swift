@@ -175,8 +175,10 @@ final class AppModel: ObservableObject {
     @Published var isRecordingPaused = false
     @Published var isPauseTransitioning = false
     @Published var recordingMarkerShortcutAvailable = false
+    @Published var recordingTargetIsResolving = false
+    @Published var recordingTargetNotice: String?
+    var quickRecordingGeneration: UInt64 = 0
     @Published var quickRecordingCountdown: Int?
-    @Published var canRetryRecordingTarget = false
     var quickRecordingTask: Task<Void, Never>?
     var quickRecordingEscapeMonitor: Any?
     var quickRecordingLocalEscapeMonitor: Any?
@@ -344,7 +346,7 @@ final class AppModel: ObservableObject {
             configurationFrameSink.enqueue(sampleBuffer)
         }
         self.captureSetup.onError = { [weak self] message in self?.errorMessage = message }
-        self.captureSetup.onStartRequested = { [weak self] in self?.startRecording() }
+        self.captureSetup.onStartRequested = { [weak self] in self?.startConfirmedRecordingCountdown() }
         self.captureSetup.onSelectionPresentationStarted = { source in
             WindowCoordinator.beginCaptureSourceSelection(source: source)
         }
@@ -391,11 +393,9 @@ final class AppModel: ObservableObject {
         guard purpose == .recording, phase == .setup else { return }
         cancelQuickRecordingCountdown()
         cancelPendingRecordingRestart()
-        canRetryRecordingTarget = false
         defer {
             if phase == .setup {
                 captureSetup.recordingStartDidNotProceed()
-                canRetryRecordingTarget = captureSetup.target != nil
             }
         }
         switch recorderStartAvailability {
@@ -431,7 +431,6 @@ final class AppModel: ObservableObject {
         } catch {
             if let planError = error as? RecordingPlanError,
                planError.requiresTargetReselection {
-                canRetryRecordingTarget = false
                 errorMessage = nil
                 captureSetup.recordingStartDidNotProceed()
                 selectCaptureSource(selectedTarget.source)
@@ -736,8 +735,7 @@ final class AppModel: ObservableObject {
                 }
                 startedAt = mediaTimelineOrigin
                 recorderTransitionStage = .idle
-                AppPreferences.rememberQuickRecordingTarget(plan.target)
-                canRetryRecordingTarget = false
+                RecordingTargetPreferences.remember(plan.target)
                 phase = .recording
                 preparationTask = nil
                 startRecoveryHeartbeat(session: session, runID: run.id, plan: plan)
@@ -759,14 +757,12 @@ final class AppModel: ObservableObject {
                 microphoneInputLevel.update(0)
                 resumeLiveInputIndicatorsForSetup()
                 phase = .setup
-                canRetryRecordingTarget = captureSetup.target != nil
             }
         }
     }
     func stopRecording() {
         guard phase == .recording, let run = recordingRuns.active else { return }
         cancelQuickRecordingCountdown()
-        canRetryRecordingTarget = false
         guard !isPauseTransitioning else {
             stopRequestedDuringPauseTransition = true
             return

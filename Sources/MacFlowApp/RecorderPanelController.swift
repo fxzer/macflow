@@ -915,9 +915,10 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
         transition.hide(panel, animated: false)
     }
 
-    func bringToFront() {
+    func bringToFront(activating: Bool = true) {
         guard currentPhase != .editor, !hidesSetupForSelection else { return }
         transition.show(panel, animated: !panel.isVisible)
+        guard activating else { panel.orderFrontRegardless(); return }
         NSApplication.shared.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
     }
