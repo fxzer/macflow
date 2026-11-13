@@ -22,7 +22,7 @@ struct RecorderSetupSurface: View {
             sourceSlider
                 .firstUseTourTarget("recorder.source", in: .recorder, highlight: .rounded(20))
 
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 RecorderPopoverButton(id: "microphone", title: "麦克风", width: 44, height: 44, showsRestingCircle: true) {
                     RecorderMicrophoneGlyph(meter: model.microphoneInputLevel, enabled: model.configuration.recordsMicrophone)
                 } panel: { RecorderInputPopover(model: model, kind: .microphone) }
@@ -39,7 +39,7 @@ struct RecorderSetupSurface: View {
             Rectangle()
                 .fill(RecorderStyle.line)
                 .frame(width: 1, height: 18)
-                .padding(.horizontal, 6)
+                .padding(.horizontal, 3)
                 .accessibilityHidden(true)
 
             RecorderPopoverButton(id: "destination", title: "保存与录制配置", width: 44, height: 44, panelWidth: 300, showsRestingCircle: true) {
@@ -149,7 +149,7 @@ struct RecorderSetupSurface: View {
             }
         ) {
             ZStack {
-                Circle().fill(RecorderStyle.recording).frame(width: 36, height: 36)
+                Circle().fill(RecorderStyle.recording).frame(width: 44, height: 44)
                 if let countdown = model.quickRecordingCountdown {
                     Text("\(countdown)")
                         .font(.system(size: 17, weight: .bold, design: .rounded))
