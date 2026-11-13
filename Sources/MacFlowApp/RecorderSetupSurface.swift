@@ -16,11 +16,12 @@ struct RecorderSetupSurface: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            RecorderDragGrip()
-                .padding(.trailing, 2)
-
             sourceSlider
                 .firstUseTourTarget("recorder.source", in: .recorder, highlight: .rounded(20))
+
+            RecorderDragGrip()
+                .padding(.leading, 6)
+                .padding(.trailing, 2)
 
             HStack(spacing: 6) {
                 RecorderPopoverButton(id: "microphone", title: "麦克风", width: 44, height: 44, showsRestingCircle: true) {
