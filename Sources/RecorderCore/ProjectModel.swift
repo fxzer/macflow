@@ -1060,7 +1060,8 @@ public extension CanvasStyle {
         let shortEdge = preset.short
         switch aspectRatio {
         case .adaptive:
-            let ratio = min(max(sourceAspectRatio ?? (16.0 / 9.0), 0.2), 5)
+            let layout = adaptiveLayout(sourceAspectRatio: sourceAspectRatio ?? (16.0 / 9.0))
+            let ratio = layout.canvas.width / layout.canvas.height
             let longEdge = preset.long
             if ratio >= 1 {
                 return CanvasDimensions(
@@ -1103,10 +1104,10 @@ public extension CanvasStyle {
         let croppedHeight = max(Double(source.height) * crop.height, 2)
 
         guard aspectRatio != .adaptive else {
-            return CanvasDimensions(
-                width: even(croppedWidth),
-                height: even(croppedHeight)
-            )
+            let layout = adaptiveLayout(sourceAspectRatio: croppedWidth / croppedHeight)
+            let factor = min(croppedWidth / layout.content.width, croppedHeight / layout.content.height)
+            return CanvasDimensions(width: even(layout.canvas.width * factor),
+                                    height: even(layout.canvas.height * factor))
         }
 
         let targetRatio = resolvedFixedAspectRatio ?? croppedWidth / croppedHeight

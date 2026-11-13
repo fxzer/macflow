@@ -227,8 +227,9 @@ enum EditorWorkspaceGeometry {
         let sourceSize = sourceSize.width > 0 && sourceSize.height > 0 ? sourceSize : CGSize(width: 16, height: 9)
         if let fixed = canvas.resolvedFixedAspectRatio { return CGFloat(fixed) }
         let crop = canvas.crop.clamped()
-        return max(sourceSize.width / max(sourceSize.height, 1)
-            * CGFloat(crop.width / crop.height), 0.01)
+        let layout = canvas.adaptiveLayout(sourceAspectRatio:
+            Double(sourceSize.width / max(sourceSize.height, 1)) * crop.width / crop.height)
+        return CGFloat(layout.canvas.width / layout.canvas.height)
     }
 }
 

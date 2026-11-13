@@ -181,17 +181,21 @@ public enum CompositionSceneEvaluator {
         let padding = min(max(project.canvas.padding * scale, 0), maximumPadding)
         let availableWidth = max(width - padding * 2, 2)
         let availableHeight = max(height - padding * 2, 2)
-        let fittedSize = aspectFit(
-            aspectRatio: croppedAspect,
-            width: availableWidth,
-            height: availableHeight
-        )
-        let fittedRect = CompositionRect(
-            x: (width - fittedSize.width) / 2,
-            y: (height - fittedSize.height) / 2,
-            width: fittedSize.width,
-            height: fittedSize.height
-        )
+        let fittedRect: CompositionRect
+        if project.canvas.aspectRatio == .adaptive {
+            let layout = project.canvas.adaptiveLayout(sourceAspectRatio: croppedAspect)
+            let factor = min(width / layout.canvas.width, height / layout.canvas.height)
+            fittedRect = CompositionRect(
+                x: (width - layout.canvas.width * factor) / 2 + layout.content.x * factor,
+                y: (height - layout.canvas.height * factor) / 2 + layout.content.y * factor,
+                width: layout.content.width * factor, height: layout.content.height * factor
+            )
+        } else {
+            let fittedSize = aspectFit(aspectRatio: croppedAspect, width: availableWidth, height: availableHeight)
+            fittedRect = CompositionRect(x: (width - fittedSize.width) / 2,
+                                        y: (height - fittedSize.height) / 2,
+                                        width: fittedSize.width, height: fittedSize.height)
+        }
 
         let sampleTime = time.isFinite ? max(time, 0) : 0
         let baseScreenMotion = ScreenMotionState(
