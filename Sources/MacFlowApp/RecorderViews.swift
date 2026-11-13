@@ -314,7 +314,7 @@ struct RecordingBar: View {
                 accessibilityLabel: model.isRecordingPaused ? "继续录制" : "暂停录制",
                 accessibilityIdentifier: RecorderAccessibilityID.recordingPauseResume,
                 isEnabled: !model.isPauseTransitioning, action: model.toggleRecordingPause)
-            RecorderPopoverButton(id: "recording-more", title: "更多录制操作", width: 32, height: 36) {
+            RecorderPopoverButton(id: "recording-more", title: "更多录制操作", width: 36, height: 36) {
                 Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold)).foregroundStyle(RecorderStyle.muted)
             } panel: { RecorderActionList(title: "录制操作", items: recordingMenuItems) }
             stopButton.padding(.leading, 6)
