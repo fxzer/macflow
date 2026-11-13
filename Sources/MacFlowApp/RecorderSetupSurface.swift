@@ -19,20 +19,8 @@ struct RecorderSetupSurface: View {
             RecorderDragGrip()
                 .padding(.trailing, 2)
 
-            VStack(spacing: 3) {
-                sourceSlider
-                    .firstUseTourTarget("recorder.source", in: .recorder, highlight: .rounded(20))
-                Button { model.selectCaptureSource(mode) } label: {
-                    Text(model.recorderTargetDescription(for: mode))
-                        .font(.appUI(size: 10, weight: .medium))
-                        .foregroundStyle(RecorderStyle.muted)
-                        .lineLimit(1).truncationMode(.middle)
-                        .frame(width: 288)
-                }
-                .buttonStyle(.plain)
-                .help(appLocalized("更换录制目标"))
-                .accessibilityIdentifier("recorder.target")
-            }
+            sourceSlider
+                .firstUseTourTarget("recorder.source", in: .recorder, highlight: .rounded(20))
 
             HStack(spacing: 6) {
                 RecorderPopoverButton(id: "microphone", title: "麦克风", width: 44, height: 44, showsRestingCircle: true) {
@@ -65,7 +53,7 @@ struct RecorderSetupSurface: View {
 
         }
         .padding(.horizontal, 8)
-        .frame(height: 72)
+        .frame(height: 56)
         .foregroundStyle(RecorderStyle.ink)
         .firstUseTour(.recorder, enabled: model.phase == .setup && !model.showsRequiredPermissionGate
             && model.quickRecordingCountdown == nil && !model.recordingTargetIsResolving)
@@ -92,7 +80,11 @@ struct RecorderSetupSurface: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(source == mode
+                    ? model.recorderTargetDescription(for: source) + "\n" + appLocalized("再次点击可重新选择目标")
+                    : appLocalized(Self.label(for: source)))
                 .accessibilityLabel(appLocalized(Self.label(for: source)))
+                .accessibilityValue(source == mode ? model.recorderTargetDescription(for: source) : "")
                 .accessibilityAddTraits(source == mode ? .isSelected : [])
                 .accessibilityIdentifier("recorder.mode.\(Self.index(of: source))")
             }
@@ -127,9 +119,10 @@ struct RecorderSetupSurface: View {
     private var recordButton: some View {
         let isCountingDown = model.quickRecordingCountdown != nil
         let isResolving = model.recordingTargetIsResolving
+        let title = appLocalized(isCountingDown
+            ? "取消录制倒计时" : isResolving ? "取消准备录制" : model.recorderStartTitle(for: mode))
         return RecorderNativeActionButton(
-            accessibilityLabel: appLocalized(isCountingDown
-                ? "取消录制倒计时" : isResolving ? "取消准备录制" : model.recorderStartTitle(for: mode)),
+            accessibilityLabel: title,
             accessibilityIdentifier: RecorderCaptureSourceAccessibilityID.value(for: mode),
             isEnabled: true,
             width: 44,
@@ -164,6 +157,7 @@ struct RecorderSetupSurface: View {
             .frame(width: 44, height: 44)
             .animation(RecorderMotion.quick, value: model.quickRecordingCountdown)
         }
+        .help(title + "\n" + model.recorderTargetDescription(for: mode))
     }
 
     private func choose(_ source: CaptureSource) {

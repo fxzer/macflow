@@ -1978,3 +1978,4 @@
 "上次区域不可用，请重新框选" = "The previous area is unavailable. Select an area again.";
 "上次设备未连接，请重新选择" = "The previous device is disconnected. Select a device again.";
 "默认录制鼠标所在屏幕。单击窗口即可开始；区域可在任意屏幕拖框，按 Enter 开始。下次可一键复用目标。" = "By default, record the display under your pointer. Click a window to record, or drag an area on any display and press Enter. Reuse your target with one click next time.";
+"再次点击可重新选择目标" = "Click again to choose another target";
