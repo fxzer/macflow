@@ -13,7 +13,7 @@ struct EditorScreenFramePicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            EditorMockupTurntable(
+            EditorMockupGrid(
                 styles: visibleStyles,
                 selected: editorStore.previewProject.canvas.screenFrame,
                 screenImage: screenImage
@@ -522,7 +522,6 @@ struct EditorMockupCard: View {
     let screenImage: NSImage?
     let isSelected: Bool
     @Environment(\.consolePalette) private var palette
-    @State private var isHovered = false
 
     var body: some View {
         let card = RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -534,7 +533,6 @@ struct EditorMockupCard: View {
                 RadialGradient(colors: [EditorStageBackdrop.glow, .clear],
                                center: UnitPoint(x: 0.5, y: 0.3), startRadius: 0, endRadius: size.width * 0.7)
                 mockup(in: size)
-                    .scaleEffect(isHovered && !RecorderMotion.reduces ? 1.035 : 1)
             }
         }
         .aspectRatio(1.45, contentMode: .fit)
@@ -544,8 +542,6 @@ struct EditorMockupCard: View {
                               lineWidth: isSelected ? 2 : 0.5)
         }
         .animation(SpringMotion.settle, value: isSelected)
-        .animation(SpringMotion.lift, value: isHovered)
-        .onHover { isHovered = $0 }
         .accessibilityHidden(true)
     }
 
