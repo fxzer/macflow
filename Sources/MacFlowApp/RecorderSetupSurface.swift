@@ -16,10 +16,13 @@ struct RecorderSetupSurface: View {
 
     var body: some View {
         HStack(spacing: 0) {
+            RecorderDragGrip()
+                .padding(.trailing, 2)
+
             sourceSlider
                 .firstUseTourTarget("recorder.source", in: .recorder, highlight: .rounded(20))
 
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 RecorderPopoverButton(id: "microphone", title: "麦克风", width: 44, height: 44) {
                     RecorderMicrophoneGlyph(meter: model.microphoneInputLevel, enabled: model.configuration.recordsMicrophone)
                 } panel: { RecorderInputPopover(model: model, kind: .microphone) }
@@ -31,8 +34,13 @@ struct RecorderSetupSurface: View {
                 } panel: { RecorderInputPopover(model: model, kind: .systemAudio) }
             }
             .firstUseTourTarget("recorder.inputs", in: .recorder, highlight: .recorderInputs)
-            .padding(.leading, 10)
-            .padding(.trailing, 6)
+            .padding(.leading, 12)
+
+            Rectangle()
+                .fill(RecorderStyle.line)
+                .frame(width: 1, height: 18)
+                .padding(.horizontal, 6)
+                .accessibilityHidden(true)
 
             RecorderPopoverButton(id: "destination", title: "保存与录制配置", width: 44, height: 44, panelWidth: 300) {
                 Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold))
@@ -41,7 +49,7 @@ struct RecorderSetupSurface: View {
             } panel: { RecorderSavePopover(model: model) }
             .firstUseTourTarget("recorder.save", in: .recorder, highlight: .rounded(22))
 
-            recordButton.padding(.leading, 4)
+            recordButton.padding(.leading, 6)
             if model.canRetryRecordingTarget, model.confirmedCaptureSource == mode {
                 Button {
                     model.selectCaptureSource(mode)
@@ -62,7 +70,6 @@ struct RecorderSetupSurface: View {
                 .accessibilityIdentifier("recorder.change-target")
                 .transition(.opacity.combined(with: .scale(scale: 0.92)))
             }
-            RecorderDragGrip()
         }
         .padding(.horizontal, 8)
         .frame(height: 56)
