@@ -43,6 +43,7 @@ extension EditorTimelineView {
     var timelineHeight: CGFloat { panelHeight }
 
     func seekTimeline(to time: TimeInterval) {
+        guard !editorStore.cropPresentation.isActive else { return }
         let snapped = snappedTimelineTime(time)
         playbackController.seek(to: snapped, pausing: true)
         scrollTimelineToEndpointIfNeeded(snapped)

@@ -305,6 +305,27 @@ struct EditorSessionContext {
     }
 }
 
+/// Keeps a one-time export request until the matching editor has presented it.
+@MainActor
+final class EditorSessionExportIntentStore {
+    static let shared = EditorSessionExportIntentStore()
+
+    private var pendingFullProjectExports = Set<EditorSessionID>()
+
+    func requestFullProjectExport(for sessionID: EditorSessionID) {
+        pendingFullProjectExports.insert(sessionID)
+    }
+
+    func hasPendingFullProjectExport(for sessionID: EditorSessionID) -> Bool {
+        pendingFullProjectExports.contains(sessionID)
+    }
+
+    @discardableResult
+    func consumeFullProjectExport(for sessionID: EditorSessionID) -> Bool {
+        pendingFullProjectExports.remove(sessionID) != nil
+    }
+}
+
 /// Replaces the whole immutable context only when AppModel publishes an
 /// editor-generation or atomic media-location revision. It deliberately does
 /// not subscribe to AppModel.objectWillChange.

@@ -20,7 +20,8 @@ extension EditorTimelineView {
     }
 
     @ViewBuilder var recordingMarkerMenu: some View {
-        if !editorStore.project.recordingMarkers.isEmpty {
+        if !editorStore.cropPresentation.isActive,
+           !editorStore.project.recordingMarkers.isEmpty {
             EditorMarkerListControl(markers: recordingMarkers, seek: seekRecordingMarker, remove: removeRecordingMarker)
         }
     }
@@ -56,6 +57,7 @@ extension EditorTimelineView {
     }
 
     func seekRecordingMarker(_ item: EditorRecordingMarker) {
+        guard !editorStore.cropPresentation.isActive else { return }
         seekTimeline(to: item.outputTime)
         guard let scrollView = timelineScrollView else { return }
         let viewport = scrollView.documentVisibleRect
@@ -68,6 +70,7 @@ extension EditorTimelineView {
     }
 
     private func removeRecordingMarker(_ id: UUID) {
+        guard !editorStore.cropPresentation.isActive else { return }
         do {
             try editorStore.commitInteraction()
             var project = editorStore.project

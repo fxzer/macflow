@@ -157,6 +157,7 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
     }
 
     func setPrimarySegmentPlaybackRate(_ id: UUID, rate: Double) {
+        guard !editorStore.cropPresentation.isActive else { return }
         do {
             try editorStore.setPrimarySegmentPlaybackRate(
                 id: id,
@@ -263,6 +264,7 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
     }
 
     func restorePrimaryGap(_ junction: EditorTimelineSegmentJunction) {
+        guard !editorStore.cropPresentation.isActive else { return }
         let restoredID = UUID()
         do {
             try editorStore.restorePrimaryGap(
@@ -282,6 +284,7 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
     }
 
     func restorePrimaryLeadingGap(_ gap: EditorTimelineLeadingGap) {
+        guard !editorStore.cropPresentation.isActive else { return }
         let restoredID = UUID()
         do {
             try editorStore.restorePrimaryLeadingGap(
@@ -299,6 +302,7 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
     }
 
     func restorePrimaryTrailingGap(_ gap: EditorTimelineTrailingGap) {
+        guard !editorStore.cropPresentation.isActive else { return }
         let restoredID = UUID()
         do {
             try editorStore.restorePrimaryTrailingGap(
@@ -316,6 +320,7 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
     }
 
     func mergePrimarySegments(at junction: EditorTimelineSegmentJunction) {
+        guard !editorStore.cropPresentation.isActive else { return }
         do {
             try editorStore.mergeAdjacentPrimarySegments(
                 previousSegmentID: junction.previousSegmentID,
@@ -829,7 +834,8 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
     }
 
     func splitPrimarySegmentAtPlayhead() {
-        guard primarySplitCandidate != nil else { return }
+        guard !editorStore.cropPresentation.isActive,
+              primarySplitCandidate != nil else { return }
         performPrimarySplit(at: primarySplitTime)
     }
 
@@ -865,7 +871,8 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
         location: CGPoint,
         segmentWidth: CGFloat
     ) {
-        guard NSEvent.modifierFlags.contains(.option) else { return }
+        guard !editorStore.cropPresentation.isActive,
+              NSEvent.modifierFlags.contains(.option) else { return }
         let fraction = TimeInterval(min(max(location.x / max(segmentWidth, 1), 0), 1))
         var outputTime = EditorPrimarySegmentGeometry.outputTime(
             in: segment,
@@ -985,6 +992,7 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
     }
 
     func removePrimarySegment(id: UUID) {
+        guard !editorStore.cropPresentation.isActive else { return }
         let segmentIDs = EditorTimelineSelectionPresentation.primarySegmentIDs(
             in: editorStore.project.timeline.sourceSequence
         )

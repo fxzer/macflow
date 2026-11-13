@@ -352,17 +352,19 @@ extension EditorTimelineView {
     }
 
     func copyTimelineClip(_ selection: EditorSelection?) {
+        guard !editorStore.cropPresentation.isActive else { return }
         do { try EditorClipClipboard.shared.copy(from: editorStore, selection: selection, context: context) }
         catch { onError(error.localizedDescription) }
     }
 
     func pasteTimelineAttributes(_ selection: EditorSelection?) {
+        guard !editorStore.cropPresentation.isActive else { return }
         do { try EditorClipClipboard.shared.pasteAttributes(into: editorStore, selection: selection) }
         catch { onError(error.localizedDescription) }
     }
 
     func pasteTimelineClip(at time: TimeInterval) {
-        guard clipPasteTask == nil else { return }
+        guard !editorStore.cropPresentation.isActive, clipPasteTask == nil else { return }
         let duration = timelineDuration
         let edgeTolerance = isSnappingEnabled ? 7 * duration / Double(max(timelineContentWidth, 1)) : 0
         playbackController.pause()

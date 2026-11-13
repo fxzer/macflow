@@ -465,7 +465,8 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
     }
 
     func removeZoomAnimation(id: UUID) {
-        guard zoomAnimation(id: id) != nil else { return }
+        guard !editorStore.cropPresentation.isActive,
+              zoomAnimation(id: id) != nil else { return }
         editorStore.cancelInteraction()
         do {
             try editorStore.removeZoom(id: id, actionName: "删除缩放动画")
@@ -505,11 +506,32 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
             let editingModifiers = event.modifierFlags.intersection([
                 .command, .control, .option,
             ])
+            let clipboardModifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+            if editorStore.cropPresentation.isActive {
+                let isTimelineCommand: Bool
+                switch event.keyCode {
+                case 8:
+                    isTimelineCommand = !event.isARepeat
+                        && clipboardModifiers == [.command]
+                case 9:
+                    isTimelineCommand = !event.isARepeat
+                        && (clipboardModifiers == [.command]
+                            || clipboardModifiers == [.command, .shift])
+                case 123, 124:
+                    isTimelineCommand = editingModifiers.isEmpty
+                case 12, 13, 2, 1:
+                    isTimelineCommand = editingModifiers.isEmpty && !event.isARepeat
+                case 51, 117:
+                    isTimelineCommand = !event.isARepeat
+                default:
+                    isTimelineCommand = false
+                }
+                if isTimelineCommand { return nil }
+            }
             if event.window?.firstResponder is EditorSliderKeyboardView,
                (123...126).contains(event.keyCode) {
                 return event
             }
-            let clipboardModifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
             if !event.isARepeat {
                 if event.keyCode == 8, clipboardModifiers == [.command],
                    EditorClipClipboard.isClip(editorStore.selection) {
@@ -560,7 +582,8 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
     /// timeline selection. Keeping one router prevents one shortcut from
     /// silently falling back to the primary video lane.
     var canRemoveCurrentTimelineSelection: Bool {
-        selectedCameraSyncAnchorID != nil
+        guard !editorStore.cropPresentation.isActive else { return false }
+        return selectedCameraSyncAnchorID != nil
             || EditorTimelineDeleteTarget(selection: editorStore.selection) != nil
     }
 
@@ -588,8 +611,10 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
 
     @discardableResult
     func removeCurrentTimelineSelection() -> Bool {
+        guard !editorStore.cropPresentation.isActive else { return false }
         if let selectedCameraSyncAnchorID {
             Task { @MainActor in
+                guard !editorStore.cropPresentation.isActive else { return }
                 removeCameraSyncAnchor(id: selectedCameraSyncAnchorID)
             }
             return true
@@ -597,7 +622,10 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
         guard let target = EditorTimelineDeleteTarget(selection: editorStore.selection) else {
             return false
         }
-        Task { @MainActor in removeTimelineTarget(target) }
+        Task { @MainActor in
+            guard !editorStore.cropPresentation.isActive else { return }
+            removeTimelineTarget(target)
+        }
         return true
     }
 
@@ -609,6 +637,7 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
     /// Split the selected authored effect when one is selected. Otherwise `S`
     /// retains its established behaviour on the primary recording lane.
     var canSplitCurrentTimelineSelectionAtPlayhead: Bool {
+        guard !editorStore.cropPresentation.isActive else { return false }
         let time = effectiveTimelineEditTime
         switch EditorTimelineSplitTarget(selection: editorStore.selection) {
         case let .zoom(id):
@@ -672,6 +701,7 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
     }
 
     func splitCurrentTimelineSelectionAtPlayhead() {
+        guard !editorStore.cropPresentation.isActive else { return }
         let time = effectiveTimelineEditTime
         switch EditorTimelineSplitTarget(selection: editorStore.selection) {
         case let .zoom(id):
@@ -694,7 +724,8 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
         edge: RecordingSegmentTrimEdge,
         at time: TimeInterval
     ) {
-        guard let clip = editorStore.project.zoomAnimations.first(where: { $0.id == id }) else { return }
+        guard !editorStore.cropPresentation.isActive,
+              let clip = editorStore.project.zoomAnimations.first(where: { $0.id == id }) else { return }
         guard time > clip.startTime + 0.01, time < clip.endTime - 0.01 else { return }
         let duration = timelineDuration
         let resized: ZoomAnimationClip
@@ -733,6 +764,7 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
     /// everything after it left. When a timed effect (zoom or motion) is selected,
     /// trim its leading edge to the edit point instead of affecting the primary clip.
     func rippleDeleteBeforePlayhead() {
+        guard !editorStore.cropPresentation.isActive else { return }
         let editTime = effectiveTimelineEditTime
         switch EditorTimelineSplitTarget(selection: editorStore.selection) {
         case let .zoom(id):
@@ -771,6 +803,7 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
     /// and ripple the following segment to the same frame boundary. When a timed
     /// effect is selected, trim its trailing edge to the edit point instead.
     func rippleDeleteAfterPlayhead() {
+        guard !editorStore.cropPresentation.isActive else { return }
         let editTime = effectiveTimelineEditTime
         switch EditorTimelineSplitTarget(selection: editorStore.selection) {
         case let .zoom(id):
@@ -806,6 +839,7 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
     }
 
     func removeTimelineTarget(_ target: EditorTimelineDeleteTarget) {
+        guard !editorStore.cropPresentation.isActive else { return }
         withTransaction(Transaction(animation: nil)) {
             switch target {
             case let .primarySegment(id):
@@ -1200,7 +1234,8 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
     }
 
     func splitZoomAnimation(id: UUID, at time: TimeInterval) {
-        guard let index = editorStore.project.zoomAnimations.firstIndex(where: { $0.id == id }),
+        guard !editorStore.cropPresentation.isActive,
+              let index = editorStore.project.zoomAnimations.firstIndex(where: { $0.id == id }),
               let pair = EditorTimelineMath.split(
                 animation: editorStore.project.zoomAnimations[index],
                 at: time

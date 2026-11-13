@@ -12,6 +12,7 @@ extension EditorTimelineView {
     }
 
     func removeCameraSyncAnchor(id: UUID) {
+        guard !editorStore.cropPresentation.isActive else { return }
         playbackController.cancelCameraSyncAudition()
         var project = editorStore.project
         guard var media = project.media, var camera = media.camera else { return }

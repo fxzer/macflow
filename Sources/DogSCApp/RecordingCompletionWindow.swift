@@ -7,7 +7,7 @@ import SwiftUI
 /// content crossfades. The shared native window is anchored at that bottom edge.
 enum RecordingCompletionLayout {
     static let inset: CGFloat = 8
-    static let actionSpacing: CGFloat = 8
+    static let actionSpacing: CGFloat = 6
     static let actionHeight: CGFloat = 44
 }
 
@@ -31,7 +31,7 @@ final class RecordingCompletionWindowController {
         self.model = model
         let visible = (preferredScreen ?? NSScreen.main)?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1024, height: 768)
-        let width = min(336, visible.width - 40)
+        let width = min(392, visible.width - 40)
         // Reserve room for shadow margins and an inline failure notice too.
         let previewHeight = min((width - 16) * 9 / 16, max(48, visible.height - 350))
         let window = RecordingCompletionPanel(contentRect: .zero,
@@ -67,6 +67,10 @@ final class RecordingCompletionWindowController {
         window.onDecisionReturn = { [weak self] in self?.chooseDefaultDecision() }
         let card = RecordingCompletionCard(model: model, width: width,
             previewHeight: previewHeight, close: { [weak window] in window?.onCloseRequest?() },
+            export: { [weak model] in
+                guard let model else { return }
+                WindowCoordinator.openCompletedRecordingForExport(model: model)
+            },
             layoutChanged: { [weak self] in self?.resizeToFit(visible: visible) })
         let host = RecordingCompletionHostingView(rootView: card)
         host.sizingOptions = [.intrinsicContentSize]
@@ -339,6 +343,7 @@ private struct RecordingCompletionCard: View {
     let width: CGFloat
     let previewHeight: CGFloat
     let close: () -> Void
+    let export: () -> Void
     let layoutChanged: () -> Void
     @State private var image: CGImage?
     @State private var duration: TimeInterval?
@@ -348,7 +353,7 @@ private struct RecordingCompletionCard: View {
     @State private var arrived = false
 
     /// The take itself is the card: its first frame, what it is called, and
-    /// the two things that can be done with it.
+    /// the actions that can be done with it.
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack {
@@ -424,13 +429,13 @@ private struct RecordingCompletionCard: View {
                 } label: {
                     Text(model.isResolvingCompletedRecording
                         ? model.recorderTransitionStage.title : appLocalized("保存项目"))
-                        .lineLimit(1).frame(maxWidth: .infinity)
+                        .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(RecorderPillButtonStyle(kind: .soft))
                 .accessibilityIdentifier("recording.completion.save")
                 Button { model.editCompletedRecording() } label: {
                     HStack(spacing: 6) {
-                        Text("进入编辑")
+                        Text("进入编辑").lineLimit(1).minimumScaleFactor(0.8)
                         Image(systemName: "arrow.right").font(.system(size: 11, weight: .bold))
                     }
                     .frame(maxWidth: .infinity)
@@ -438,6 +443,13 @@ private struct RecordingCompletionCard: View {
                 .buttonStyle(RecorderPillButtonStyle(kind: .primary))
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("recording.completion.edit")
+                Button(action: export) {
+                    Text(appLocalized("导出成片"))
+                        .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(RecorderPillButtonStyle(kind: .soft))
+                .help(appLocalized("导出成片"))
+                .accessibilityIdentifier("recording.completion.export")
             }
             .frame(height: RecordingCompletionLayout.actionHeight)
             .disabled(model.isResolvingCompletedRecording)

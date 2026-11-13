@@ -160,6 +160,7 @@ extension EditorTimelineView {
         _ timeline: ProjectTimeline,
         actionName: String
     ) {
+        guard !editorStore.cropPresentation.isActive else { return }
         do {
             try editorStore.replaceTimeline(with: timeline, actionName: actionName)
         } catch {
@@ -168,6 +169,7 @@ extension EditorTimelineView {
     }
 
     func splitMosaicClip(id: UUID, atTime time: TimeInterval) {
+        guard !editorStore.cropPresentation.isActive else { return }
         var timeline = editorStore.project.timeline
         guard let index = timeline.mosaicClips.firstIndex(where: { $0.id == id }) else {
             return
@@ -193,6 +195,7 @@ extension EditorTimelineView {
     }
 
     func splitStickerClip(id: UUID, atTime time: TimeInterval) {
+        guard !editorStore.cropPresentation.isActive else { return }
         var timeline = editorStore.project.timeline
         guard let index = timeline.stickerClips.firstIndex(where: { $0.id == id }) else {
             return
@@ -570,6 +573,7 @@ extension EditorTimelineView {
     }
 
     func commitOverlayTimelineDrag(_ drag: EditorOverlayTimelineDrag) {
+        guard !editorStore.cropPresentation.isActive else { return }
         do {
             _ = try editorStore.commitInteraction(
                 actionName: drag.mode == .move

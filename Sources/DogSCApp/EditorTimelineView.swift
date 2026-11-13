@@ -1237,6 +1237,9 @@ struct EditorTimelineView: View {
                 if !stillExists { self.hoveredMotionClip = nil }
             }
         }
+        .onChange(of: editorStore.cropPresentation.isActive) { _, isActive in
+            if isActive { cancelActiveTimelineGesture() }
+        }
         .onChange(of: editorStore.interaction?.id) { _, id in
             if let owned = timelineInteractionID, owned != id { cancelActiveTimelineGesture() }
         }

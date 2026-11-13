@@ -1385,6 +1385,7 @@ extension EditorTimelineView {
         _ anchor: MediaSyncAnchor,
         actionName: String
     ) -> Bool {
+        guard !editorStore.cropPresentation.isActive else { return false }
         var project = editorStore.project
         guard var media = project.media, var camera = media.camera else { return false }
         if let index = camera.syncAnchors.firstIndex(where: { $0.id == anchor.id }) {
@@ -1404,7 +1405,8 @@ extension EditorTimelineView {
     }
 
     func nudgeCameraSyncAnchor(id: UUID, by delta: TimeInterval) {
-        guard var anchor = cameraSyncAnchors.first(where: { $0.id == id }) else { return }
+        guard !editorStore.cropPresentation.isActive,
+              var anchor = cameraSyncAnchors.first(where: { $0.id == id }) else { return }
         anchor.offset = min(max(anchor.offset + delta, -10), 10)
         selectedCameraSyncAnchorID = id
         if replaceCameraSyncAnchor(anchor, actionName: "微调摄像头同步点"),

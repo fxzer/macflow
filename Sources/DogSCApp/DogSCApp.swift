@@ -466,6 +466,15 @@ enum WindowCoordinator {
         editorWindowController.show(model: model, preferredVisibleFrame: preferredVisibleFrame)
     }
 
+    static func openCompletedRecordingForExport(model: AppModel) {
+        guard model.phase == .recordingComplete,
+              !model.isResolvingCompletedRecording,
+              !AppDialogPresenter.isPresenting,
+              model.currentSession != nil,
+              model.recordingURL != nil else { return }
+        model.editCompletedRecording(openingExport: true)
+    }
+
     static var activeEditorModel: AppModel? {
         recordingProjectEditor.presentedModel ?? (model?.phase == .editor ? model : nil)
     }

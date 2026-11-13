@@ -1005,6 +1005,7 @@ var screenMotionTimelineClips: [EditorMotionTimelineClip] {
     }
 
     func removeMotionClip(_ clip: EditorMotionTimelineClip) {
+        guard !editorStore.cropPresentation.isActive else { return }
         editorStore.cancelInteraction()
         motionGestureOrigin = nil
         do {

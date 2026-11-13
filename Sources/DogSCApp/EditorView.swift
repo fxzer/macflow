@@ -449,6 +449,10 @@ struct EditorView: View {
             )
             restoreSelectionAfterHidingTimelineTrack(visibility)
         }
+        .onChange(of: isCropping) { _, active in
+            EditorMenuBridge.shared.setCropModeActive(active)
+            if !active { consumePendingFullProjectExportIntent() }
+        }
         .onChange(of: mediaSession.cameraTimingErrorMessage) { _, message in
             if let message { hostActions.reportError(message) }
         }
@@ -468,6 +472,8 @@ struct EditorView: View {
             installSpaceKeyMonitor()
             installTitleEditingMouseMonitor()
             EditorMenuBridge.shared.attachEditor(undoManager: undoManager)
+            EditorMenuBridge.shared.setCropModeActive(isCropping)
+            consumePendingFullProjectExportIntent()
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidUndoChange)) { note in
             guard let manager = note.object as? UndoManager, manager === undoManager else { return }
@@ -1289,6 +1295,7 @@ struct EditorView: View {
             onPreferredHeightChange: updatePreferredTimelineHeight
         )
         .disabled(isCropping)
+        .allowsHitTesting(!isCropping)
     }
 
     private func updatePreferredTimelineHeight(_ height: CGFloat, animated: Bool) {
@@ -1330,26 +1337,22 @@ struct EditorView: View {
                 discardCrop()
                 return nil
             }
+            if let textView = NSApplication.shared.keyWindow?.firstResponder as? NSTextView,
+               textView.isEditable {
+                return event
+            }
             let exportModifiers = event.modifierFlags.intersection([
                 .command, .control, .option,
             ])
             if event.keyCode == 7, // X
                exportModifiers == [.option],
                !event.isARepeat {
-                guard event.window?.identifier?.rawValue
-                        == "cn.laogou.dogsc.editor-window" else { return event }
-                if let textView = NSApplication.shared.keyWindow?.firstResponder as? NSTextView,
-                   textView.isEditable {
-                    return event
-                }
+                guard !isCropping else { return nil }
                 presentSelectedPrimaryRangeExport()
                 return nil
             }
             guard event.keyCode == 49, !event.isARepeat else { return event }
-            if let textView = NSApplication.shared.keyWindow?.firstResponder as? NSTextView,
-               textView.isEditable {
-                return event
-            }
+            guard !isCropping else { return nil }
             // EDT-015: transport owns Space whenever the user is not typing.
             // A focused AppKit button/slider must not remain the first
             // responder and replay its own action on the next key press.
@@ -1369,12 +1372,21 @@ struct EditorView: View {
         }
     }
 
-    private func presentExport(scope: EditorExportScope) {
-        guard !isCropping, !showsExportSheet else { return }
+    private func consumePendingFullProjectExportIntent() {
+        let intents = EditorSessionExportIntentStore.shared
+        guard intents.hasPendingFullProjectExport(for: context.id),
+              presentExport(scope: .fullProject) else { return }
+        _ = intents.consumeFullProjectExport(for: context.id)
+    }
+
+    @discardableResult
+    private func presentExport(scope: EditorExportScope) -> Bool {
+        guard !isCropping, !showsExportSheet else { return false }
         exportScope = scope
         hostActions.clearError()
         _ = editorStore.prepareForExternalAction(.export)
         showsExportSheet = true
+        return true
     }
 
     private func presentSelectedPrimaryRangeExport() {

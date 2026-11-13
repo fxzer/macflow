@@ -32,6 +32,7 @@ final class EditorMenuBridge: NSObject, NSMenuItemValidation {
     /// for exactly as long as that editor is alive.
     private weak var editorUndoManager: UndoManager?
     private(set) var isEditorActive = false
+    private(set) var isCropModeActive = false
 
     /// EditorView subscribes and presents its export sheet; the menu must not
     /// reach into SwiftUI state directly.
@@ -50,10 +51,15 @@ final class EditorMenuBridge: NSObject, NSMenuItemValidation {
         setEditorMenuItemsVisible(true)
     }
 
+    func setCropModeActive(_ isActive: Bool) {
+        isCropModeActive = isActive
+    }
+
     func detachEditor(undoManager: UndoManager?) {
         guard editorUndoManager === undoManager else { return }
         editorUndoManager = nil
         isEditorActive = false
+        isCropModeActive = false
         setEditorMenuItemsVisible(false)
     }
 
@@ -295,10 +301,12 @@ final class EditorMenuBridge: NSObject, NSMenuItemValidation {
     }
 
     @objc private func openProjectFromMenu(_ sender: NSMenuItem) {
+        guard !isCropModeActive else { return }
         WindowCoordinator.openProjectFromMenu()
     }
 
     @objc private func exportFromMenu(_ sender: NSMenuItem) {
+        guard !isCropModeActive else { return }
         exportRequest.send()
     }
 
@@ -308,6 +316,7 @@ final class EditorMenuBridge: NSObject, NSMenuItemValidation {
             textView.undoManager?.undo()
             return
         }
+        guard !isCropModeActive else { return }
         editorUndoManager?.undo()
     }
 
@@ -317,6 +326,7 @@ final class EditorMenuBridge: NSObject, NSMenuItemValidation {
             textView.undoManager?.redo()
             return
         }
+        guard !isCropModeActive else { return }
         editorUndoManager?.redo()
     }
 
@@ -328,6 +338,7 @@ final class EditorMenuBridge: NSObject, NSMenuItemValidation {
                 menuItem.title = appLocalized("撤销")
                 return textView.undoManager?.canUndo ?? false
             }
+            guard !isCropModeActive else { return false }
             if let name = editorUndoManager?.undoActionName, !name.isEmpty {
                 menuItem.title = String(format: appLocalized("撤销“%@”"), appLocalized(name))
             } else {
@@ -340,6 +351,7 @@ final class EditorMenuBridge: NSObject, NSMenuItemValidation {
                 menuItem.title = appLocalized("重做")
                 return textView.undoManager?.canRedo ?? false
             }
+            guard !isCropModeActive else { return false }
             if let name = editorUndoManager?.redoActionName, !name.isEmpty {
                 menuItem.title = String(format: appLocalized("重做“%@”"), appLocalized(name))
             } else {
@@ -347,9 +359,9 @@ final class EditorMenuBridge: NSObject, NSMenuItemValidation {
             }
             return editorUndoManager?.canRedo ?? false
         case #selector(exportFromMenu(_:)):
-            return isEditorActive
+            return isEditorActive && !isCropModeActive
         case #selector(openProjectFromMenu(_:)):
-            return true
+            return !isCropModeActive
         default:
             return true
         }
