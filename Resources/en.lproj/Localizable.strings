@@ -54,6 +54,7 @@
 "动效节奏" = "Motion Timing";
 "动画样式" = "Animation Style";
 "区域" = "Area";
+"录制范围" = "Capture Source";
 "单击选中；拖动移动过渡；拖两端调整时长；右键可删除" = "Click to select; drag to move; drag either edge to resize; right-click to delete";
 "单击选中；拖动移动；拖两端调整保持时间；右键可删除" = "Click to select; drag to move; drag either edge to adjust hold time; right-click to delete";
 "双击添加同步点 · 单击空白取消选中" = "Double-click to add a sync anchor · click empty space to deselect";

@@ -2,24 +2,24 @@ import AppKit
 import RecorderCore
 import SwiftUI
 
-/// The idle island. One wheel chooses what to record, three glyphs say which
+/// The idle island. One sliding choice picks what to record, three glyphs say which
 /// inputs are live, and the red button goes and frames it. Everything else
 /// lives behind the ellipsis.
 struct RecorderSetupSurface: View {
     @ObservedObject var model: AppModel
     @AppStorage("recorder.capture-mode") private var storedMode = CaptureSource.display.rawValue
-    @State private var rollsForward = true
+    private static let segmentWidth: CGFloat = 70
 
     private var mode: CaptureSource {
-        model.selectedCaptureSource ?? CaptureSource(rawValue: storedMode) ?? .display
+        CaptureSource(rawValue: storedMode) ?? .display
     }
 
     var body: some View {
         HStack(spacing: 0) {
-            wheel
+            sourceSlider
                 .firstUseTourTarget("recorder.source", in: .recorder, highlight: .rounded(20))
 
-            HStack(spacing: 0) {
+            HStack(spacing: 8) {
                 RecorderPopoverButton(id: "microphone", title: "麦克风", width: 44, height: 44) {
                     RecorderMicrophoneGlyph(meter: model.microphoneInputLevel, enabled: model.configuration.recordsMicrophone)
                 } panel: { RecorderInputPopover(model: model, kind: .microphone) }
@@ -31,7 +31,8 @@ struct RecorderSetupSurface: View {
                 } panel: { RecorderInputPopover(model: model, kind: .systemAudio) }
             }
             .firstUseTourTarget("recorder.inputs", in: .recorder, highlight: .recorderInputs)
-            .padding(.leading, 6)
+            .padding(.leading, 10)
+            .padding(.trailing, 6)
 
             RecorderPopoverButton(id: "destination", title: "保存与录制配置", width: 44, height: 44, panelWidth: 300) {
                 Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold))
@@ -47,32 +48,56 @@ struct RecorderSetupSurface: View {
         .frame(height: 56)
         .foregroundStyle(RecorderStyle.ink)
         .firstUseTour(.recorder, enabled: model.phase == .setup && !model.showsRequiredPermissionGate)
+        .onAppear { syncConfirmedSource(model.selectedCaptureSource) }
+        .onChange(of: model.selectedCaptureSource) { _, source in syncConfirmedSource(source) }
     }
 
-    /// One mode at a time. Scrolling, the arrow keys or a click roll to the
-    /// next; the island stretches to whatever name is showing.
-    private var wheel: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 8) {
-                RecorderModeGlyph(mode: mode)
-                Text(appLocalized(Self.label(for: mode))).font(.appUI(size: 13, weight: .semibold))
-                    .fixedSize()
+    /// The thumb tracks all four choices. Drag changes only the pending mode;
+    /// the red button still opens the selected source's target picker.
+    private var sourceSlider: some View {
+        HStack(spacing: 0) {
+            ForEach(CaptureSource.allCases) { source in
+                Button {
+                    choose(source)
+                } label: {
+                    HStack(spacing: 4) {
+                        RecorderModeGlyph(mode: source, size: 15)
+                        Text(appLocalized(Self.label(for: source)))
+                            .font(.appUI(size: 11, weight: source == mode ? .semibold : .medium))
+                            .fixedSize()
+                    }
+                    .foregroundStyle(source == mode ? RecorderStyle.ink : RecorderStyle.muted)
+                    .frame(width: Self.segmentWidth, height: 36)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(appLocalized(Self.label(for: source)))
+                .accessibilityAddTraits(source == mode ? .isSelected : [])
+                .accessibilityIdentifier("recorder.mode.\(Self.index(of: source))")
             }
-            .id(mode)
-            .transition(.asymmetric(
-                insertion: .move(edge: rollsForward ? .bottom : .top).combined(with: .opacity),
-                removal: .move(edge: rollsForward ? .top : .bottom).combined(with: .opacity)))
-            Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .bold))
-                .foregroundStyle(RecorderStyle.faint)
         }
-        .padding(.leading, 14).padding(.trailing, 11)
-        .frame(height: 40)
+        .background(alignment: .leading) {
+            Capsule()
+                .fill(RecorderStyle.selection)
+                .frame(width: Self.segmentWidth, height: 36)
+                .offset(x: CGFloat(Self.index(of: mode)) * Self.segmentWidth)
+                .animation(RecorderMotion.quick, value: mode)
+        }
+        .padding(4)
         .background(RecorderStyle.well, in: Capsule())
-        .clipShape(Capsule())
-        .overlay {
-            RecorderModeWheelInput(label: appLocalized(Self.label(for: mode))) { step in roll(step) }
+        .simultaneousGesture(DragGesture(minimumDistance: 4).onChanged { value in
+            let index = min(max(Int((value.location.x - 4) / Self.segmentWidth), 0), CaptureSource.allCases.count - 1)
+            choose(CaptureSource.allCases[index])
+        })
+        .onMoveCommand { direction in
+            switch direction {
+            case .left: step(-1)
+            case .right: step(1)
+            default: break
+            }
         }
-        .help(appLocalized(Self.label(for: mode)))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(appLocalized("录制范围"))
     }
 
     private var recordButton: some View {
@@ -90,13 +115,23 @@ struct RecorderSetupSurface: View {
         }
     }
 
-    private func roll(_ step: Int) {
-        let all = CaptureSource.allCases
-        guard step != 0, let index = all.firstIndex(of: mode) else { return }
-        let next = all[(index + step % all.count + all.count) % all.count]
-        rollsForward = step > 0
+    private func choose(_ source: CaptureSource) {
+        guard source != mode else { return }
         RecorderPopoverPresenter.shared.dismiss()
-        withAnimation(RecorderMotion.settle) { storedMode = next.rawValue }
+        storedMode = source.rawValue
+    }
+
+    private func step(_ distance: Int) {
+        let index = min(max(Self.index(of: mode) + distance, 0), CaptureSource.allCases.count - 1)
+        choose(CaptureSource.allCases[index])
+    }
+
+    private func syncConfirmedSource(_ source: CaptureSource?) {
+        if let source { storedMode = source.rawValue }
+    }
+
+    private static func index(of mode: CaptureSource) -> Int {
+        CaptureSource.allCases.firstIndex(of: mode) ?? 0
     }
 
     private static func label(for mode: CaptureSource) -> String {
@@ -145,60 +180,6 @@ private struct RecorderModeShape: Shape {
             path.move(to: p(8, 13.6)); path.addLine(to: p(10, 13.6))
         }
         return path
-    }
-}
-
-/// The wheel's input surface: scroll to roll either way, click or press the
-/// arrow keys to step. One AppKit view so the first click lands even while
-/// another app is frontmost.
-private struct RecorderModeWheelInput: NSViewRepresentable {
-    @Environment(\.locale) private var locale
-    let label: String
-    let onStep: (Int) -> Void
-
-    func makeNSView(context: Context) -> WheelView { WheelView() }
-    func updateNSView(_ view: WheelView, context: Context) {
-        _ = locale
-        view.onStep = onStep
-        view.setAccessibilityLabel(appLocalized("开始录制"))
-        view.setAccessibilityValue(label)
-    }
-
-    final class WheelView: NSView {
-        var onStep: (Int) -> Void = { _ in }
-        private var travel: CGFloat = 0
-
-        override init(frame frameRect: NSRect) {
-            super.init(frame: frameRect)
-            setAccessibilityElement(true)
-            setAccessibilityRole(.incrementor)
-        }
-        @available(*, unavailable) required init?(coder: NSCoder) { nil }
-
-        override var acceptsFirstResponder: Bool { true }
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-        override var mouseDownCanMoveWindow: Bool { false }
-        override func mouseDown(with event: NSEvent) { onStep(1) }
-
-        override func scrollWheel(with event: NSEvent) {
-            // A trackpad reports many small deltas; a mouse wheel reports lines.
-            if event.phase == .began { travel = 0 }
-            travel += event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 14
-            let notch: CGFloat = 26
-            while travel >= notch { travel -= notch; onStep(-1) }
-            while travel <= -notch { travel += notch; onStep(1) }
-        }
-
-        override func keyDown(with event: NSEvent) {
-            switch event.keyCode {
-            case 125, 124: onStep(1)
-            case 126, 123: onStep(-1)
-            default: super.keyDown(with: event)
-            }
-        }
-        override func accessibilityPerformIncrement() -> Bool { onStep(1); return true }
-        override func accessibilityPerformDecrement() -> Bool { onStep(-1); return true }
-        override func accessibilityPerformPress() -> Bool { onStep(1); return true }
     }
 }
 
