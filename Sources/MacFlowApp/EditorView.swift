@@ -702,7 +702,7 @@ struct EditorView: View {
 
     private func resolvedInspectorWidth(_ layout: EditorWorkspaceLayout) -> CGFloat {
         min(EditorInspectorSizing.clampedContentWidth(inspectorWidthDraft ?? preferredInspectorWidth),
-            max(340, layout.size.width - 380))
+            max(EditorInspectorSizing.minimumContentWidth, layout.size.width - 380))
     }
 
     private func editorInspectorColumn(layout: EditorWorkspaceLayout) -> some View {
