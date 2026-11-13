@@ -11,6 +11,8 @@ final class RecorderPopoverPresenter {
     private var localMonitor: Any?
     private var globalMonitor: Any?
     private var observers: [NSObjectProtocol] = []
+    // 按钮比控制条外缘内缩约 6 pt，18 pt 定位间距留下约 12 pt 可见空隙。
+    private static let gap: CGFloat = 18
 
     func toggle(id: String, anchor: NSView, content: AnyView, width: CGFloat) {
         if identifier == id { dismiss(); return }
@@ -18,21 +20,23 @@ final class RecorderPopoverPresenter {
         guard let owner = anchor.window, let screen = owner.screen else { return }
         let anchorRect = owner.convertToScreen(anchor.convert(anchor.bounds, to: nil))
         let visible = screen.visibleFrame.insetBy(dx: 12, dy: 12)
-        let maxHeight = visible.height - 16
-        let host = NSHostingController(rootView: RecorderPopoverViewport(content: content, width: width, maxHeight: maxHeight) { [weak self] height in
-            guard let self, self.identifier == id, let panel = self.panel else { return }
-            let newHeight = min(height, maxHeight)
-            guard abs(panel.frame.height - newHeight) > 1 else { return }
-            let below = anchorRect.minY - newHeight - 16
-            let y = below >= visible.minY ? below : min(anchorRect.maxY + 16, visible.maxY - newHeight)
-            panel.setFrame(NSRect(x: panel.frame.minX, y: y, width: width, height: newHeight), display: true)
-            panel.invalidateShadow()
+        let initialPlacement = Self.placement(height: 300, anchor: anchorRect, visible: visible)
+        let sizing = RecorderPopoverSizing(height: initialPlacement.height)
+        let host = NSHostingController(rootView: RecorderPopoverViewport(content: content, width: width, sizing: sizing) { [weak self] height in
+            // 首次测量可能早于 panel 注册，延到下一轮主线程再应用。
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.identifier == id, let panel = self.panel else { return }
+                let placement = Self.placement(height: height, anchor: anchorRect, visible: visible)
+                guard abs(panel.frame.height - placement.height) > 1 ||
+                      abs(panel.frame.minY - placement.y) > 1 else { return }
+                sizing.height = placement.height
+                panel.setFrame(NSRect(x: panel.frame.minX, y: placement.y, width: width,
+                                      height: placement.height), display: true)
+                panel.invalidateShadow()
+            }
         }.appControlFocusAppearance())
-        let height = min(max(host.view.fittingSize.height, 80), maxHeight)
         let x = min(max(anchorRect.midX - width / 2, visible.minX), visible.maxX - width)
-        let below = anchorRect.minY - height - 16
-        let y = below >= visible.minY ? below : min(anchorRect.maxY + 16, visible.maxY - height)
-        let frame = NSRect(x: x, y: y, width: width, height: height)
+        let frame = NSRect(x: x, y: initialPlacement.y, width: width, height: initialPlacement.height)
         let panel = RecorderConfigurationPanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         panel.setFrame(frame, display: false)
         panel.isOpaque = false
@@ -68,6 +72,16 @@ final class RecorderPopoverPresenter {
         }
     }
 
+    private static func placement(height: CGFloat, anchor: NSRect, visible: NSRect) -> (y: CGFloat, height: CGFloat) {
+        let below = max(0, anchor.minY - gap - visible.minY)
+        let above = max(0, visible.maxY - anchor.maxY - gap)
+        let useBelow = height <= below || (height > above && below >= above)
+        let available = useBelow ? below : above
+        let fittedHeight = max(1, min(height, available))
+        let y = useBelow ? anchor.minY - gap - fittedHeight : anchor.maxY + gap
+        return (y, fittedHeight)
+    }
+
     func dismiss() {
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
@@ -94,23 +108,27 @@ final class RecorderPopoverPresenter {
     }
 }
 
+@MainActor
+private final class RecorderPopoverSizing: ObservableObject {
+    @Published var height: CGFloat
+    init(height: CGFloat) { self.height = height }
+}
+
 private struct RecorderPopoverViewport: View {
     let content: AnyView
     let width: CGFloat
-    let maxHeight: CGFloat
+    @ObservedObject var sizing: RecorderPopoverSizing
     let onResize: (CGFloat) -> Void
-    @State private var contentHeight: CGFloat = 300
     var body: some View {
         ScrollView(.vertical) {
             content.fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { value in
                     guard value > 0 else { return }
-                    contentHeight = value
-                    onResize(min(value, maxHeight))
+                    onResize(value)
                 }
         }
         .scrollIndicators(.hidden)
-        .frame(width: width, height: min(contentHeight, maxHeight))
+        .frame(width: width, height: sizing.height)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .recorderSurface(radius: 18)
     }
