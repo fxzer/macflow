@@ -192,11 +192,12 @@ struct RecordingBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
+            RecorderDragGrip()
+                .padding(.trailing, 2)
             recordingStatus
             recordingActions
-            RecorderDragGrip()
         }
-        .padding(.leading, 16).padding(.trailing, 6)
+        .padding(.horizontal, 8)
         .frame(height: 48)
         .fixedSize(horizontal: true, vertical: false)
         .foregroundStyle(RecorderStyle.ink)
