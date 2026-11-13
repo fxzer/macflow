@@ -38,10 +38,7 @@ final class AppSettingsNavigation: ObservableObject {
     @Published var selectedSection = AppSettingsSection.general
 }
 
-/// Settings is a second recorder island. The navigation behaves like the
-/// recording bar's source wheel — one name showing, the capsule stretching to
-/// fit it — and the page below is a single solid shape that morphs between
-/// sections while its content hands off.
+/// 设置导航与下方页面等宽，切换页面时保持五个标签的位置稳定。
 struct AppSettingsView: View {
     @ObservedObject private var languageSettings = AppLanguageSettings.shared
     @ObservedObject private var updateController = AppUpdateController.shared
@@ -151,8 +148,7 @@ struct AppSettingsView: View {
 
     // MARK: - Navigation island
 
-    /// Same proportions as the recording bar: a 56 pt capsule, 44 pt targets.
-    /// Only the current section shows its name; the others are glyphs.
+    /// 五个标签平分页面宽度，图标和文字始终可见。
     private var navigationIsland: some View {
         HStack(spacing: 2) {
             ForEach(AppSettingsSection.allCases) { section in
@@ -160,7 +156,7 @@ struct AppSettingsView: View {
             }
         }
         .padding(6)
-        .frame(height: 56)
+        .frame(width: Self.pageWidth, height: 56)
         .recorderSurface(radius: 28, castsShadow: true)
         .animation(RecorderMotion.fade, value: hoveredSection)
     }
@@ -184,26 +180,21 @@ struct AppSettingsView: View {
                         }
                     }
 
-                if isSelected {
-                    Text(section.label)
-                        .font(.appUI(size: 13, weight: .semibold))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .transition(.settingsLabel)
-                }
+                Text(section.label)
+                    .font(.appUI(size: 12, weight: isSelected ? .semibold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .modifier(AppChoiceContentFeedback())
             .foregroundStyle(isSelected || hoveredSection == section ? RecorderStyle.ink : SettingsTheme.textSecondary)
-            .padding(.leading, isSelected ? 14 : 0)
-            .padding(.trailing, isSelected ? 16 : 0)
-            .frame(minWidth: 44, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .background {
                 if isSelected {
                     Capsule(style: .continuous)
                         .fill(RecorderStyle.selection)
                         .matchedGeometryEffect(id: "nav.tab.thumb", in: tabHighlight)
                 } else if hoveredSection == section {
-                    Circle().fill(SettingsTheme.hover)
+                    Capsule(style: .continuous).fill(SettingsTheme.hover)
                 }
             }
             .contentShape(Capsule(style: .continuous))
