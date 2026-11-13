@@ -603,8 +603,8 @@ final class FirstUseTourShadeView: NSView {
         shade.fillRule = .evenOdd
         shade.fillColor = NSColor(white: 0.04, alpha: 0.48).cgColor
         edge.fillColor = nil
-        edge.strokeColor = NSColor.white.withAlphaComponent(0.86).cgColor
-        edge.lineWidth = 1.5
+        edge.strokeColor = NSColor.white.withAlphaComponent(0.70).cgColor
+        edge.lineWidth = 1
         layer?.addSublayer(shade)
         layer?.addSublayer(edge)
         shade.frame = bounds
