@@ -679,10 +679,11 @@ struct SettingsRecordingPage: View {
                     Button {
                         _ = setRecordingShortcut(.standard)
                     } label: {
-                        Text(appLocalized("恢复默认"))
+                        AppLineIcon(kind: .refresh, size: 15)
                     }
-                    .buttonStyle(SettingsPillButtonStyle(compact: true))
+                    .buttonStyle(SettingsCircleButtonStyle(size: 34))
                     .disabled(recordingShortcut == .standard)
+                    .help(appLocalized("恢复 Ctrl+R 默认快捷键"))
                     .accessibilityLabel(appLocalized("恢复 Ctrl+R 默认快捷键"))
                 }
             }

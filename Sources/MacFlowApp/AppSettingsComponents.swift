@@ -390,12 +390,15 @@ struct SettingsPillButtonStyle: ButtonStyle {
 
 /// A round glyph action that sits beside pill buttons, e.g. reveal in Finder.
 struct SettingsCircleButtonStyle: ButtonStyle {
+    var size: CGFloat = 30
+
     func makeBody(configuration: Configuration) -> Body {
-        Body(configuration: configuration)
+        Body(configuration: configuration, size: size)
     }
 
     struct Body: View {
         let configuration: Configuration
+        let size: CGFloat
         @Environment(\.isEnabled) private var isEnabled
         @State private var hovered = false
 
@@ -403,7 +406,7 @@ struct SettingsCircleButtonStyle: ButtonStyle {
             let pressed = configuration.isPressed && isEnabled
             configuration.label
                 .foregroundStyle(hovered ? SettingsTheme.textPrimary : SettingsTheme.textSecondary)
-                .frame(width: 30, height: 30)
+                .frame(width: size, height: size)
                 .background(RecorderStyle.chrome.opacity(pressed ? 0.15 : hovered ? 0.11 : 0.07), in: Circle())
                 .contentShape(Circle())
                 .appKeyboardFocus(in: Circle())
