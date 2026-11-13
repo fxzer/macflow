@@ -21,12 +21,13 @@ protocol CaptureSetupSelectorPresenting: AnyObject {
     var onDeviceStart: ((CaptureDeviceInfo, CaptureSelectionToken) -> Void)? { get set }
     var onDeviceCancel: ((CaptureSelectionToken) -> Void)? { get set }
     var onDeviceRefresh: (() -> Void)? { get set }
-    var onAreaSelectionChanged: ((NormalizedRect) -> Void)? { get set }
+    var onAreaSelectionChanged: ((NormalizedRect?) -> Void)? { get set }
 
     func startDisplay(displays: [CaptureDisplay], token: CaptureSelectionToken)
     func startWindow(token: CaptureSelectionToken)
     func startArea(
         displayID: UInt32?,
+        displays: [CaptureDisplay],
         token: CaptureSelectionToken,
         completion: @escaping (CaptureSelectionToken, CaptureAreaSelectionOutcome) -> Void
     )
@@ -62,7 +63,7 @@ final class CaptureSetupSelectorPresenter: CaptureSetupSelectorPresenting {
     /// Fired while the area selector's drag selection settles, before the
     /// explicit 开始录制 confirm. Lets the controller publish the area
     /// immediately so the start button is live without an extra step.
-    var onAreaSelectionChanged: ((NormalizedRect) -> Void)?
+    var onAreaSelectionChanged: ((NormalizedRect?) -> Void)?
 
     private let areaSelector: CaptureAreaSelector
     private let windowSelector: CaptureWindowSelector
@@ -115,11 +116,13 @@ final class CaptureSetupSelectorPresenter: CaptureSetupSelectorPresenting {
 
     func startArea(
         displayID: UInt32?,
+        displays: [CaptureDisplay],
         token: CaptureSelectionToken,
         completion: @escaping (CaptureSelectionToken, CaptureAreaSelectionOutcome) -> Void
     ) {
         areaSelector.start(
             on: displayID,
+            displays: displays,
             token: token,
             completion: completion,
             onSelectionChanged: onAreaSelectionChanged
@@ -225,6 +228,7 @@ final class CaptureSetupController: ObservableObject {
     var target: CaptureSelectionTarget? { selection.state.target }
     var selectionToken: CaptureSelectionToken? { selection.state.session?.token }
     var canStartRecording: Bool { selection.state.canStartRecording }
+    var hasActiveSelection: Bool { presentationSource != nil }
 
     private let presenter: any CaptureSetupSelectorPresenting
     private let providers: CaptureSetupProviders
@@ -248,7 +252,9 @@ final class CaptureSetupController: ObservableObject {
     ) {
         let presenter = presenter ?? CaptureSetupSelectorPresenter()
         let providers = providers ?? .live
-        let productConfiguration = Self.currentProductConfiguration(configuration)
+        let productConfiguration = Self.currentProductConfiguration(
+            AppPreferences.applyingRecordingDefaults(to: configuration)
+        )
         self.configuration = productConfiguration
         self.presenter = presenter
         self.providers = providers
@@ -292,9 +298,9 @@ final class CaptureSetupController: ObservableObject {
         if source != .window {
             updated.selectedApplicationBundleIdentifier = nil
             updated.selectedApplicationName = nil
-            if updated.systemAudioScope == .selectedApplication {
-                updated.systemAudioScope = .all
-            }
+            updated.systemAudioScope = .all
+        } else {
+            updated.systemAudioScope = AppPreferences.defaultSystemAudioScope
         }
         clearTarget(for: source, in: &updated)
         publishConfiguration(updated)
@@ -311,6 +317,7 @@ final class CaptureSetupController: ObservableObject {
             availableDisplays = providers.displays()
             presenter.startArea(
                 displayID: requestedDisplayID,
+                displays: availableDisplays,
                 token: session.token
             ) { [weak self] token, outcome in
                 self?.completeAreaSelection(
@@ -331,6 +338,68 @@ final class CaptureSetupController: ObservableObject {
     func replaceConfiguration(_ replacement: CaptureConfiguration) {
         publishConfiguration(replacement)
         refreshReadiness()
+    }
+
+    func restoreQuickRecordingTarget(_ requested: CaptureSelectionTarget) async -> Bool {
+        let restored: CaptureSelectionTarget
+        switch requested {
+        case let .display(id, _):
+            availableDisplays = providers.displays()
+            guard let display = availableDisplays.first(where: { $0.id == id }) else {
+                return false
+            }
+            restored = .display(id: display.id, name: display.name)
+        case let .area(displayID, _, rect):
+            availableDisplays = providers.displays()
+            guard let displayID, rect == rect.constrained(),
+                  rect.x.isFinite, rect.y.isFinite,
+                  rect.width.isFinite, rect.height.isFinite,
+                  let display = availableDisplays.first(where: { $0.id == displayID }) else {
+                return false
+            }
+            restored = .area(
+                displayID: display.id,
+                displayName: display.name,
+                rect: rect
+            )
+        case let .window(id, _, _, _):
+            do {
+                let windows = try await providers.windows()
+                guard !Task.isCancelled,
+                      let window = windows.first(where: { $0.id == id }) else { return false }
+                availableWindows = windows
+                restored = .window(
+                    id: window.id,
+                    name: window.pickerLabel,
+                    applicationBundleIdentifier: window.applicationBundleIdentifier,
+                    applicationName: window.applicationName
+                )
+            } catch {
+                return false
+            }
+        case let .device(id, _):
+            availableScreenDevices = providers.screenDevices()
+            presenter.updateScreenDevices(availableScreenDevices)
+            guard let device = availableScreenDevices.first(where: { $0.id == id }) else {
+                return false
+            }
+            restored = .device(id: device.id, name: device.name)
+        }
+        guard !Task.isCancelled else { return false }
+
+        stopPresentation()
+        selectionBaselineToken = nil
+        selectionBaselineConfiguration = nil
+        selectionBaselineTarget = nil
+        startRequestedToken = nil
+        let session = selection.choose(restored.source)
+        var base = configuration
+        base.systemAudioScope = restored.source == .window
+            ? AppPreferences.defaultSystemAudioScope : .all
+        publishConfiguration(base)
+        guard confirm(restored, token: session.token) else { return false }
+        refreshReadiness()
+        return true
     }
 
     func setResolutionLimit(_ limit: CaptureResolutionLimit) {
@@ -505,11 +574,10 @@ final class CaptureSetupController: ObservableObject {
     private func wirePresenterCallbacks() {
         presenter.onAreaSelectionChanged = { [weak self] rect in
             guard let self else { return }
-            // 拖选落下即生效：区域配置立即发布，开始按钮马上可用，
-            // 不必等单独的点“确认”步骤。
+            // 拖选落下即生效；切换显示器或重置选区时同步清除旧草稿。
             var updated = self.configuration
             updated.source = .area
-            updated.area = rect.constrained()
+            updated.area = rect?.constrained()
             self.publishConfiguration(updated)
         }
         presenter.onDisplaySelect = { [weak self] display, token in
@@ -708,7 +776,14 @@ final class CaptureSetupController: ObservableObject {
     private func publishConfiguration(_ replacement: CaptureConfiguration) {
         let normalized = Self.currentProductConfiguration(replacement)
         guard normalized != configuration else { return }
+        let recordingDefaultsChanged = normalized.captureCodec != configuration.captureCodec
+            || normalized.captureResolutionLimit != configuration.captureResolutionLimit
+            || normalized.hidesDesktopFiles != configuration.hidesDesktopFiles
+            || normalized.hidesDock != configuration.hidesDock
         configuration = normalized
+        if recordingDefaultsChanged {
+            AppPreferences.rememberRecordingDefaults(from: normalized)
+        }
     }
 
     /// REC-001 / EXP-002: projects created by older builds may legitimately

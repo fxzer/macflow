@@ -611,6 +611,10 @@ struct SettingsRecordingPage: View {
     @Binding var recordsMicrophone: Bool
     let microphoneName: String
     @Binding var cameraShape: RecordingCameraPreviewShape
+    @Binding var recordingShortcut: RecordingHotKeyShortcut
+    let recordingShortcutAvailable: Bool
+    let recordingShortcutFailure: String?
+    let setRecordingShortcut: (RecordingHotKeyShortcut) -> Bool
     @ObservedObject private var desktop = SettingsDesktopPicture.shared
 
     var body: some View {
@@ -663,6 +667,37 @@ struct SettingsRecordingPage: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(appLocalized("悬浮窗形状"))
             }
+
+            SettingsControlLine(title: "全局录制快捷键") {
+                HStack(spacing: 8) {
+                    RecordingHotKeyCaptureField(
+                        shortcut: recordingShortcut,
+                        onCapture: setRecordingShortcut
+                    )
+                    .frame(width: 148, height: 34)
+                    .accessibilityIdentifier("settings.recording.hotkey")
+                    Button {
+                        _ = setRecordingShortcut(.standard)
+                    } label: {
+                        Text(appLocalized("恢复默认"))
+                    }
+                    .buttonStyle(SettingsPillButtonStyle(compact: true))
+                    .disabled(recordingShortcut == .standard)
+                    .accessibilityLabel(appLocalized("恢复 Ctrl+R 默认快捷键"))
+                }
+            }
+
+            Text(recordingShortcutFailure
+                ?? (recordingShortcutAvailable
+                    ? appLocalized("全局生效 · 再按一次停止录制")
+                    : appLocalized("快捷键未注册，可能与其他应用冲突。")))
+                .font(.appUI(size: 11, weight: .medium))
+                .foregroundStyle(recordingShortcutFailure == nil && recordingShortcutAvailable
+                    ? SettingsTheme.textFaint : SettingsTheme.recording)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 124)
+                .padding(.top, -6)
+                .accessibilityIdentifier("settings.recording.hotkey-status")
         }
         .padding(.horizontal, 6)
         .padding(.bottom, 4)

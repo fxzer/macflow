@@ -223,10 +223,14 @@ final class AreaActionButton: CaptureSelectionNativeButton {
     private func updateAppearance(hovering: Bool, pressed: Bool) {
         if plain {
             layer?.backgroundColor = NSColor.clear.cgColor
+        } else if primary {
+            layer?.backgroundColor = captureSelectionPlatinumNSColor
+                .withAlphaComponent(pressed ? 0.78 : hovering ? 0.92 : 1).cgColor
         } else {
-            layer?.backgroundColor = primary
-                ? captureSelectionPlatinumNSColor.withAlphaComponent(pressed ? 0.78 : hovering ? 0.92 : 1).cgColor
-                : RecorderStyle.chromeNSColor.withAlphaComponent(pressed ? 0.14 : hovering ? 0.09 : 0).cgColor
+            layer?.backgroundColor = (pressed
+                ? RecorderStyle.chromeNSColor.withAlphaComponent(0.18)
+                : hovering ? RecorderStyle.chromeNSColor.withAlphaComponent(0.12)
+                : RecorderStyle.selectionNSColor).cgColor
         }
     }
 
@@ -347,27 +351,123 @@ final class EscapeHintContentView: NSView {
         }
     }
     var interfaceScale: CGFloat = 1 {
-        didSet { needsDisplay = true }
+        didSet {
+            guard interfaceScale != oldValue else { return }
+            needsLayout = true
+            needsDisplay = true
+        }
     }
+
+    private let displayNameLabel = MousePassthroughLabel("")
+    private let displayPicker = NSPopUpButton(frame: .zero, pullsDown: false)
+    private var displayChoices: [CaptureDisplay] = []
+    private var selectedDisplayID: UInt32?
+    private var selectedDisplayName = ""
+    private var allowsDisplaySelection = false
+    private var onDisplaySelection: ((UInt32) -> Void)?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        setAccessibilityElement(true)
-        setAccessibilityRole(.staticText)
-        setAccessibilityLabel(appLocalized("拖动选择录制区域，按 Esc 取消"))
+        configureDisplayControls()
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
+        configureDisplayControls()
+    }
+
+    private func configureDisplayControls() {
         setAccessibilityElement(true)
-        setAccessibilityRole(.staticText)
-        setAccessibilityLabel(appLocalized("拖动选择录制区域，按 Esc 取消"))
+        setAccessibilityRole(.group)
+
+        displayNameLabel.alignment = .center
+        displayNameLabel.textColor = captureSelectionInkNSColor.withAlphaComponent(0.72)
+        displayNameLabel.isHidden = true
+        addSubview(displayNameLabel)
+
+        displayPicker.controlSize = .small
+        displayPicker.bezelStyle = .rounded
+        displayPicker.isBordered = true
+        displayPicker.contentTintColor = captureSelectionInkNSColor
+        displayPicker.target = self
+        displayPicker.action = #selector(displaySelectionChanged(_:))
+        displayPicker.setAccessibilityLabel(appLocalized("区域录制显示器"))
+        displayPicker.toolTip = appLocalized("选择区域录制显示器")
+        displayPicker.isHidden = true
+        addSubview(displayPicker)
+        refreshAccessibilityLabel()
+    }
+
+    func setDisplayChoices(
+        _ displays: [CaptureDisplay],
+        selectedDisplayID: UInt32,
+        selectedDisplayName: String,
+        allowsSelection: Bool,
+        onSelection: ((UInt32) -> Void)?
+    ) {
+        displayChoices = displays
+        self.selectedDisplayID = selectedDisplayID
+        self.selectedDisplayName = selectedDisplayName
+        allowsDisplaySelection = allowsSelection
+        onDisplaySelection = onSelection
+
+        displayPicker.removeAllItems()
+        for display in displays {
+            let index = displayPicker.numberOfItems
+            displayPicker.addItem(withTitle: display.name)
+            displayPicker.item(at: index)?.representedObject = NSNumber(value: display.id)
+        }
+        if let index = displays.firstIndex(where: { $0.id == selectedDisplayID }) {
+            displayPicker.selectItem(at: index)
+        }
+        displayNameLabel.stringValue = selectedDisplayName
+        refreshDisplayControlVisibility()
+        refreshAccessibilityLabel()
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    func setDisplaySelectionEnabled(_ enabled: Bool) {
+        guard allowsDisplaySelection != enabled else { return }
+        allowsDisplaySelection = enabled
+        refreshDisplayControlVisibility()
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    private var showsDisplayPicker: Bool {
+        guard allowsDisplaySelection,
+              displayChoices.count > 1,
+              let selectedDisplayID else { return false }
+        return displayChoices.contains(where: { $0.id == selectedDisplayID })
+    }
+
+    var displayPickerCursorRect: CGRect? {
+        showsDisplayPicker ? displayPicker.frame : nil
+    }
+
+    private func refreshDisplayControlVisibility() {
+        let pickerIsVisible = showsDisplayPicker
+        displayPicker.isHidden = !pickerIsVisible
+        displayPicker.isEnabled = pickerIsVisible
+        displayNameLabel.isHidden = pickerIsVisible || selectedDisplayName.isEmpty
+    }
+
+    private func refreshAccessibilityLabel() {
+        let hint = appLocalized(showsStartShortcut
+            ? "按空格开始录制，按 Esc 取消"
+            : "拖动选择录制区域，按 Esc 取消")
+        let display: String? = selectedDisplayName.isEmpty
+            ? nil
+            : appLocalized("当前屏幕") + "：" + selectedDisplayName
+        setAccessibilityLabel(([hint, display].compactMap { $0 }).joined(separator: "。"))
     }
 
     func refreshLanguage() {
-        setAccessibilityLabel(appLocalized(showsStartShortcut
-            ? "按空格开始录制，按 Esc 取消"
-            : "拖动选择录制区域，按 Esc 取消"))
+        displayPicker.setAccessibilityLabel(appLocalized("区域录制显示器"))
+        displayPicker.toolTip = appLocalized("选择区域录制显示器")
+        refreshAccessibilityLabel()
+        needsLayout = true
         needsDisplay = true
     }
 
@@ -377,23 +477,98 @@ final class EscapeHintContentView: NSView {
                   color: captureSelectionInkNSColor.withAlphaComponent(0.56)))
     }
 
-    func preferredWidth(for scale: CGFloat) -> CGFloat {
-        let content = lines(for: scale)
-        return ceil(lineMetrics(content.title).width + lineMetrics(content.key).width + (12 + 44) * scale)
+    private func displaySectionWidth(for scale: CGFloat) -> CGFloat {
+        guard !selectedDisplayName.isEmpty else { return 0 }
+        let pickerIsVisible = showsDisplayPicker
+        let name = pickerIsVisible ? (displayPicker.titleOfSelectedItem ?? selectedDisplayName) : selectedDisplayName
+        let font = NSFont.systemFont(ofSize: 11 * scale, weight: .medium)
+        let textWidth = ceil((name as NSString).size(withAttributes: [.font: font]).width)
+        let extraWidth: CGFloat = (pickerIsVisible ? 32 : 8) * scale
+        let minimumWidth: CGFloat = (pickerIsVisible ? 82 : 40) * scale
+        return min(max(textWidth + extraWidth, minimumWidth), 188 * scale)
     }
 
-    /// One line on a pill: what to do, and the key that backs out.
+    func preferredWidth(for scale: CGFloat) -> CGFloat {
+        let content = lines(for: scale)
+        let titleWidth = lineMetrics(content.title).width
+        let keyWidth = lineMetrics(content.key).width
+        let displayWidth = displaySectionWidth(for: scale)
+        let displaySpacing: CGFloat = displayWidth > 0 ? 10 * scale : 0
+        return ceil(titleWidth + keyWidth + displayWidth + displaySpacing + (12 + 44) * scale)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard showsDisplayPicker, displayPicker.isEnabled else { return nil }
+        let pickerPoint = displayPicker.convert(point, from: self)
+        guard displayPicker.bounds.contains(pickerPoint) else { return nil }
+        return displayPicker.hitTest(pickerPoint) ?? displayPicker
+    }
+
+    @objc private func displaySelectionChanged(_ sender: NSPopUpButton) {
+        guard let number = sender.selectedItem?.representedObject as? NSNumber else { return }
+        onDisplaySelection?(number.uint32Value)
+    }
+
+    override func layout() {
+        super.layout()
+        let scale = interfaceScale
+        let content = lines(for: scale)
+        let titleWidth = lineMetrics(content.title).width
+        let keyWidth = lineMetrics(content.key).width
+        let displayWidth = displaySectionWidth(for: scale)
+        let displaySpacing: CGFloat = displayWidth > 0 ? 10 * scale : 0
+        let keySpacing = 12 * scale
+        let totalWidth = titleWidth + displayWidth + keyWidth + displaySpacing + keySpacing
+        let startX = floor((bounds.width - totalWidth) / 2)
+        var cursor = startX + titleWidth
+
+        if displayWidth > 0 {
+            cursor += displaySpacing
+            let sectionFrame = CGRect(
+                x: cursor,
+                y: floor((bounds.height - 26 * scale) / 2),
+                width: displayWidth,
+                height: 26 * scale
+            )
+            displayPicker.font = .systemFont(ofSize: 11 * scale, weight: .medium)
+            displayPicker.frame = sectionFrame
+            displayNameLabel.font = .systemFont(ofSize: 11 * scale, weight: .medium)
+            displayNameLabel.frame = CGRect(
+                x: cursor,
+                y: floor((bounds.height - 18 * scale) / 2),
+                width: displayWidth,
+                height: 18 * scale
+            )
+        } else {
+            displayPicker.frame = .zero
+            displayNameLabel.frame = .zero
+        }
+
+    }
+
+    /// One line on a pill: what to do, the display target, and the key that backs out.
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let scale = interfaceScale
         let content = lines(for: scale)
         let titleWidth = lineMetrics(content.title).width
+        let displayWidth = displaySectionWidth(for: scale)
+        let keySpacing = 12 * scale
+        let displaySpacing: CGFloat = displayWidth > 0 ? 10 * scale : 0
         let keyWidth = lineMetrics(content.key).width
-        let gap = 12 * scale
-        let x = floor((bounds.width - (titleWidth + gap + keyWidth)) / 2)
-        drawLine(content.title, centeredIn: CGRect(x: x, y: 0, width: titleWidth, height: bounds.height), context: context)
-        drawLine(content.key, centeredIn: CGRect(x: x + titleWidth + gap, y: 0, width: keyWidth, height: bounds.height),
-                 context: context)
+        let totalWidth = titleWidth + displayWidth + keyWidth + displaySpacing + keySpacing
+        let startX = floor((bounds.width - totalWidth) / 2)
+        let keyX = startX + titleWidth + displaySpacing + displayWidth + keySpacing
+        drawLine(
+            content.title,
+            centeredIn: CGRect(x: startX, y: 0, width: titleWidth, height: bounds.height),
+            context: context
+        )
+        drawLine(
+            content.key,
+            centeredIn: CGRect(x: keyX, y: 0, width: keyWidth, height: bounds.height),
+            context: context
+        )
     }
 
     private func makeLine(_ string: String, font: NSFont, color: NSColor) -> CTLine {

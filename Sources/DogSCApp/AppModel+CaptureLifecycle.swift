@@ -842,6 +842,7 @@ extension AppModel {
                 }
                 guard ContinuousClock.now < deadline else {
                     self.errorMessage = "摄像头尚未就绪，已暂停重新录制。画面恢复后可再次开始。"
+                    self.canRetryRecordingTarget = self.captureSetup.target == run.plan.target
                     return
                 }
                 do { try await Task.sleep(for: .milliseconds(100)) }

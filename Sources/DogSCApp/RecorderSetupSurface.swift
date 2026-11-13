@@ -42,6 +42,26 @@ struct RecorderSetupSurface: View {
             .firstUseTourTarget("recorder.save", in: .recorder, highlight: .rounded(22))
 
             recordButton.padding(.leading, 4)
+            if model.canRetryRecordingTarget, model.confirmedCaptureSource == mode {
+                Button {
+                    model.selectCaptureSource(mode)
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(appLocalized("更换"))
+                            .font(.appUI(size: 9, weight: .medium))
+                    }
+                    .foregroundStyle(RecorderStyle.muted)
+                    .frame(width: 40, height: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RecorderPlainPressButtonStyle(cornerRadius: 14))
+                .help(appLocalized("更换录制目标"))
+                .accessibilityLabel(appLocalized("更换录制目标"))
+                .accessibilityIdentifier("recorder.change-target")
+                .transition(.opacity.combined(with: .scale(scale: 0.92)))
+            }
             RecorderDragGrip()
         }
         .padding(.horizontal, 8)
@@ -101,22 +121,46 @@ struct RecorderSetupSurface: View {
     }
 
     private var recordButton: some View {
-        RecorderNativeActionButton(accessibilityLabel: appLocalized("开始录制"),
-            accessibilityIdentifier: RecorderCaptureSourceAccessibilityID.value(for: mode), isEnabled: true,
-            width: 44, height: 44, cornerRadius: 22, highlightOpacity: 0, action: {
-                RecorderPopoverPresenter.shared.dismiss()
-                model.selectCaptureSource(mode)
-            }) {
+        let isCountingDown = model.quickRecordingCountdown != nil
+        let retriesTarget = model.canRetryRecordingTarget && model.confirmedCaptureSource == mode
+        return RecorderNativeActionButton(
+            accessibilityLabel: appLocalized(isCountingDown
+                ? "取消录制倒计时" : retriesTarget ? "重试录制" : "开始录制"),
+            accessibilityIdentifier: RecorderCaptureSourceAccessibilityID.value(for: mode),
+            isEnabled: true,
+            width: 44,
+            height: 44,
+            cornerRadius: 22,
+            highlightOpacity: 0,
+            action: {
+                if isCountingDown {
+                    model.cancelQuickRecordingCountdown()
+                } else {
+                    RecorderPopoverPresenter.shared.dismiss()
+                    model.startOrRetryRecording(fromRecorderMode: mode)
+                }
+            }
+        ) {
             ZStack {
                 Circle().fill(RecorderStyle.recording).frame(width: 36, height: 36)
-                Circle().fill(.white).frame(width: 12, height: 12)
+                if let countdown = model.quickRecordingCountdown {
+                    Text("\(countdown)")
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                        .contentTransition(.numericText())
+                } else {
+                    Circle().fill(.white).frame(width: 12, height: 12)
+                }
             }
             .frame(width: 44, height: 44)
+            .animation(RecorderMotion.quick, value: model.quickRecordingCountdown)
         }
     }
 
     private func choose(_ source: CaptureSource) {
         guard source != mode else { return }
+        model.cancelQuickRecordingCountdown()
         RecorderPopoverPresenter.shared.dismiss()
         storedMode = source.rawValue
     }

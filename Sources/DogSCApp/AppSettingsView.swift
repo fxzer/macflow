@@ -68,6 +68,9 @@ struct AppSettingsView: View {
     @State private var hoveredSection: AppSettingsSection?
     @State private var didResetWindowState = false
     @State private var isPlayingSoundPreview = false
+    @State private var recordingHotKeyShortcut = AppPreferences.recordingHotKeyShortcut
+    @State private var recordingHotKeyError: String?
+    @ObservedObject private var recordingHotKeyStatus = RecordingHotKeyStatus.shared
     @State private var projectsFolder = ProjectStore.savedProjectsFolder
     @State private var exportFolder = AppPreferences.exportDirectoryURL
     @State private var fileLocationError: String?
@@ -246,7 +249,19 @@ struct AppSettingsView: View {
                 recordsSystemAudio: $recordsSystemAudioByDefault,
                 recordsMicrophone: $recordsMicrophoneByDefault,
                 microphoneName: preferredMicrophoneName,
-                cameraShape: $recordingCameraPreviewShape
+                cameraShape: $recordingCameraPreviewShape,
+                recordingShortcut: $recordingHotKeyShortcut,
+                recordingShortcutAvailable: recordingHotKeyStatus.isRegistered,
+                recordingShortcutFailure: recordingHotKeyError ?? recordingHotKeyStatus.failureMessage,
+                setRecordingShortcut: { shortcut in
+                    guard recordingHotKeyStatus.requestShortcut(shortcut) else {
+                        recordingHotKeyError = recordingHotKeyStatus.failureMessage
+                        return false
+                    }
+                    recordingHotKeyShortcut = shortcut
+                    recordingHotKeyError = nil
+                    return true
+                }
             )
         case .permissions:
             SettingsPermissionsPage(

@@ -130,16 +130,23 @@ struct RecorderInputPopover: View {
         .animation(RecorderMotion.quick, value: active)
     }
 
+    private var selectedSystemAudioScope: SystemAudioScope {
+        if model.configuration.source == .window,
+           model.configuration.selectedApplicationBundleIdentifier != nil {
+            return model.configuration.systemAudioScope
+        }
+        return AppPreferences.defaultSystemAudioScope
+    }
+
     private var systemAudio: some View {
         VStack(alignment: .leading, spacing: 2) {
             if model.configuration.source == .device {
                 Text("录制所选设备的声音").foregroundStyle(RecorderStyle.muted).padding(.horizontal, 10).padding(.vertical, 6)
             } else {
-                RecorderChoiceRow(title: "全部系统声音", selected: model.configuration.systemAudioScope == .all, isAlternative: true) {
+                RecorderChoiceRow(title: "全部系统声音", selected: selectedSystemAudioScope == .all, isAlternative: true) {
                     model.setDefaultSystemAudioRecordingEnabled(true, scope: .all)
                 }
-                RecorderChoiceRow(title: "所选窗口 App", selected: model.configuration.systemAudioScope == .selectedApplication,
-                                  enabled: model.configuration.selectedApplicationBundleIdentifier != nil,
+                RecorderChoiceRow(title: "所选窗口 App", selected: selectedSystemAudioScope == .selectedApplication,
                                   subtitle: model.configuration.selectedApplicationName, isAlternative: true) {
                     model.setDefaultSystemAudioRecordingEnabled(true, scope: .selectedApplication)
                 }

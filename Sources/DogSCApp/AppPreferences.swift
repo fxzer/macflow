@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import Foundation
 import RecorderCore
 import SwiftUI
@@ -339,6 +340,14 @@ enum AppPreferences {
         "editor.sticker.last-used-creation-defaults.v1"
     private static let zoomCreationScaleKey =
         "editor.zoom.last-used-creation-scale.v1"
+    private static let quickRecordingTargetKey =
+        "recording.quick-target.v1"
+    private static let recordingHotKeyShortcutKey =
+        "recording.quick-hotkey.v1"
+    private static let recordingCodecKey = "recording.defaults.codec"
+    private static let recordingResolutionLimitKey = "recording.defaults.resolution-limit"
+    private static let recordingHidesDesktopFilesKey = "recording.defaults.hides-desktop-files"
+    private static let recordingHidesDockKey = "recording.defaults.hides-dock"
 
     static var applicationLanguageOverride: [String]? {
         guard let identifier = Bundle.main.bundleIdentifier else { return nil }
@@ -531,10 +540,84 @@ enum AppPreferences {
     }
 
     static var defaultSystemAudioScope: SystemAudioScope {
-        let rawValue = UserDefaults.standard.string(
+        guard let value = UserDefaults.standard.string(
+            forKey: CaptureDevicePreferenceKey.systemAudioScope
+        ) else { return .all }
+        if value == "all" || value == SystemAudioScope.all.rawValue
+            || value == "All System Audio" {
+            return .all
+        }
+        if value == "selectedApplication"
+            || value == SystemAudioScope.selectedApplication.rawValue
+            || value == "Selected Window App" {
+            return .selectedApplication
+        }
+        return .all
+    }
+
+    static func rememberDefaultSystemAudioScope(_ scope: SystemAudioScope) {
+        let stableValue = scope == .all ? "all" : "selectedApplication"
+        UserDefaults.standard.set(
+            stableValue,
             forKey: CaptureDevicePreferenceKey.systemAudioScope
         )
-        return rawValue.flatMap(SystemAudioScope.init(rawValue:)) ?? .all
+    }
+
+    static var recordingHotKeyShortcut: RecordingHotKeyShortcut {
+        guard let data = UserDefaults.standard.data(forKey: recordingHotKeyShortcutKey),
+              let shortcut = try? JSONDecoder().decode(RecordingHotKeyShortcut.self, from: data),
+              shortcut.keyCode != UInt32(kVK_Escape), shortcut.modifiers != 0 else {
+            return .standard
+        }
+        return shortcut
+    }
+
+    static func setRecordingHotKeyShortcut(_ shortcut: RecordingHotKeyShortcut) {
+        guard let data = try? JSONEncoder().encode(shortcut) else { return }
+        UserDefaults.standard.set(data, forKey: recordingHotKeyShortcutKey)
+    }
+
+    static var quickRecordingTarget: CaptureSelectionTarget? {
+        guard let data = UserDefaults.standard.data(forKey: quickRecordingTargetKey) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(CaptureSelectionTarget.self, from: data)
+    }
+
+    static func rememberQuickRecordingTarget(_ target: CaptureSelectionTarget) {
+        guard let data = try? JSONEncoder().encode(target) else { return }
+        UserDefaults.standard.set(data, forKey: quickRecordingTargetKey)
+    }
+
+    static func applyingRecordingDefaults(to configuration: CaptureConfiguration) -> CaptureConfiguration {
+        var result = configuration
+        let defaults = UserDefaults.standard
+        if let rawValue = defaults.string(forKey: recordingCodecKey),
+           let codec = CaptureCodec(rawValue: rawValue) {
+            result.captureCodec = codec
+        }
+        if let rawValue = defaults.string(forKey: recordingResolutionLimitKey),
+           let limit = CaptureResolutionLimit(rawValue: rawValue) {
+            result.captureResolutionLimit = limit
+        }
+        if defaults.object(forKey: recordingHidesDesktopFilesKey) != nil {
+            result.hidesDesktopFiles = defaults.bool(forKey: recordingHidesDesktopFilesKey)
+        }
+        if defaults.object(forKey: recordingHidesDockKey) != nil {
+            result.hidesDock = defaults.bool(forKey: recordingHidesDockKey)
+        }
+        return result
+    }
+
+    static func rememberRecordingDefaults(from configuration: CaptureConfiguration) {
+        let defaults = UserDefaults.standard
+        defaults.set(configuration.captureCodec.rawValue, forKey: recordingCodecKey)
+        defaults.set(
+            configuration.captureResolutionLimit.rawValue,
+            forKey: recordingResolutionLimitKey
+        )
+        defaults.set(configuration.hidesDesktopFiles, forKey: recordingHidesDesktopFilesKey)
+        defaults.set(configuration.hidesDock, forKey: recordingHidesDockKey)
     }
 
     static var isDefaultMicrophoneRecordingEnabled: Bool {

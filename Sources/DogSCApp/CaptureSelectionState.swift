@@ -11,7 +11,7 @@ struct CaptureSelectionToken: RawRepresentable, Equatable, Hashable, Sendable {
 
 /// A confirmed source target. Transient hover and loading data never enter the
 /// persisted `CaptureConfiguration`; only this value may materialize a target.
-enum CaptureSelectionTarget: Equatable, Sendable {
+enum CaptureSelectionTarget: Codable, Equatable, Sendable {
     case display(id: UInt32, name: String)
     case window(
         id: UInt32,

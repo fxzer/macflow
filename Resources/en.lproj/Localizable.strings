@@ -1934,3 +1934,18 @@
 "编辑中" = "Editing";
 "项目已自动保存" = "Project Saved";
 "正在编辑项目" = "Editing Project";
+
+/* Global recording shortcut. */
+"快捷键注册失败，可能已被其他应用占用。" = "The shortcut couldn't be registered. Another app may be using it.";
+"快捷键事件处理器安装失败。" = "The global shortcut handler couldn't be installed.";
+"全局录制快捷键" = "Global Recording Shortcut";
+"点击后按下带修饰键的组合；按 Esc 取消录入。" = "Click, then press a shortcut with a modifier. Press Esc to cancel.";
+"按下快捷键…" = "Press a shortcut…";
+"恢复 Ctrl+R 默认快捷键" = "Restore the default Ctrl+R shortcut";
+"全局生效 · 再按一次停止录制" = "Works globally · Press again to stop recording";
+"快捷键未注册，可能与其他应用冲突。" = "Shortcut not registered; it may conflict with another app.";
+"更换录制目标" = "Change recording target";
+"更换" = "Change";
+"取消录制倒计时" = "Cancel recording countdown";
+"重试录制" = "Retry recording";
+"恢复默认" = "Reset";

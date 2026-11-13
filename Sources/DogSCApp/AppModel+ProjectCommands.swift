@@ -67,11 +67,13 @@ extension AppModel {
 
     /// Choosing Edit is the only completion-card action that creates the
     /// editor. Media and the project already crossed the stop/save boundary.
-    func editCompletedRecording() {
+    func editCompletedRecording(openingExport: Bool = false) {
         guard phase == .recordingComplete,
               !isResolvingCompletedRecording,
               !AppDialogPresenter.isPresenting,
               currentSession != nil, recordingURL != nil else { return }
+        let exportIntentStore = EditorSessionExportIntentStore.shared
+        let exportSessionID = EditorSessionID(rawValue: editorSessionID)
         if WindowCoordinator.hasRecordingProjectEditor {
             let sessionURL = currentSession?.packageURL
             isResolvingCompletedRecording = true
@@ -81,10 +83,16 @@ extension AppModel {
                 guard await WindowCoordinator.closeRecordingProjectEditorForReplacement(),
                       phase == .recordingComplete,
                       currentSession?.packageURL == sessionURL else { return }
+                if openingExport {
+                    exportIntentStore.requestFullProjectExport(for: exportSessionID)
+                }
                 recorderTransitionStage = .openingEditor
                 phase = .editor
             }
             return
+        }
+        if openingExport {
+            exportIntentStore.requestFullProjectExport(for: exportSessionID)
         }
         recorderTransitionStage = .openingEditor
         phase = .editor
@@ -486,6 +494,7 @@ extension AppModel {
     /// timeline edits, scaling, color conversion or audio mixing are applied.
     func exportCurrentProjectSourceMedia() {
         guard phase == .editor,
+              !EditorMenuBridge.shared.isCropModeActive,
               !isMediaExchangeRunning,
               let screen = recordingURL else { return }
         let panel = NSOpenPanel()
@@ -528,6 +537,7 @@ extension AppModel {
     /// where they are; the new camera declares its own time zero.
     func importCameraReplacement() {
         guard phase == .editor,
+              !EditorMenuBridge.shared.isCropModeActive,
               !isMediaExchangeRunning,
               !exporter.isExporting,
               let session = currentSession,
@@ -855,6 +865,7 @@ extension AppModel {
     func selectCaptureSource(_ source: CaptureSource) {
         cancelPendingRecordingRestart()
         guard phase == .setup else { return }
+        cancelQuickRecordingCountdown()
         RecorderPopoverPresenter.shared.dismiss()
         guard hasRequiredRecordingPermissions else {
             captureSetup.stopPresentation()
@@ -1132,26 +1143,29 @@ extension AppModel {
             forKey: CaptureDevicePreferenceKey.systemAudioEnabled
         )
         if let scope {
-            defaults.set(
-                appLocalized(scope.rawValue),
-                forKey: CaptureDevicePreferenceKey.systemAudioScope
-            )
+            AppPreferences.rememberDefaultSystemAudioScope(scope)
         }
         // System-audio selection owns no idle capture graph, so it is safe to
         // keep the setup snapshot current even while the editor is visible.
         guard phase == .setup || phase == .editor else { return }
-        captureSetup.setSystemAudio(enabled: enabled, scope: scope)
+        let activeScope: SystemAudioScope? = scope.map { requested in
+            requested == .selectedApplication
+                && (configuration.source != .window
+                    || configuration.selectedApplicationBundleIdentifier == nil)
+                ? .all : requested
+        }
+        captureSetup.setSystemAudio(enabled: enabled, scope: activeScope)
     }
 
     func applySavedSystemAudioPreference() {
-        var scope = AppPreferences.defaultSystemAudioScope
-        if scope == .selectedApplication,
-           configuration.selectedApplicationBundleIdentifier == nil {
-            scope = .all
-        }
+        let preferredScope = AppPreferences.defaultSystemAudioScope
+        let activeScope = preferredScope == .selectedApplication
+            && (configuration.source != .window
+                || configuration.selectedApplicationBundleIdentifier == nil)
+            ? SystemAudioScope.all : preferredScope
         captureSetup.setSystemAudio(
             enabled: AppPreferences.isDefaultSystemAudioRecordingEnabled,
-            scope: scope
+            scope: activeScope
         )
     }
 

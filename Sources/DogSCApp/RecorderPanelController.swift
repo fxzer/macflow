@@ -18,6 +18,7 @@ final class DogSCApplicationDelegate: NSObject,
     private let settingsWindowController = AppSettingsWindowController.shared
     private var settingsShortcutMonitor: Any?
     private var recordingMarkerHotKey: RecordingMarkerHotKey?
+    private var quickRecordingHotKey: QuickRecordingHotKey?
     private var keyWindowObservation: NSObjectProtocol?
     private var languageBinding: AppLanguageBinding?
     private var isWaitingForRecordingCompletionDecision = false
@@ -59,6 +60,7 @@ final class DogSCApplicationDelegate: NSObject,
         let model = AppModel()
         self.model = model
         recordingMarkerHotKey = RecordingMarkerHotKey(model: model)
+        quickRecordingHotKey = QuickRecordingHotKey(model: model)
         WindowCoordinator.install(model: model)
         ProjectStore.synchronizeSystemRecentProjects()
         didFinishLaunching = true
@@ -154,6 +156,9 @@ final class DogSCApplicationDelegate: NSObject,
     func applicationWillTerminate(_ notification: Notification) {
         recordingMarkerHotKey?.invalidate()
         recordingMarkerHotKey = nil
+        quickRecordingHotKey?.invalidate()
+        quickRecordingHotKey = nil
+        model?.cancelQuickRecordingCountdown()
         if let settingsShortcutMonitor {
             NSEvent.removeMonitor(settingsShortcutMonitor)
             self.settingsShortcutMonitor = nil
@@ -567,10 +572,12 @@ final class DogSCApplicationDelegate: NSObject,
     }
 
     @objc private func exportProjectSourceMedia(_ sender: NSMenuItem) {
+        guard !EditorMenuBridge.shared.isCropModeActive else { return }
         WindowCoordinator.activeEditorModel?.exportCurrentProjectSourceMedia()
     }
 
     @objc private func importCameraReplacement(_ sender: NSMenuItem) {
+        guard !EditorMenuBridge.shared.isCropModeActive else { return }
         WindowCoordinator.activeEditorModel?.importCameraReplacement()
     }
 
@@ -581,7 +588,8 @@ final class DogSCApplicationDelegate: NSObject,
         guard menuItem.action == #selector(exportProjectSourceMedia(_:))
                 || menuItem.action == #selector(importCameraReplacement(_:))
         else { return true }
-        guard let model = WindowCoordinator.activeEditorModel,
+        guard !EditorMenuBridge.shared.isCropModeActive,
+              let model = WindowCoordinator.activeEditorModel,
               !model.isMediaExchangeRunning else { return false }
         if menuItem.action == #selector(importCameraReplacement(_:)) {
             return model.project.media?.camera != nil
