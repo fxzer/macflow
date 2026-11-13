@@ -10,6 +10,7 @@ DerivedData/
 *.p12
 *.pfx
 *.keychain-db
+*.macflowproject/
 *.dogscproject/
 *.silkyproject/
 /open-check-project.command
