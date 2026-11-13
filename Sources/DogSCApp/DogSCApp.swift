@@ -107,6 +107,7 @@ private struct RecorderIslandLayoutReporter {
 /// Keep the v0.1.5 size spring inside a temporary drawing canvas. AppKit only
 /// reserves/reclaims that canvas; SwiftUI remains the sole animation owner.
 struct RecorderMainWindowRoot: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var model: AppModel
     let phase: AppPhase
     let presentationRevision: UInt64
@@ -121,6 +122,8 @@ struct RecorderMainWindowRoot: View {
         ZStack {
             RecorderSurfaceShape(radius: islandSize.height / 2)
                 .frame(width: islandSize.width, height: islandSize.height)
+                .shadow(color: colorScheme == .light ? .black.opacity(0.05) : .clear,
+                        radius: 8, y: 3)
                 .allowsHitTesting(false)
             // Keep entering and retiring controls inside the same animated
             // capsule as the surface, independent of their intrinsic sizes.

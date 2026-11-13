@@ -168,7 +168,13 @@ final class RecorderIslandInteractionView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        (window as? RecorderPanel)?.refreshSurfaceShadow()
         refresh()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        (window as? RecorderPanel)?.refreshSurfaceShadow()
     }
 
     override func layout() {

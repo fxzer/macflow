@@ -950,8 +950,7 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
         panel.appearance = nil
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        // Native shadow extends outside the compact content frame.
-        panel.hasShadow = true
+        panel.refreshSurfaceShadow()
         hostingView.wantsLayer = true
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
         panel.animationBehavior = .none
@@ -1004,6 +1003,13 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
 final class RecorderPanel: NSPanel {
     var presentedPhase: AppPhase = .setup
     private lazy var pointerRegion = RecorderPanelPointerRegion(window: self)
+
+    func refreshSurfaceShadow() {
+        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        guard hasShadow != isDark else { return }
+        hasShadow = isDark
+        invalidateShadow()
+    }
 
     func setPointerInteractionEnabled(_ enabled: Bool) {
         pointerRegion.setEnabled(enabled)

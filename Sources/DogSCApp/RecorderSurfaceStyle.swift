@@ -50,7 +50,7 @@ enum RecorderStyle {
     static let primaryFill = Color(nsColor: adaptive(NSColor(white: 0.12, alpha: 1), .white))
     static let onPrimary = Color(nsColor: adaptive(.white, NSColor(white: 0.08, alpha: 1)))
     static let edgeTop = Color(nsColor: adaptive(.white, .white.withAlphaComponent(0.17)))
-    static let edgeBottom = Color(nsColor: adaptive(.black.withAlphaComponent(0.07), .white.withAlphaComponent(0.04)))
+    static let edgeBottom = Color(nsColor: adaptive(.white.withAlphaComponent(0.72), .white.withAlphaComponent(0.04)))
 }
 
 /// Shared timing. Shapes travel on a soft spring; content follows a beat later

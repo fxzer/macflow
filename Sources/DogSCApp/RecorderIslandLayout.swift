@@ -7,7 +7,14 @@ struct RecorderIslandLayout: Equatable {
     let placementSize: CGSize
 
     static func compact(_ size: CGSize) -> Self {
-        Self(canvasSize: size, placementSize: size)
+        guard size.width > 0, size.height > 0 else {
+            return Self(canvasSize: size, placementSize: size)
+        }
+        // 常态也给胶囊阴影留出绘制空间，窗口的透明边缘不参与命中。
+        return Self(
+            canvasSize: CGSize(width: size.width + 32, height: size.height + 32),
+            placementSize: size
+        )
     }
 
     static func morph(
