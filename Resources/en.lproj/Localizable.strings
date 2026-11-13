@@ -135,6 +135,7 @@
 "下次录制麦克风（%@）" = "Record Microphone Next Time (%@)";
 "退出%@" = "Quit %@";
 "设置…" = "Settings…";
+"偏好设置…" = "Preferences…";
 "设置" = "Settings";
 "打开项目、恢复录制与设置保存位置" = "Open projects, recover recordings, and configure save locations";
 "拖动中部移动；拖动两端调整时长" = "Drag the center to move; drag either edge to resize";

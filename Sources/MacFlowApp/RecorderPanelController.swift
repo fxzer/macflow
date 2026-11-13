@@ -351,7 +351,7 @@ final class MacFlowApplicationDelegate: NSObject,
         menu.addItem(.separator())
 
         let settings = NSMenuItem(
-            title: appLocalized("设置…"),
+            title: appLocalized("偏好设置…"),
             action: #selector(openSettingsFromStatusItem(_:)),
             keyEquivalent: ","
         )
