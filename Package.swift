@@ -3,11 +3,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "DogSC",
+    name: "MacFlow",
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "RecorderCore", targets: ["RecorderCore"]),
-        .executable(name: "DogSC", targets: ["DogSCApp"]),
+        .executable(name: "MacFlow", targets: ["MacFlowApp"]),
     ],
     dependencies: [
         .package(
@@ -21,12 +21,12 @@ let package = Package(
             path: "Sources/RecorderCore"
         ),
         .executableTarget(
-            name: "DogSCApp",
+            name: "MacFlowApp",
             dependencies: [
                 "RecorderCore",
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
-            path: "Sources/DogSCApp",
+            path: "Sources/MacFlowApp",
             linkerSettings: [
                 .unsafeFlags([
                     "-Xlinker",

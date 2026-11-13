@@ -9,6 +9,8 @@ public struct RequiredProjectMedia: Equatable, Sendable {
     public let microphoneAudio: Bool
     public let backgroundImage: Bool
     public let backgroundVideo: Bool
+    /// Canvas padding makes an image or video background a required export asset.
+    public let backgroundAssetRequired: Bool
 
     public init(project: RecorderProject) {
         screenVideo = true
@@ -38,6 +40,8 @@ public struct RequiredProjectMedia: Equatable, Sendable {
             }
         backgroundImage = project.canvas.backgroundSource.isImage
         backgroundVideo = project.canvas.backgroundSource.isVideo
+        backgroundAssetRequired = project.canvas.padding > 0
+            && (backgroundImage || backgroundVideo)
     }
 }
 
