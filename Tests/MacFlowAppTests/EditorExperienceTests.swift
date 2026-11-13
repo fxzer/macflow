@@ -56,3 +56,21 @@ final class AdaptiveCanvasTests: XCTestCase {
         XCTAssertFalse(enabled.automaticZoomAnimations.isEmpty)
     }
 }
+
+final class ZoomOriginSemanticsTests: XCTestCase {
+    func testLegacyRepairNeverRegroupsTracksContainingManualClips() {
+        let clicks = [PointerClick(time: 1, location: .init(x: 0.4, y: 0.5))]
+        let events = [PointerEventRecord(time: 1, location: .init(x: 0.4, y: 0.5), kind: .leftClick)]
+        let expected = AutoZoomPlanner.makeAnimations(for: clicks)
+        XCTAssertFalse(expected.isEmpty)
+
+        // 用户手动编辑过的自动片段会转成 manual（EditorInspectorCommands），
+        // 因此任何含 manual 的轨道都必须原样返回，避免"移除自动缩放"误删。
+        var mixed = expected
+        mixed[0].origin = .manual
+        XCTAssertEqual(AutoZoomPlanner.repairingLegacyAutomaticAnimations(mixed, for: events), mixed)
+
+        let handDrawn = [ZoomAnimationClip(startTime: 2, endTime: 4, origin: .manual)]
+        XCTAssertEqual(AutoZoomPlanner.repairingLegacyAutomaticAnimations(handDrawn, for: events), handDrawn)
+    }
+}
