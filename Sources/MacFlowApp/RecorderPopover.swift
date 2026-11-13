@@ -145,6 +145,7 @@ struct RecorderPopoverButton<Label: View, Panel: View>: View {
     let width: CGFloat
     let height: CGFloat
     var panelWidth: CGFloat = 290
+    var showsRestingCircle = false
     @ViewBuilder let label: () -> Label
     @ViewBuilder let panel: () -> Panel
     @State private var pressed = false
@@ -153,6 +154,11 @@ struct RecorderPopoverButton<Label: View, Panel: View>: View {
         ZStack {
             label()
                 .frame(width: width, height: height)
+                .background {
+                    if showsRestingCircle {
+                        Circle().fill(RecorderStyle.silver)
+                    }
+                }
                 .modifier(RecorderPressFeedback(isPressed: pressed, cornerRadius: cornerRadius))
                 .accessibilityHidden(true)
             RecorderPopoverTrigger(id: id, title: title, content: AnyView(panel()), panelWidth: panelWidth,

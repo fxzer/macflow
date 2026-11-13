@@ -23,13 +23,13 @@ struct RecorderSetupSurface: View {
                 .firstUseTourTarget("recorder.source", in: .recorder, highlight: .rounded(20))
 
             HStack(spacing: 10) {
-                RecorderPopoverButton(id: "microphone", title: "麦克风", width: 44, height: 44) {
+                RecorderPopoverButton(id: "microphone", title: "麦克风", width: 44, height: 44, showsRestingCircle: true) {
                     RecorderMicrophoneGlyph(meter: model.microphoneInputLevel, enabled: model.configuration.recordsMicrophone)
                 } panel: { RecorderInputPopover(model: model, kind: .microphone) }
-                RecorderPopoverButton(id: "camera", title: "摄像头", width: 44, height: 44) {
+                RecorderPopoverButton(id: "camera", title: "摄像头", width: 44, height: 44, showsRestingCircle: true) {
                     RecorderInputGlyph(on: "video.fill", off: "video.slash.fill", enabled: model.configuration.recordsCamera)
                 } panel: { RecorderInputPopover(model: model, kind: .camera) }
-                RecorderPopoverButton(id: "system-audio", title: "系统声音", width: 44, height: 44) {
+                RecorderPopoverButton(id: "system-audio", title: "系统声音", width: 44, height: 44, showsRestingCircle: true) {
                     RecorderInputGlyph(on: "speaker.wave.2.fill", off: "speaker.slash.fill", enabled: model.configuration.recordsSystemAudio)
                 } panel: { RecorderInputPopover(model: model, kind: .systemAudio) }
             }
@@ -42,7 +42,7 @@ struct RecorderSetupSurface: View {
                 .padding(.horizontal, 6)
                 .accessibilityHidden(true)
 
-            RecorderPopoverButton(id: "destination", title: "保存与录制配置", width: 44, height: 44, panelWidth: 300) {
+            RecorderPopoverButton(id: "destination", title: "保存与录制配置", width: 44, height: 44, panelWidth: 300, showsRestingCircle: true) {
                 Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(RecorderStyle.muted)
                     .frame(width: 44, height: 44)
