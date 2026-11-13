@@ -551,10 +551,10 @@ struct EditorMockupCard: View {
         switch style {
         case .none:
             screen(radius: 5)
-                .frame(width: size.width * 0.66, height: size.width * 0.66 / 1.6)
+                .frame(width: size.width * 0.78, height: size.width * 0.78 / 1.6)
                 .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
         case .windowLight, .windowDark, .browserLight, .browserDark:
-            let width = size.width * 0.7
+            let width = size.width * 0.8
             let bar: CGFloat = max(width * 0.075, 9)
             VStack(spacing: 0) {
                 HStack(spacing: 3) {
@@ -586,7 +586,7 @@ struct EditorMockupCard: View {
             .shadow(color: .black.opacity(0.22), radius: 9, y: 4)
         default:
             // Device: a graphite bezel with a fine machined rim.
-            let width = size.width * 0.62
+            let width = size.width * 0.74
             let bezel = max(width * 0.045, 3)
             screen(radius: 4)
                 .padding(bezel)
