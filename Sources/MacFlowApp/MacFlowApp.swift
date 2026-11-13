@@ -77,6 +77,10 @@ private struct MacFlowSettingsScene: Scene {
                 .disabled(!guideAccess.isAvailable)
             }
             CommandGroup(after: .toolbar) {
+                Button(appLocalized("显示/隐藏检查器")) {
+                    EditorMenuBridge.shared.inspectorVisibilityRequest.send()
+                }
+                .keyboardShortcut("i", modifiers: [.option, .command])
                 Button(appLocalized("快捷键速查")) {
                     EditorMenuBridge.shared.shortcutCheatsheetRequest.send()
                 }

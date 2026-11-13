@@ -200,6 +200,7 @@ struct EditorSegmentedControl<Option: Hashable>: View {
     var icon: (Option) -> String? = { _ in nil }
     var accessibilityTitle: ((Option) -> String)? = nil
     var optionHelp: ((Option) -> String)? = nil
+    var isOptionEnabled: (Option) -> Bool = { _ in true }
     @Binding var selection: Option
     @Namespace private var segmentNamespace
     @Environment(\.consolePalette) private var palette
@@ -269,6 +270,8 @@ struct EditorSegmentedControl<Option: Hashable>: View {
                         else if hoveredOption == option { hoveredOption = nil }
                     }
                 }
+                .disabled(!isOptionEnabled(option))
+                .opacity(isOptionEnabled(option) ? 1 : 0.4)
                 .help(appLocalized(optionHelp?(option) ?? title(option)))
                 .accessibilityLabel(accessibilityTitle.map { appLocalized($0(option)) } ?? localizedTitle)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])

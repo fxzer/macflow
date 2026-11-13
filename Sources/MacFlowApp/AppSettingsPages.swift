@@ -607,6 +607,7 @@ private struct SettingsEditorMiniature: View {
 /// viewfinder, the recording bar with the default inputs, and the floating
 /// camera in the chosen shape. Controls underneath change the scene.
 struct SettingsRecordingPage: View {
+    @AppStorage(AppPreferences.automaticallyCreatesZoomsKey) private var automaticallyCreatesZooms = true
     @AppStorage(RecordingTargetPreferences.countdownKey) private var countdownSeconds = 3
     @Binding var recordsSystemAudio: Bool
     @Binding var recordsMicrophone: Bool
@@ -667,6 +668,12 @@ struct SettingsRecordingPage: View {
                 )
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(appLocalized("悬浮窗形状"))
+            }
+
+            SettingsControlLine(title: "自动添加缩放") {
+                Toggle(appLocalized("自动添加缩放"), isOn: $automaticallyCreatesZooms)
+                    .labelsHidden().toggleStyle(.switch)
+                    .accessibilityIdentifier("settings.recording.automatic-zoom")
             }
 
             SettingsControlLine(title: "录制倒计时") {

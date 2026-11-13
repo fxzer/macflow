@@ -815,7 +815,6 @@ enum SystemWallpaperThumbnailLoader {
         return cache
     }()
 
-    private static let gridAspectRatio: CGFloat = 92.0 / 54.0
     /// A wallpaper page can expose many local 4K movies at once. Allowing every
     /// visible tile to launch an AVAssetImageGenerator concurrently can starve
     /// the selected movie's first hardware decode. Two background generators
@@ -850,7 +849,7 @@ enum SystemWallpaperThumbnailLoader {
             decoded = await WallpaperThumbnailLoader.image(
                 at: url,
                 maximumPixelSize: 360,
-                aspectRatio: gridAspectRatio
+                aspectRatio: nil
             )
         } else {
             await videoDecodeGate.acquire()
@@ -885,6 +884,7 @@ enum SystemWallpaperThumbnailLoader {
 
 struct SystemWallpaperThumbnail: View {
     let asset: SystemWallpaperAsset
+    var preservesAspectRatio = false
     @State private var image: NSImage?
 
     var body: some View {
@@ -892,7 +892,7 @@ struct SystemWallpaperThumbnail: View {
             if let image {
                 Image(nsImage: image)
                     .resizable()
-                    .scaledToFill()
+                    .aspectRatio(contentMode: preservesAspectRatio ? .fit : .fill)
             } else {
                 ZStack {
                     Color(white: 0.10)

@@ -462,7 +462,8 @@ struct ExportSheet: View {
                 options: [ExportOutputKind.video, .audio],
                 title: { $0 == .video ? "视频成片" : "仅音频" },
                 icon: { $0 == .video ? "film" : "waveform" },
-                optionHelp: { $0 == .video ? "画面与剪辑后的混音" : "M4A · 剪辑后的混音" },
+                optionHelp: { $0 == .audio && !preparedMixHasAudio ? "当前剪辑没有可导出的声音" : ($0 == .video ? "画面与剪辑后的混音" : "M4A · 剪辑后的混音") },
+                isOptionEnabled: { $0 == .video || preparedMixHasAudio },
                 selection: $selectedOutputKind
             )
             .disabled(exporter.isExporting)

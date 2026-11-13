@@ -196,6 +196,9 @@ struct EditorView: View {
     @AppStorage(AppPreferences.previewResolutionModeKey)
     private var previewResolutionMode = EditorPreviewResolutionMode.defaultValue
     @State private var preferredTimelineHeight: CGFloat?
+    @AppStorage("editor.inspector.width") private var preferredInspectorWidth = 384.0
+    @AppStorage("editor.inspector.visible") private var showsInspector = true
+    @State private var inspectorWidthDraft: CGFloat?
     @State private var isEditorActive = true
     @State private var workspaceScreenSize = NSScreen.main?.visibleFrame.size
     @State private var isWorkspaceReflowing = false
@@ -251,8 +254,17 @@ struct EditorView: View {
                                 editorStage(size: stage.size, layout: layout)
                             }
                             .background(EditorTheme.stage)
-                            Rectangle().fill(EditorTheme.hairline).frame(width: 1)
-                            editorInspectorColumn(layout: layout)
+                            if showsInspector {
+                                EditorInspectorDivider(width: resolvedInspectorWidth(layout)) { proposed in
+                                    inspectorWidthDraft = EditorInspectorSizing.clampedContentWidth(proposed)
+                                } onEnd: {
+                                    if let inspectorWidthDraft { preferredInspectorWidth = inspectorWidthDraft }
+                                    inspectorWidthDraft = nil
+                                } onReset: {
+                                    preferredInspectorWidth = 384; inspectorWidthDraft = nil
+                                }
+                                editorInspectorColumn(layout: layout)
+                            }
                         }
                         Rectangle().fill(EditorTheme.hairline).frame(height: 1)
                         timeline(panelHeight: timelineHeight, layout: layout)
@@ -276,6 +288,10 @@ struct EditorView: View {
         .firstUseTour(.editor, enabled: !showsExportSheet && !isCropping && !isNamingStylePreset && !showsShortcutCheatsheet)
         .environment(\.editorIsActive, isEditorActive)
         .onDisappear { workspaceReflowTask?.cancel() }
+        .onReceive(EditorMenuBridge.shared.inspectorVisibilityRequest) { _ in
+            guard !isCropping else { return }
+            showsInspector.toggle()
+        }
         .onChange(of: editorStore.selection) { _, selection in
             synchronizePrimarySegmentSelection(with: selection)
             explicitInspectorTab = EditorInspectorRouting
@@ -684,6 +700,11 @@ struct EditorView: View {
         }
     }
 
+    private func resolvedInspectorWidth(_ layout: EditorWorkspaceLayout) -> CGFloat {
+        min(EditorInspectorSizing.clampedContentWidth(inspectorWidthDraft ?? preferredInspectorWidth),
+            max(340, layout.size.width - 380))
+    }
+
     private func editorInspectorColumn(layout: EditorWorkspaceLayout) -> some View {
         GeometryReader { column in
             VStack(spacing: 0) {
@@ -696,14 +717,14 @@ struct EditorView: View {
                 )
                 .firstUseTourTarget("editor.tools", in: .editor, highlight: .rounded(22))
                 editorInspector(
-                    contentWidth: EditorInspectorSizing.minimumContentWidth,
+                    contentWidth: resolvedInspectorWidth(layout),
                     contentHeight: max(column.size.height - EditorInspectorTabBar.height - 1, 0)
                 )
                 .frame(maxHeight: .infinity, alignment: .top)
                 .firstUseTourTarget("editor.inspector", in: .editor, highlight: .rounded(0))
             }
         }
-        .frame(width: EditorInspectorSizing.minimumContentWidth)
+        .frame(width: resolvedInspectorWidth(layout))
         .environment(\.consolePalette, inspectorPalette)
         .background(EditorTheme.panelSurface)
         .clipped()

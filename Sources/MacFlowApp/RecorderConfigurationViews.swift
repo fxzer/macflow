@@ -131,11 +131,7 @@ struct RecorderInputPopover: View {
     }
 
     private var selectedSystemAudioScope: SystemAudioScope {
-        if model.configuration.source == .window,
-           model.configuration.selectedApplicationBundleIdentifier != nil {
-            return model.configuration.systemAudioScope
-        }
-        return AppPreferences.defaultSystemAudioScope
+        model.configuration.systemAudioScope
     }
 
     private var systemAudio: some View {
@@ -150,6 +146,9 @@ struct RecorderInputPopover: View {
                                   subtitle: model.configuration.selectedApplicationName, isAlternative: true) {
                     model.setDefaultSystemAudioRecordingEnabled(true, scope: .selectedApplication)
                 }
+                .disabled(model.configuration.source != .window
+                    || model.configuration.selectedApplicationBundleIdentifier == nil)
+                .help(appLocalized("选择窗口后可只录制该 App 的声音"))
             }
         }.disabled(!model.configuration.recordsSystemAudio).opacity(model.configuration.recordsSystemAudio ? 1 : 0.4)
     }
@@ -203,6 +202,7 @@ struct RecorderLevelWave: View {
 /// encoded, old projects, the memo, and the way out. Controls explain
 /// themselves; there are no captions.
 struct RecorderSavePopover: View {
+    @AppStorage(AppPreferences.automaticallyCreatesZoomsKey) private var automaticallyCreatesZooms = true
     @ObservedObject var model: AppModel
     @ObservedObject private var memo = RecorderMemoController.shared
     @State private var expandedQuality = false
@@ -278,6 +278,8 @@ struct RecorderSavePopover: View {
                     RecorderSaveToggleRow(title: "隐藏桌面文件", symbol: "menubar.dock.rectangle", isOn: Binding(get: { model.configuration.hidesDesktopFiles }, set: { model.setHidesDesktopFiles($0) }))
                     RecorderSaveToggleRow(title: "隐藏 Dock", symbol: "dock.rectangle", isOn: Binding(get: { model.configuration.hidesDock }, set: { model.setHidesDock($0) }))
                 }
+                RecorderSaveToggleRow(title: "自动添加缩放", symbol: "viewfinder", isOn: $automaticallyCreatesZooms)
+                    .accessibilityIdentifier("recorder.automatic-zoom")
                 rule
                 projectAction("打开项目…", symbol: "tray.full") { model.openProjectPicker() }
                 if !model.recentProjects.isEmpty {

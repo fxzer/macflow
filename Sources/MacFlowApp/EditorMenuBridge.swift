@@ -40,6 +40,7 @@ final class EditorMenuBridge: NSObject, NSMenuItemValidation {
     /// The project toolbar only contains project-scoped actions. The system
     /// Display menu routes this reference panel into the live editor sheet.
     let shortcutCheatsheetRequest = PassthroughSubject<Void, Never>()
+    let inspectorVisibilityRequest = PassthroughSubject<Void, Never>()
     /// AppKit cannot close the editor window while a SwiftUI sheet is still
     /// attached. Route Quit through the live editor once so it can dismiss
     /// transient panels before the normal save/termination path continues.

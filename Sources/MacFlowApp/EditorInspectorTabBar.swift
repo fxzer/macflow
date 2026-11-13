@@ -36,16 +36,14 @@ struct EditorInspectorTabBar: View {
             guard selection != tab else { return }
             withAnimation(SpringMotion.settle) { selection = tab }
         } label: {
-            HStack(spacing: 7) {
+            VStack(spacing: 4) {
                 AppLineIcon(kind: tab.lineIcon, size: 17)
                     .modifier(AppChoiceIconFeedback())
-                if selected {
-                    Text(tab.localizedLabel)
-                        .font(.appUI(size: 13, weight: .semibold))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .transition(.settingsLabel)
-                }
+                Text(tab.localizedLabel)
+                    .font(.appUI(size: 11, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+
             }
             .modifier(AppChoiceContentFeedback())
             .foregroundStyle(
@@ -53,19 +51,18 @@ struct EditorInspectorTabBar: View {
                     ? EditorTheme.onAccent
                     : hovered ? EditorTheme.primaryText : EditorTheme.secondaryText
             )
-            .padding(.leading, selected ? 14 : 0)
-            .padding(.trailing, selected ? 16 : 0)
-            .frame(minWidth: 44, minHeight: 44)
+            .frame(maxWidth: .infinity)
+            .frame(height: 48)
             .background {
                 if selected {
-                    Capsule(style: .continuous)
+                    RoundedRectangle(cornerRadius: 14, style: .circular)
                         .fill(EditorTheme.platinumAccent)
                         .matchedGeometryEffect(id: "inspector.tab.thumb", in: indicator)
                 } else if hovered {
-                    Circle().fill(SettingsTheme.hover)
+                    RoundedRectangle(cornerRadius: 14).fill(SettingsTheme.hover)
                 }
             }
-            .contentShape(Capsule(style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .circular))
         }
         .disabled(!isAvailable(tab))
         .opacity(isAvailable(tab) ? 1 : 0.35)

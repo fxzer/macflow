@@ -96,7 +96,8 @@ struct EditorKnobPointerInput: NSViewRepresentable {
 
         override func scrollWheel(with event: NSEvent) {
             guard input?.isEnabled == true, window?.isKeyWindow == true,
-                  !rotating, !event.modifierFlags.contains(.command) else {
+                  !rotating, event.modifierFlags.contains(.option),
+                  !event.modifierFlags.contains(.command) else {
                 super.scrollWheel(with: event)
                 return
             }

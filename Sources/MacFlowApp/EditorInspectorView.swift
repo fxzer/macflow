@@ -447,7 +447,7 @@ struct EditorInspectorView: View {
     @ViewBuilder
     var frameInspector: some View {
         VStack(alignment: .leading, spacing: EditorInterfaceSpacing.sectionGap) {
-            if !usesCompactBackgroundLayout {
+            if selectedFrameInspectorTab != .background {
                 EditorFramePreview(
                     canvas: editorStore.previewProject.canvas,
                     screenImage: playbackController.pausedScreenImage,
@@ -468,6 +468,10 @@ struct EditorInspectorView: View {
                 }
             case .layout:
                 VStack(alignment: .leading, spacing: EditorInterfaceSpacing.sectionGap) {
+                    if editorStore.project.canvas.aspectRatio != .adaptive {
+                        Text(appLocalized("固定画布比例可能产生额外留白；选择“适应”可让四边边距相等。"))
+                            .font(.appUI(size: 11)).foregroundStyle(.secondary)
+                    }
                     screenSurfaceAppearanceSection
                     screenMaterialLayoutSection
                 }
@@ -1383,6 +1387,9 @@ struct EditorInspectorView: View {
     @ViewBuilder
     var motionInspector: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if motionInspectorMode == .zoom {
+                EditorAutomaticZoomControls(store: editorStore, onAdd: addZoomAtPlayhead, onError: onError)
+            }
             if motionInspectorMode == .zoom, let index = selectedZoomAnimationIndex {
                 EditorSegmentedControl(
                     options: [ZoomKeyframeOrigin.automatic, .manual],

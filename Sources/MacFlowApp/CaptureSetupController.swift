@@ -223,7 +223,6 @@ final class CaptureSetupController: ObservableObject {
     @Published private(set) var availableScreenDevices: [CaptureDeviceInfo]
     @Published private(set) var isRefreshingWindows = false
     @Published private(set) var readiness: CaptureReadiness
-    @Published private(set) var automaticallyCreatesZooms = true
 
     var onStartRequested: (() -> Void)?
     var onError: ((String?) -> Void)?
@@ -549,7 +548,7 @@ final class CaptureSetupController: ObservableObject {
             target: target,
             configuration: configuration,
             pointerCaptureFrame: pointerCaptureFrame,
-            automaticallyCreatesZooms: automaticallyCreatesZooms
+            automaticallyCreatesZooms: AppPreferences.automaticallyCreatesZooms
         )
     }
 

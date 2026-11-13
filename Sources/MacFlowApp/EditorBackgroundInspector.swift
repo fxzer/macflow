@@ -12,13 +12,13 @@ struct EditorBackgroundInspector: View {
     var usesCompactLayout = false
 
     @Environment(\.consolePalette) private var palette
-    @State private var selectedBackgroundTab: BackgroundPanelTab = .wallpaper
+    @State var selectedBackgroundTab: BackgroundPanelTab = .wallpaper
     @State private var backgroundSwapEdge: Edge = .trailing
-    @State private var selectedSystemAssetID: String?
-    @State private var selectedSystemVariantByGroup: [String: String] = [:]
-    @State private var systemImageGroupLimit = 12
-    @State private var showsFullWallpaperGrid = false
-    @State private var systemVideoGroupLimit = 12
+    @State var selectedSystemAssetID: String?
+    @State var selectedSystemVariantByGroup: [String: String] = [:]
+    @State var systemImageGroupLimit = 12
+    @State var showsWallpaperBrowser = false
+    @State var systemVideoGroupLimit = 12
 
     var body: some View {
             // The frame subnavigation already names this task. In a short
@@ -66,6 +66,15 @@ struct EditorBackgroundInspector: View {
             .task {
                 await systemWallpaperCatalog.loadIfNeeded()
             }
+            .sheet(isPresented: $showsWallpaperBrowser) {
+                EditorWallpaperBrowser {
+                    systemGroupGrid(systemWallpaperCatalog.imageGroups, columns: 4)
+                    if !systemWallpaperCatalog.videoGroups.isEmpty {
+                        Text(appLocalized("动态壁纸")).font(.appUI(size: 13, weight: .semibold))
+                        systemGroupGrid(systemWallpaperCatalog.videoGroups, columns: 4)
+                    }
+                }
+            }
     }
 
     var backgroundSourceNavigation: some View {
@@ -90,261 +99,6 @@ struct EditorBackgroundInspector: View {
                 wallpaperReloadButton
             }
         }
-    }
-
-    var wallpaperReloadButton: some View {
-        Button {
-            Task { await systemWallpaperCatalog.refresh() }
-        } label: {
-            ZStack {
-                EditorSymbol("arrow.clockwise", size: 14)
-                    .opacity(usesCompactLayout && systemWallpaperCatalog.isLoading ? 0 : 1)
-                if usesCompactLayout, systemWallpaperCatalog.isLoading {
-                    ProgressView().controlSize(.mini)
-                }
-            }
-            .frame(width: 14, height: 14)
-        }
-        .buttonStyle(.editorQuiet)
-        .disabled(systemWallpaperCatalog.isLoading)
-        .help("重新读取本机壁纸")
-        .accessibilityLabel("重新读取本机壁纸")
-    }
-
-    var wallpaperLibraryGrid: some View {
-        systemWallpaperSection
-            .task {
-                synchronizeSystemWallpaperSelection(
-                    with: editorStore.project.canvas.backgroundSource
-                )
-                await systemWallpaperCatalog.monitorChanges()
-            }
-            .onChange(of: systemWallpaperCatalog.assets) { _, _ in
-                synchronizeSystemWallpaperSelection(
-                    with: editorStore.project.canvas.backgroundSource
-                )
-            }
-    }
-
-    @ViewBuilder
-    var systemWallpaperSection: some View {
-        if !usesCompactLayout {
-            HStack {
-                Text("本机壁纸").font(.appUI(size: 12, weight: .medium)).foregroundStyle(.secondary)
-                Spacer()
-                if systemWallpaperCatalog.isLoading {
-                    ProgressView().controlSize(.mini)
-                }
-                wallpaperReloadButton
-            }
-        }
-
-        let current = systemWallpaperCatalog.currentDesktopGroup
-        let images = Array(systemWallpaperCatalog.imageGroups.prefix(systemImageGroupLimit))
-        let groups = (current.map { [$0] } ?? []) + images.filter { $0.id != current?.id }
-        wallpaperAccordion(groups)
-        if let issue = systemWallpaperCatalog.currentDesktopIssue, current == nil {
-            Text(issue).font(.appUI(size: 11)).foregroundStyle(.secondary)
-        }
-        Button(showsFullWallpaperGrid ? "收起全部壁纸" : "查看全部壁纸") {
-            withAnimation(SpringMotion.settle) { showsFullWallpaperGrid.toggle() }
-        }
-        .buttonStyle(.editorGhost)
-        .appButtonKeyboardFocus(in: Capsule(style: .continuous))
-        if showsFullWallpaperGrid {
-            systemGroupGrid(groups)
-                .transition(.editorSwap(edge: .top))
-            if systemWallpaperCatalog.imageGroups.count > systemImageGroupLimit {
-                Button("显示更多壁纸") { systemImageGroupLimit += 16 }
-                    .buttonStyle(.editorGhost)
-            }
-        }
-        if !systemWallpaperCatalog.videoGroups.isEmpty {
-            Text("动态壁纸").font(.appUI(size: 11)).foregroundStyle(.secondary)
-            systemGroupGrid(Array(systemWallpaperCatalog.videoGroups.prefix(systemVideoGroupLimit)))
-            if systemWallpaperCatalog.videoGroups.count > systemVideoGroupLimit {
-                Button("显示更多动态壁纸") { systemVideoGroupLimit += 16 }
-                    .buttonStyle(.editorGhost)
-            }
-        }
-    }
-
-    /// A short strip of the first wallpapers (always including the chosen
-    /// one); the full browser stays one click away beneath it.
-    func wallpaperAccordion(_ groups: [SystemWallpaperGroup]) -> some View {
-        let selected = groups.first { group in group.assets.contains { $0.id == selectedSystemAssetID } }
-        var strip = Array(groups.prefix(8))
-        if let selected, !strip.contains(where: { $0.id == selected.id }), !strip.isEmpty {
-            strip[strip.count - 1] = selected
-        }
-        return EditorWallpaperAccordion(
-            groups: strip,
-            selectedGroupID: selected?.id,
-            asset: { preferredAsset(for: $0) },
-            title: { $0.isCurrentDesktop ? appLocalized("当前桌面") : localizedSystemWallpaperLabel($0.name) },
-            onSelect: { group in
-                if let asset = preferredAsset(for: group) { selectSystemAsset(asset, in: group) }
-            }
-        )
-    }
-
-    func systemGroupGrid(_ groups: [SystemWallpaperGroup]) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 14) {
-            ForEach(groups) { group in systemWallpaperGroupCard(group) }
-        }
-    }
-
-    @ViewBuilder
-    func systemWallpaperGroupCard(_ group: SystemWallpaperGroup) -> some View {
-        if let asset = preferredAsset(for: group) {
-            let isSelected = group.assets.contains { $0.id == selectedSystemAssetID }
-            let displayName = group.isCurrentDesktop ? appLocalized("当前桌面") : localizedSystemWallpaperLabel(group.name)
-            let variantName = localizedSystemWallpaperLabel(asset.variantName)
-            VStack(spacing: 5) {
-                Button { selectSystemAsset(asset, in: group) } label: {
-                    Color.clear.aspectRatio(1, contentMode: .fit)
-                        .overlay { SystemWallpaperThumbnail(asset: asset) }
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 12)
-                                .strokeBorder(isSelected ? EditorTheme.selectionTint : EditorTheme.chrome(0.08), lineWidth: isSelected ? 2 : 0.75)
-                        }
-                        .overlay(alignment: .topTrailing) {
-                            if isSelected {
-                                EditorSymbol("checkmark", size: 10.5)
-                                    .font(.appUI(size: 8, weight: .semibold))
-                                    // The white media badge needs dark ink in both workspace themes.
-                                    .foregroundStyle(.black.opacity(0.84))
-                                    .frame(width: 17, height: 17).background(.white, in: Circle()).padding(5)
-                            }
-                        }
-                        .overlay(alignment: .bottomLeading) {
-                            if asset.isVideo {
-                                EditorSymbol("play.fill", size: 10.5).font(.appUI(size: 8))
-                                    .foregroundStyle(.white).padding(5)
-                                    .background(.black.opacity(0.4), in: Circle()).padding(5)
-                            }
-                        }
-                }
-                .buttonStyle(.editorThumbnail)
-                .focusEffectDisabled()
-                .help("\(displayName) · \(variantName)")
-                .accessibilityLabel(String(format: appLocalized("%@，%@"), displayName, variantName))
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-                if group.assets.count > 1 {
-                    EditorActionMenu(title: displayName, items: group.assets.map { variant in
-                        .action(localizedSystemWallpaperLabel(variant.variantName), isOn: selectedSystemAssetID == variant.id) {
-                            selectSystemAsset(variant, in: group)
-                        }
-                    }) {
-                        HStack(spacing: 3) {
-                            Text(displayName).lineLimit(1).truncationMode(.middle)
-                            EditorSymbol("chevron.down", size: 10.5).font(.appUI(size: 8))
-                        }.font(.appUI(size: 11)).foregroundStyle(EditorTheme.chrome(0.65))
-                            .frame(maxWidth: .infinity).frame(height: 20)
-                    }
-                    .accessibilityLabel(String(format: appLocalized("%@ 版本，当前 %@"), displayName, variantName))
-                } else {
-                    Text(displayName).font(.appUI(size: 11)).foregroundStyle(EditorTheme.chrome(0.65))
-                        .lineLimit(1).frame(height: 20)
-                }
-            }
-            .animation(SpringMotion.interactive, value: isSelected)
-        }
-    }
-
-    private func localizedSystemWallpaperLabel(_ label: String) -> String {
-        // The catalog keeps stable descriptors for grouping and color matching.
-        // Localize only the display components, including Current Desktop's
-        // combined family and appearance label.
-        label.components(separatedBy: " · ").map(appLocalized).joined(separator: " · ")
-    }
-
-    func preferredAsset(for group: SystemWallpaperGroup) -> SystemWallpaperAsset? {
-        if let id = selectedSystemVariantByGroup[group.id],
-           let remembered = group.assets.first(where: { $0.id == id }) {
-            return remembered
-        }
-        if let selectedSystemAssetID,
-           let selected = group.assets.first(where: { $0.id == selectedSystemAssetID }) {
-            return selected
-        }
-        return group.preferredAsset
-    }
-
-    func selectSystemAsset(
-        _ asset: SystemWallpaperAsset,
-        in group: SystemWallpaperGroup
-    ) {
-        selectedSystemVariantByGroup[group.id] = asset.id
-        selectedSystemAssetID = asset.id
-        selectedBackgroundTab = .wallpaper
-        var canvas = editorStore.project.canvas
-        canvas.backgroundSource = asset.isVideo
-            ? .systemVideo(absolutePath: asset.url.path)
-            : .systemImage(absolutePath: asset.url.path)
-        performEditorCommand {
-            try editorStore.replaceCanvas(
-                with: canvas,
-                actionName: asset.isVideo ? "选择屏保视频" : "选择系统壁纸"
-            )
-        }
-    }
-
-    func chooseWallpaper() {
-        guard let source = onChooseWallpaper() else { return }
-        selectedSystemAssetID = nil
-        var canvas = editorStore.project.canvas
-        canvas.backgroundSource = source
-        performEditorCommand {
-            try editorStore.replaceCanvas(with: canvas, actionName: "选择自定义壁纸")
-        }
-    }
-
-    func synchronizeBackgroundNavigation(with source: BackgroundSource) {
-        switch source {
-        case .pattern:
-            selectedSystemAssetID = nil
-            selectedBackgroundTab = .pattern
-        case .dynamicFlow:
-            selectedSystemAssetID = nil
-            selectedBackgroundTab = .dynamic
-        case .projectImage, .projectVideo:
-            selectedSystemAssetID = nil
-            selectedBackgroundTab = .image
-        case let .systemImage(absolutePath), let .systemVideo(absolutePath):
-            selectedBackgroundTab = .wallpaper
-            let normalized = URL(fileURLWithPath: absolutePath)
-                .standardizedFileURL
-                .resolvingSymlinksInPath()
-                .path
-            selectedSystemAssetID = systemWallpaperCatalog.assets.first(where: {
-                $0.url.standardizedFileURL.resolvingSymlinksInPath().path == normalized
-            })?.id
-        }
-    }
-
-    /// Loading the system catalog finishes after the wallpaper browser is
-    /// already visible. At that point only restore the matching system asset;
-    /// re-running the full navigation synchronizer would read the project's
-    /// current background (for example `.dynamicFlow`) and bounce the user's
-    /// freshly selected "壁纸" tab straight back to another tab.
-    func synchronizeSystemWallpaperSelection(with source: BackgroundSource) {
-        let absolutePath: String
-        switch source {
-        case let .systemImage(path), let .systemVideo(path):
-            absolutePath = path
-        default:
-            return
-        }
-
-        let normalized = URL(fileURLWithPath: absolutePath)
-            .standardizedFileURL
-            .resolvingSymlinksInPath()
-            .path
-        selectedSystemAssetID = systemWallpaperCatalog.assets.first(where: {
-            $0.url.standardizedFileURL.resolvingSymlinksInPath().path == normalized
-        })?.id
     }
 
     var patternGrid: some View {
@@ -481,7 +235,7 @@ struct EditorBackgroundInspector: View {
     }
 
 
-    private func performEditorCommand(_ operation: () throws -> Void) {
+    func performEditorCommand(_ operation: () throws -> Void) {
         do {
             try operation()
         } catch {

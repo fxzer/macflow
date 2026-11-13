@@ -38,6 +38,7 @@ final class MacFlowApplicationDelegate: NSObject,
         return (nil, incomingURL ?? pendingURL)
     }
     private var statusItem: NSStatusItem?
+    private var statusPresentation: RecorderStatusPresentation?
     private let projectMediaMenuIdentifier = NSUserInterfaceItemIdentifier(
         "cn.laogou.macflow.project-media-menu"
     )
@@ -172,6 +173,7 @@ final class MacFlowApplicationDelegate: NSObject,
         WindowCoordinator.shutdown()
         model?.shutdownForApplicationTermination()
         model = nil
+        statusPresentation = nil
         if let statusItem {
             NSStatusBar.system.removeStatusItem(statusItem)
             self.statusItem = nil
@@ -259,6 +261,7 @@ final class MacFlowApplicationDelegate: NSObject,
         menu.delegate = self
         item.menu = menu
         statusItem = item
+        if let model { statusPresentation = RecorderStatusPresentation(item: item, model: model) }
         rebuildStatusMenu(menu)
     }
 

@@ -20,7 +20,7 @@ enum FirstUseTourKind: String, CaseIterable {
             ]
         case .editor:
             [
-                .init("editor.tools", "从这里选择要调整的内容", "画面、运镜、光标、摄像头与声音，各自的设置都从左侧进入。", "slider.horizontal.3", side: .right),
+                .init("editor.tools", "从这里选择要调整的内容", "画面、开场、运镜、光标、摄像头与声音，都从右侧面板顶部进入。", "slider.horizontal.3", side: .right),
                 .init("editor.inspector", "调整画面外观", "右侧显示当前选项的详细设置。背景、布局与样机的变化会显示在预览中。", "macwindow", side: .left),
                 .init("editor.timeline", "在时间线上剪辑", "移动播放指针定位内容，拖动片段边缘调整长度。吸附和预览可以在时间线上方开关。", "film", side: .above),
                 .init("editor.export", "完成后导出", "从这里选择导出格式和画质，生成成片。项目会继续保留，方便回来修改。", "square.and.arrow.up")

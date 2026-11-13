@@ -1268,7 +1268,10 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
             scale: editorStore.project.motion.defaultZoomScale ?? AppPreferences.rememberedZoomCreationScale,
             easing: editorStore.project.motion.defaultZoomEasing,
             transitionDuration: editorStore.project.motion.defaultZoomTransitionDuration
-        ) else { return }
+        ) else {
+            onError("所选位置没有空间添加缩放，请选择空白位置。")
+            return
+        }
         // CAM-002/CAM-008: a range drawn by hand chooses its timing, not a
         // permanently fixed camera point. Seed the automatic composition from
         // the recorded pointer at the fitted start; the inspector still lets
