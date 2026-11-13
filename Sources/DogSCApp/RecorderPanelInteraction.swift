@@ -11,8 +11,9 @@ struct RecorderDragGrip: View {
             dots
         }
         .foregroundStyle(RecorderStyle.faint)
-        .frame(width: 22, height: 40)
+        .frame(width: 30, height: 40)
         .contentShape(Rectangle())
+        .overlay { RecorderDragGripInput() }
         .help(appLocalized("拖动录制条"))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(appLocalized("拖动录制条"))
@@ -24,6 +25,66 @@ struct RecorderDragGrip: View {
             ForEach(0..<3, id: \.self) { _ in
                 Circle().frame(width: 2, height: 2)
             }
+        }
+    }
+}
+
+private struct RecorderDragGripInput: NSViewRepresentable {
+    func makeNSView(context: Context) -> GripView { GripView() }
+    func updateNSView(_ view: GripView, context: Context) {}
+
+    final class GripView: NSView {
+        private var isDragging = false
+        private var dragTask: Task<Void, Never>?
+        private var dragGeneration: UInt64 = 0
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override var mouseDownCanMoveWindow: Bool { false }
+
+        override func resetCursorRects() {
+            addCursorRect(bounds, cursor: isDragging ? .closedHand : .openHand)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            guard let window else { return }
+            dragTask?.cancel()
+            dragGeneration &+= 1
+            let generation = dragGeneration
+            isDragging = true
+            window.invalidateCursorRects(for: self)
+            NSCursor.closedHand.set()
+            window.performDrag(with: event)
+            // AppKit hands the drag to Window Server and returns immediately;
+            // its mouse-up may never reach this view. Track the button only
+            // while held so the hand remains closed for the entire drag.
+            dragTask = Task { @MainActor [weak self] in
+                while !Task.isCancelled, self?.dragGeneration == generation,
+                      NSEvent.pressedMouseButtons & 1 != 0 {
+                    NSCursor.closedHand.set()
+                    try? await Task.sleep(for: .milliseconds(30))
+                }
+                guard self?.dragGeneration == generation else { return }
+                self?.finishDrag()
+            }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil {
+                dragTask?.cancel()
+                dragGeneration &+= 1
+                dragTask = nil
+                isDragging = false
+            }
+        }
+
+        private func finishDrag() {
+            dragTask = nil
+            isDragging = false
+            guard let window else { return }
+            window.invalidateCursorRects(for: self)
+            let point = convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
+            (bounds.contains(point) ? NSCursor.openHand : NSCursor.arrow).set()
         }
     }
 }
