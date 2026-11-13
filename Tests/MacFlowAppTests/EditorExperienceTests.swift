@@ -20,7 +20,9 @@ final class AdaptiveCanvasTests: XCTestCase {
                     let scale = CompositionSceneEvaluator.canonicalStyleScale(canvasWidth: width, canvasHeight: height)
                     let scene = CompositionSceneEvaluator.evaluate(project: project, time: 0,
                         canvasWidth: width, canvasHeight: height, sourceAspectRatio: ratio, styleScale: scale)
-                    let rect = scene.screen.fittedRect
+                    // 摆放断言必须落在渲染矩形上：fittedRect 只是内容基准框，
+                    // 真实位置还叠加了 placement 的整卡居中偏移。
+                    let rect = scene.screen.finalRect
                     let insets = ScreenFrameGeometry.decorationInsetsAtScaleOne(
                         style: frame, frameScale: project.canvas.screenFrameScale,
                         toolbarScale: project.canvas.screenFrameToolbarScale,
@@ -33,6 +35,48 @@ final class AdaptiveCanvasTests: XCTestCase {
                     XCTAssertEqual(rect.width / rect.height, ratio, accuracy: 0.000_001)
                 }
             }
+        }
+    }
+
+    /// 用户验收契约：拖动“边距”旋钮的全程，视频卡片宽高比必须恒定（不拉伸
+    /// 不压缩），四边留白保持相等。遍历整个边距范围与裁切组合。
+    func testPaddingSweepKeepsVideoAspectAndEqualMargins() {
+        let crop = NormalizedCrop(x: 0.06, y: 0, width: 0.88, height: 1) // 模拟 16:9 裁切
+        for padding in [0.0, 12, 60, 120, 193, 240, 310, 380, 450] {
+            var project = RecorderProject()
+            project.canvas.padding = padding
+            project.canvas.borderWidth = 3
+            project.canvas.screenFrame = .none
+            project.canvas.crop = crop
+            let sourceRatio = 600.0 / 400.0
+            let croppedRatio = sourceRatio * crop.width / crop.height
+            let dimensions = project.canvas.pixelDimensions(
+                resolution: .fullHD,
+                // 生产调用方（VideoExporter.outputSize）传入的是预乘裁切的比例
+                sourceAspectRatio: croppedRatio,
+                sourcePixelSize: CanvasDimensions(width: 600, height: 400)
+            )
+            let width = Double(dimensions.width), height = Double(dimensions.height)
+            let scale = CompositionSceneEvaluator.canonicalStyleScale(canvasWidth: width, canvasHeight: height)
+            let scene = CompositionSceneEvaluator.evaluate(project: project, time: 0,
+                canvasWidth: width, canvasHeight: height, sourceAspectRatio: sourceRatio, styleScale: scale)
+            let rect = scene.screen.finalRect
+            // 视频内容比例恒等于裁切比例：旋钮不得拉伸或压缩画面
+            XCTAssertEqual(rect.width / rect.height, croppedRatio, accuracy: 0.000_001,
+                           "padding=\(padding) 时视频被拉伸")
+            // 四边留白（含描边）全部等于 padding
+            let border = 3 * scale
+            let margins = [rect.x - border, rect.y - border,
+                           width - rect.x - rect.width - border,
+                           height - rect.y - rect.height - border]
+            for margin in margins {
+                XCTAssertEqual(margin, padding * scale, accuracy: 2,
+                               "padding=\(padding) 时四边留白不等")
+            }
+            // 画布比例必须与布局模型一致，否则预览会出额外留白
+            let layout = project.canvas.adaptiveLayout(sourceAspectRatio: croppedRatio)
+            XCTAssertEqual(Double(width) / Double(height),
+                           layout.canvas.width / layout.canvas.height, accuracy: 0.01)
         }
     }
 

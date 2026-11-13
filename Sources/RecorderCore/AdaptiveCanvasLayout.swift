@@ -1,9 +1,10 @@
 import Foundation
 
 /// 适应画布按完整素材卡片加四边等距留白求尺寸；固定比例画布继续等比容纳素材。
+/// 只回答“画布与内容各有多大”，摆放位置由场景求值决定。
 public struct AdaptiveCanvasLayout: Equatable, Sendable {
     public let canvas: CompositionSize
-    public let content: CompositionRect
+    public let contentSize: CompositionSize
 }
 
 public extension CanvasStyle {
@@ -37,9 +38,7 @@ public extension CanvasStyle {
                 width: width + insets.left + insets.right + 2 * (border + margin),
                 height: height + insets.top + insets.bottom + 2 * (border + margin)
             ),
-            content: CompositionRect(x: margin + border + insets.left,
-                                     y: margin + border + insets.top,
-                                     width: width, height: height)
+            contentSize: CompositionSize(width: width, height: height)
         )
     }
 }

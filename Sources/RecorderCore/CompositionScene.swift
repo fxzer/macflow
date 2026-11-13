@@ -183,12 +183,19 @@ public enum CompositionSceneEvaluator {
         let availableHeight = max(height - padding * 2, 2)
         let fittedRect: CompositionRect
         if project.canvas.aspectRatio == .adaptive {
+            // 自适应画布的尺寸已把样机外框计入，这里只取内容尺寸并让内容
+            // 矩形以画布为中心。含非对称顶栏的整卡居中由下方 placement 的
+            // manualOffset 统一完成；fittedRect 自己再偏移一次 inset 会让
+            // 两层各算一遍，卡片整体下移半个顶栏高度。
             let layout = project.canvas.adaptiveLayout(sourceAspectRatio: croppedAspect)
             let factor = min(width / layout.canvas.width, height / layout.canvas.height)
+            let fittedWidth = layout.contentSize.width * factor
+            let fittedHeight = layout.contentSize.height * factor
             fittedRect = CompositionRect(
-                x: (width - layout.canvas.width * factor) / 2 + layout.content.x * factor,
-                y: (height - layout.canvas.height * factor) / 2 + layout.content.y * factor,
-                width: layout.content.width * factor, height: layout.content.height * factor
+                x: (width - fittedWidth) / 2,
+                y: (height - fittedHeight) / 2,
+                width: fittedWidth,
+                height: fittedHeight
             )
         } else {
             let fittedSize = aspectFit(aspectRatio: croppedAspect, width: availableWidth, height: availableHeight)
