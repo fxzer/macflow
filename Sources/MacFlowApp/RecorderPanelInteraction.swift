@@ -3,22 +3,14 @@ import SwiftUI
 
 /// Native buttons own nearly all of the compact bar. The island background is
 /// already a drag target through the root's WindowDragGesture, but it is made
-/// up of thin gaps between native buttons, so keep one explicit six-dot target
-/// between the bar's two control groups. The dots sit above the optical centre
-/// so they read as belonging to the whole bar, not to either group. The shadow
-/// remains click-through.
+/// up of thin gaps between native buttons, so keep one explicit invisible
+/// target between the bar's two control groups. The grip draws nothing: the
+/// whole island reads as draggable, and the hand cursor plus the wide hot zone
+/// carry the affordance. The shadow remains click-through.
 struct RecorderDragGrip: View {
     var body: some View {
-        HStack(spacing: 3) {
-            ForEach(0..<3, id: \.self) { _ in
-                VStack(spacing: 3) {
-                    Circle().frame(width: 2, height: 2)
-                    Circle().frame(width: 2, height: 2)
-                }
-            }
-        }
-        .foregroundStyle(RecorderStyle.faint)
-        .frame(width: 30, height: 40, alignment: .top)
+        Color.clear
+            .frame(width: 30, height: 40, alignment: .top)
         .padding(.top, 10)
         .contentShape(Rectangle())
         .overlay { RecorderDragGripInput() }
