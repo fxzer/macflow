@@ -3,80 +3,55 @@ import RecorderCore
 @testable import MacFlowApp
 
 final class AdaptiveCanvasTests: XCTestCase {
-    func testAdaptiveMarginsMatchForLandscapePortraitAndFrameChromeAtEveryExportSize() {
+    /// 检查真正送入渲染器的场景，而非只检查尺寸辅助函数。
+    /// 固定画布与完整视频同时保留比例时，边距是最小安全留白，
+    /// 另一轴允许因等比容纳而留得更多。
+    func testPaddingSweepKeepsCanvasVideoAndExportRatiosStable() {
         for source in [(1920, 1080), (600, 400), (1080, 1920)] {
             for frame in [ScreenFrameStyle.none, .windowDark, .browserDark, .devicePhone] {
-                var project = RecorderProject()
-                project.canvas.padding = 100
-                project.canvas.borderWidth = 3
-                project.canvas.screenFrame = frame
-                let ratio = Double(source.0) / Double(source.1)
-                for resolution in [CanvasResolution.source, .fullHD, .ultraHD] {
-                    let dimensions = project.canvas.pixelDimensions(
-                        resolution: resolution, sourceAspectRatio: ratio,
-                        sourcePixelSize: CanvasDimensions(width: source.0, height: source.1)
-                    )
-                    let width = Double(dimensions.width), height = Double(dimensions.height)
-                    let scale = CompositionSceneEvaluator.canonicalStyleScale(canvasWidth: width, canvasHeight: height)
-                    let scene = CompositionSceneEvaluator.evaluate(project: project, time: 0,
-                        canvasWidth: width, canvasHeight: height, sourceAspectRatio: ratio, styleScale: scale)
-                    // 摆放断言必须落在渲染矩形上：fittedRect 只是内容基准框，
-                    // 真实位置还叠加了 placement 的整卡居中偏移。
-                    let rect = scene.screen.finalRect
-                    let insets = ScreenFrameGeometry.decorationInsetsAtScaleOne(
-                        style: frame, frameScale: project.canvas.screenFrameScale,
-                        toolbarScale: project.canvas.screenFrameToolbarScale,
-                        fittedWidth: rect.width, fittedHeight: rect.height, styleScale: scale)
-                    let border = 3 * scale
-                    let margins = [rect.x - insets.left - border, rect.y - insets.top - border,
-                                   width - rect.x - rect.width - insets.right - border,
-                                   height - rect.y - rect.height - insets.bottom - border]
-                    for margin in margins { XCTAssertEqual(margin, 100 * scale, accuracy: 2) }
-                    XCTAssertEqual(rect.width / rect.height, ratio, accuracy: 0.000_001)
+                for crop in [NormalizedCrop(), NormalizedCrop(x: 0.06, y: 0, width: 0.88, height: 1)] {
+                    let ratio = Double(source.0) / Double(source.1) * crop.width / crop.height
+                    for resolution in [CanvasResolution.source, .fullHD, .ultraHD] {
+                        var baseline: CanvasDimensions?
+                        var previousWidth = Double.infinity
+                        for padding in stride(from: 0.0, through: 450, by: 25) {
+                            var project = RecorderProject()
+                            project.canvas.padding = padding
+                            project.canvas.borderWidth = 3
+                            project.canvas.screenFrame = frame
+                            project.canvas.crop = crop
+                            let dimensions = project.canvas.pixelDimensions(
+                                resolution: resolution, sourceAspectRatio: ratio,
+                                sourcePixelSize: CanvasDimensions(width: source.0, height: source.1))
+                            if let baseline {
+                                XCTAssertEqual(dimensions.width, baseline.width)
+                                XCTAssertEqual(dimensions.height, baseline.height)
+                            } else { baseline = dimensions }
+                            let width = Double(dimensions.width), height = Double(dimensions.height)
+                            XCTAssertEqual(width / height, ratio, accuracy: 0.01)
+                            let scale = CompositionSceneEvaluator.canonicalStyleScale(canvasWidth: width, canvasHeight: height)
+                            let scene = CompositionSceneEvaluator.evaluate(project: project, time: 0,
+                                canvasWidth: width, canvasHeight: height,
+                                sourceAspectRatio: Double(source.0) / Double(source.1), styleScale: scale)
+                            let rect = scene.screen.finalRect
+                            XCTAssertEqual(rect.width / rect.height, ratio, accuracy: 0.000_001)
+                            XCTAssertLessThanOrEqual(rect.width, previousWidth + 0.001)
+                            previousWidth = rect.width
+                            let insets = ScreenFrameGeometry.decorationInsetsAtScaleOne(
+                                style: frame, frameScale: project.canvas.screenFrameScale,
+                                toolbarScale: project.canvas.screenFrameToolbarScale,
+                                fittedWidth: rect.width, fittedHeight: rect.height, styleScale: scale)
+                            let border = 3 * scale
+                            let margins = [rect.x - insets.left - border, rect.y - insets.top - border,
+                                width - rect.x - rect.width - insets.right - border,
+                                height - rect.y - rect.height - insets.bottom - border]
+                            for margin in margins { XCTAssertGreaterThanOrEqual(margin, padding * scale - 2) }
+                            XCTAssertEqual(margins[0], margins[2], accuracy: 0.01)
+                            XCTAssertEqual(margins[1], margins[3], accuracy: 0.01)
+                        }
+                    }
                 }
             }
-        }
-    }
-
-    /// 用户验收契约：拖动“边距”旋钮的全程，视频卡片宽高比必须恒定（不拉伸
-    /// 不压缩），四边留白保持相等。遍历整个边距范围与裁切组合。
-    func testPaddingSweepKeepsVideoAspectAndEqualMargins() {
-        let crop = NormalizedCrop(x: 0.06, y: 0, width: 0.88, height: 1) // 模拟 16:9 裁切
-        for padding in [0.0, 12, 60, 120, 193, 240, 310, 380, 450] {
-            var project = RecorderProject()
-            project.canvas.padding = padding
-            project.canvas.borderWidth = 3
-            project.canvas.screenFrame = .none
-            project.canvas.crop = crop
-            let sourceRatio = 600.0 / 400.0
-            let croppedRatio = sourceRatio * crop.width / crop.height
-            let dimensions = project.canvas.pixelDimensions(
-                resolution: .fullHD,
-                // 生产调用方（VideoExporter.outputSize）传入的是预乘裁切的比例
-                sourceAspectRatio: croppedRatio,
-                sourcePixelSize: CanvasDimensions(width: 600, height: 400)
-            )
-            let width = Double(dimensions.width), height = Double(dimensions.height)
-            let scale = CompositionSceneEvaluator.canonicalStyleScale(canvasWidth: width, canvasHeight: height)
-            let scene = CompositionSceneEvaluator.evaluate(project: project, time: 0,
-                canvasWidth: width, canvasHeight: height, sourceAspectRatio: sourceRatio, styleScale: scale)
-            let rect = scene.screen.finalRect
-            // 视频内容比例恒等于裁切比例：旋钮不得拉伸或压缩画面
-            XCTAssertEqual(rect.width / rect.height, croppedRatio, accuracy: 0.000_001,
-                           "padding=\(padding) 时视频被拉伸")
-            // 四边留白（含描边）全部等于 padding
-            let border = 3 * scale
-            let margins = [rect.x - border, rect.y - border,
-                           width - rect.x - rect.width - border,
-                           height - rect.y - rect.height - border]
-            for margin in margins {
-                XCTAssertEqual(margin, padding * scale, accuracy: 2,
-                               "padding=\(padding) 时四边留白不等")
-            }
-            // 画布比例必须与布局模型一致，否则预览会出额外留白
-            let layout = project.canvas.adaptiveLayout(sourceAspectRatio: croppedRatio)
-            XCTAssertEqual(Double(width) / Double(height),
-                           layout.canvas.width / layout.canvas.height, accuracy: 0.01)
         }
     }
 

@@ -1105,7 +1105,7 @@ public extension CanvasStyle {
 
         guard aspectRatio != .adaptive else {
             let layout = adaptiveLayout(sourceAspectRatio: croppedWidth / croppedHeight)
-            let factor = min(croppedWidth / layout.contentSize.width, croppedHeight / layout.contentSize.height)
+            let factor = min(croppedWidth / layout.canvas.width, croppedHeight / layout.canvas.height)
             return CanvasDimensions(width: even(layout.canvas.width * factor),
                                     height: even(layout.canvas.height * factor))
         }
