@@ -36,7 +36,13 @@ private struct ConsoleRevealModifier: ViewModifier {
             .scaleEffect(hidden ? 0.96 : 1, anchor: .top)
             .onGeometryChange(for: CGFloat.self) {
                 $0.frame(in: .named(EditorConsole.scrollSpace)).minY
-            } action: { minY = $0 }
+            } action: { newValue in
+                // minY only picks the reveal delay before the animation starts;
+                // once shown, writes during layout only feed a layout/invalidate
+                // feedback loop that can pin the main thread.
+                guard !shown else { return }
+                minY = newValue
+            }
             .onAppear {
                 guard reveals, !RecorderMotion.reduces else { shown = true; return }
                 DispatchQueue.main.async {

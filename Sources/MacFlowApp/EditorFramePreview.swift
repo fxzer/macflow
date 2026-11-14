@@ -36,7 +36,6 @@ struct EditorFramePreview: View {
         .animation(SpringMotion.settle, value: canvas.screenFrame)
         .animation(SpringMotion.settle, value: canvas.screenFrameScale)
         .animation(SpringMotion.settle, value: canvas.contentPosition)
-        .consoleReveal()
     }
 
     private var frame: ScreenFrameStyle { canvas.screenFrame }
