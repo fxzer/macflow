@@ -8,10 +8,12 @@ enum CaptureWindowPresentationRole: Equatable {
     case recorderMemo
 }
 
-/// The only owner of capture-window level arithmetic. Selection and recording
-/// guides share one overlay band. Display/window/area selection hides the
-/// setup bar; preparation, recording and device setup keep controls above it.
+/// 选择目标时覆盖状态栏面板和弹出菜单；录制后降回普通浮动层，
+/// 避免录制边框长期覆盖其他应用的菜单。
 enum CaptureWindowLevelPolicy {
+    private static let selectionLevel = NSWindow.Level(
+        rawValue: NSWindow.Level.popUpMenu.rawValue + 1
+    )
     private static let overlayLevel = NSWindow.Level(
         rawValue: NSWindow.Level.floating.rawValue + 1
     )
@@ -23,12 +25,14 @@ enum CaptureWindowLevelPolicy {
         switch role {
         case .recorderMemo:
             NSWindow.Level(rawValue: activeRecorderLevel.rawValue + 1)
-        case .selectionOverlay, .recordingGuideOverlay:
+        case .selectionOverlay:
+            selectionLevel
+        case .recordingGuideOverlay:
             overlayLevel
         case let .recorderPanel(phase, selectionActive):
             switch phase {
             case .setup where selectionActive:
-                activeRecorderLevel
+                NSWindow.Level(rawValue: selectionLevel.rawValue + 1)
             case .preparing, .recording:
                 activeRecorderLevel
             case .setup, .finishing, .editor, .recordingComplete:

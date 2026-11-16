@@ -18,8 +18,17 @@ final class AreaPresetSelectionView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        refreshSelectionAppearance()
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        refreshSelectionAppearance()
+    }
+
+    private func refreshSelectionAppearance() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -102,13 +111,16 @@ final class AreaPresetButton: CaptureSelectionNativeButton {
     }
 
     private func updateAppearance() {
-        let tint = captureSelectionInkNSColor.withAlphaComponent(selectedState ? 1 : 0.65)
-        symbolView.contentTintColor = tint
-        captionLabel.textColor = tint
-        layer?.backgroundColor = NSColor.clear.cgColor
-        layer?.borderWidth = 0
-        layer?.shadowColor = NSColor.black.cgColor
-        layer?.shadowOpacity = 0
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let tint = NSColor(cgColor: captureSelectionInkNSColor.cgColor)!
+                .withAlphaComponent(selectedState ? 1 : 0.65)
+            symbolView.contentTintColor = tint
+            captionLabel.textColor = tint
+            layer?.backgroundColor = NSColor.clear.cgColor
+            layer?.borderWidth = 0
+            layer?.shadowColor = NSColor.black.cgColor
+            layer?.shadowOpacity = 0
+        }
     }
 
     override func captureInteractionDidChange(hovering: Bool, pressed: Bool) {
@@ -221,16 +233,20 @@ final class AreaActionButton: CaptureSelectionNativeButton {
     }
 
     private func updateAppearance(hovering: Bool, pressed: Bool) {
-        if plain {
-            layer?.backgroundColor = NSColor.clear.cgColor
-        } else if primary {
-            layer?.backgroundColor = captureSelectionPlatinumNSColor
-                .withAlphaComponent(pressed ? 0.78 : hovering ? 0.92 : 1).cgColor
-        } else {
-            layer?.backgroundColor = (pressed
-                ? RecorderStyle.chromeNSColor.withAlphaComponent(0.18)
-                : hovering ? RecorderStyle.chromeNSColor.withAlphaComponent(0.12)
-                : RecorderStyle.selectionNSColor).cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            buttonTitleLabel.textColor = primary ? .white
+                : NSColor(cgColor: captureSelectionInkNSColor.cgColor)!
+            if plain {
+                layer?.backgroundColor = NSColor.clear.cgColor
+            } else if primary {
+                layer?.backgroundColor = captureSelectionPlatinumNSColor
+                    .withAlphaComponent(pressed ? 0.78 : hovering ? 0.92 : 1).cgColor
+            } else {
+                layer?.backgroundColor = (pressed
+                    ? RecorderStyle.chromeNSColor.withAlphaComponent(0.18)
+                    : hovering ? RecorderStyle.chromeNSColor.withAlphaComponent(0.12)
+                    : RecorderStyle.selectionNSColor).cgColor
+            }
         }
     }
 

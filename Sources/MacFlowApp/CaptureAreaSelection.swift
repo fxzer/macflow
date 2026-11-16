@@ -195,8 +195,17 @@ final class CaptureAreaSelectionView: NSView {
         configureControls()
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        refreshControlAppearance()
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        refreshControlAppearance()
+    }
+
+    private func refreshControlAppearance() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -209,7 +218,12 @@ final class CaptureAreaSelectionView: NSView {
             for divider in controlDividers {
                 divider.layer?.backgroundColor = captureSelectionInkNSColor.withAlphaComponent(0.08).cgColor
             }
+            let ink = NSColor(cgColor: captureSelectionInkNSColor.cgColor)!
+            for caption in [widthCaption, heightCaption] {
+                caption.textColor = ink.withAlphaComponent(0.65)
+            }
             for field in [widthField, heightField] {
+                field.textColor = ink
                 field.layer?.borderColor = captureSelectionInkNSColor.withAlphaComponent(0.08).cgColor
             }
             CATransaction.commit()
