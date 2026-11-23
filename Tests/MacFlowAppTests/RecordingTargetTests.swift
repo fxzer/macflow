@@ -59,6 +59,60 @@ final class RecordingTargetPreferencesTests: XCTestCase {
         RecordingTargetPreferences.remember(.device(id: "phone", name: "Phone"), defaults: defaults)
         XCTAssertEqual(RecordingTargetPreferences.lastRecordedSource(defaults: defaults), .device)
     }
+
+    func testRecordingNamingTemplatePreferencesAndFormatting() throws {
+        let suite = "MacFlowTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        XCTAssertEqual(AppPreferences.recordingNamingTemplate(defaults: defaults), .sourceAndTime)
+        XCTAssertEqual(AppPreferences.recordingNamingCustomPrefix(defaults: defaults), "")
+
+        defaults.set(RecordingNamingTemplate.dateTime.rawValue, forKey: AppPreferences.recordingNamingTemplateKey)
+        defaults.set("产品演示", forKey: AppPreferences.recordingNamingCustomPrefixKey)
+        XCTAssertEqual(AppPreferences.recordingNamingTemplate(defaults: defaults), .dateTime)
+        XCTAssertEqual(AppPreferences.recordingNamingCustomPrefix(defaults: defaults), "产品演示")
+
+        var config = CaptureConfiguration()
+        config.source = .window
+        config.selectedApplicationName = "Safari"
+        let date = Date(timeIntervalSince1970: 1_760_000_000)
+
+        let sourceAndTime = RecordingProjectNaming.title(
+            for: config,
+            createdAt: date,
+            template: .sourceAndTime,
+            customPrefix: ""
+        )
+        let dateTime = RecordingProjectNaming.title(
+            for: config,
+            createdAt: date,
+            template: .dateTime,
+            customPrefix: ""
+        )
+        let custom = RecordingProjectNaming.title(
+            for: config,
+            createdAt: date,
+            template: .customPrefix,
+            customPrefix: "  产品演示  "
+        )
+        let blankCustomFallback = RecordingProjectNaming.title(
+            for: config,
+            createdAt: date,
+            template: .customPrefix,
+            customPrefix: "   "
+        )
+
+        XCTAssertTrue(sourceAndTime.hasPrefix("Safari · "))
+        XCTAssertFalse(dateTime.contains("Safari"))
+        XCTAssertTrue(custom.hasPrefix("产品演示 · "))
+        XCTAssertEqual(blankCustomFallback, sourceAndTime)
+        XCTAssertEqual(
+            RecordingProjectNaming.preview(template: .customPrefix, customPrefix: "产品演示", sampleDate: date),
+            custom
+        )
+        XCTAssertTrue(RecordingProjectNaming.isAutomaticTitle(sourceAndTime, configuration: config, createdAt: date))
+    }
 }
 
 @MainActor

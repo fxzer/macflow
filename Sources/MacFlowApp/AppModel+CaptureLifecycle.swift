@@ -524,7 +524,7 @@ extension AppModel {
         }
     }
 
-    private func appendCompletedRecordingError(_ message: String) {
+    func appendCompletedRecordingError(_ message: String) {
         if let previous = errorMessage, !previous.isEmpty, previous != message {
             errorMessage = previous + "\n\n" + message
         } else {

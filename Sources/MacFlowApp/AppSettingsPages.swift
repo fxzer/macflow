@@ -41,6 +41,9 @@ struct SettingsGeneralPage: View {
                     .transition(.opacity)
             }
 
+            SettingsCaption("录制命名")
+            SettingsRecordingNamingTile()
+
             SettingsCaption("偏好")
             HStack(alignment: .top, spacing: 8) {
                 SettingsPreferenceTile(title: "界面语言") {
@@ -124,6 +127,73 @@ struct SettingsGeneralPage: View {
 }
 
 /// Glyph on top, name in the middle, its one control along the bottom edge.
+private struct SettingsRecordingNamingTile: View {
+    @AppStorage(AppPreferences.recordingNamingTemplateKey)
+    private var storedTemplate = RecordingNamingTemplate.sourceAndTime.rawValue
+    @AppStorage(AppPreferences.recordingNamingCustomPrefixKey)
+    private var customPrefix = ""
+    @State private var hovered = false
+
+    private var templateBinding: Binding<RecordingNamingTemplate> {
+        Binding(
+            get: { RecordingNamingTemplate(rawValue: storedTemplate) ?? .sourceAndTime },
+            set: { storedTemplate = $0.rawValue }
+        )
+    }
+
+    private var template: RecordingNamingTemplate {
+        RecordingNamingTemplate(rawValue: storedTemplate) ?? .sourceAndTime
+    }
+
+    private var previewText: String {
+        RecordingProjectNaming.preview(template: template, customPrefix: customPrefix)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text(appLocalized("新录制默认命名规则"))
+                    .font(.appUI(size: 12.5, weight: .semibold))
+                    .foregroundStyle(SettingsTheme.textPrimary)
+                Spacer(minLength: 8)
+                Text(previewText)
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(SettingsTheme.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .padding(.horizontal, 9)
+                    .frame(height: 22)
+                    .background(SettingsTheme.track, in: Capsule())
+                    .accessibilityLabel(appLocalized("命名样例"))
+                    .accessibilityValue(previewText)
+            }
+
+            SettingsSegmented(
+                options: RecordingNamingTemplate.allCases,
+                selection: templateBinding,
+                label: \.label
+            )
+
+            if template == .customPrefix {
+                TextField(appLocalized("输入自定义前缀，例如：产品演示"), text: $customPrefix)
+                    .textFieldStyle(.plain)
+                    .font(.appUI(size: 12.5))
+                    .foregroundStyle(SettingsTheme.textPrimary)
+                    .padding(.horizontal, 12)
+                    .frame(height: 32)
+                    .background(SettingsTheme.track, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .accessibilityLabel(appLocalized("自定义文件名前缀"))
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(14)
+        .settingsTile(hovered: hovered)
+        .onHover { hovered = $0 }
+        .animation(RecorderMotion.settle, value: template)
+    }
+}
+
 private struct SettingsPreferenceTile<Artwork: View, Control: View>: View {
     let title: String
     @ViewBuilder let artwork: () -> Artwork

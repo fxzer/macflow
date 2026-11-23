@@ -318,8 +318,13 @@ private struct RecordingCompletionCard: View {
     @State private var duration: TimeInterval?
     @State private var dimensions: CGSize?
     @State private var loadingPreview = true
+    @State private var loadedPreviewSessionID: UUID?
 
     @State private var arrived = false
+    @State private var isEditingTitle = false
+    @State private var titleDraft = ""
+    @State private var titleHovered = false
+    @FocusState private var titleFieldFocused: Bool
 
     /// The take itself is the card: its first frame, what it is called, and
     /// the actions that can be done with it.
@@ -354,7 +359,10 @@ private struct RecordingCompletionCard: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                Button(action: close) {
+                Button {
+                    commitTitleEditIfNeeded()
+                    close()
+                } label: {
                     Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
                         .foregroundStyle(RecorderStyle.mediaInk)
                         .frame(width: 26, height: 26)
@@ -371,13 +379,11 @@ private struct RecordingCompletionCard: View {
 
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(RecorderStyle.mint)
+                    .foregroundStyle(RecorderStyle.switchTint)
                     .scaleEffect(arrived || RecorderMotion.reduces ? 1 : 0.3)
                     .opacity(arrived ? 1 : 0)
                     .accessibilityLabel("录制完成")
-                Text(model.project.title).font(.appUI(size: 14, weight: .semibold))
-                    .lineLimit(1).truncationMode(.middle)
-                    .help(model.currentSession?.packageURL.deletingLastPathComponent().path ?? "")
+                titleEditor
             }
             .padding(.horizontal, 10).padding(.top, 14)
 
@@ -394,6 +400,7 @@ private struct RecordingCompletionCard: View {
 
             HStack(spacing: RecordingCompletionLayout.actionSpacing) {
                 Button {
+                    commitTitleEditIfNeeded()
                     Task { await model.saveCompletedRecording() }
                 } label: {
                     Text(model.isResolvingCompletedRecording
@@ -403,7 +410,10 @@ private struct RecordingCompletionCard: View {
                 .buttonStyle(RecorderPillButtonStyle(kind: .soft))
                 .accessibilityIdentifier("recording.completion.save")
 
-                Button(action: export) {
+                Button {
+                    commitTitleEditIfNeeded()
+                    export()
+                } label: {
                     Text(appLocalized("导出成片"))
                         .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
                 }
@@ -411,12 +421,15 @@ private struct RecordingCompletionCard: View {
                 .help(appLocalized("导出成片"))
                 .accessibilityIdentifier("recording.completion.export")
 
-                Button { model.editCompletedRecording() } label: {
+                Button {
+                    commitTitleEditIfNeeded()
+                    model.editCompletedRecording()
+                } label: {
                     Text("进入编辑")
                         .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(RecorderPillButtonStyle(kind: .primary))
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(isEditingTitle ? nil : .defaultAction)
                 .accessibilityIdentifier("recording.completion.edit")
             }
             .frame(height: RecordingCompletionLayout.actionHeight)
@@ -437,6 +450,85 @@ private struct RecordingCompletionCard: View {
         }
     }
 
+    @ViewBuilder
+    private var titleEditor: some View {
+        if isEditingTitle {
+            TextField(appLocalized("项目名称"), text: $titleDraft)
+                .textFieldStyle(.plain)
+                .font(.appUI(size: 14, weight: .semibold))
+                .padding(.horizontal, 9)
+                .frame(height: 26)
+                .background(RecorderStyle.well, in: Capsule(style: .continuous))
+                .overlay {
+                    Capsule(style: .continuous)
+                        .strokeBorder(RecorderStyle.switchTint.opacity(0.55), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+                .focused($titleFieldFocused)
+                .accessibilityLabel(appLocalized("项目名称"))
+                .accessibilityIdentifier("recording.completion.title.field")
+                .onSubmit(commitTitleEdit)
+                .onExitCommand(perform: cancelTitleEdit)
+                .onChange(of: titleFieldFocused) { wasFocused, focused in
+                    if wasFocused && !focused { commitTitleEdit() }
+                }
+        } else {
+            Button(action: beginTitleEdit) {
+                HStack(spacing: 6) {
+                    Text(model.project.title)
+                        .font(.appUI(size: 14, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    AppLineIcon(kind: .pencil, size: 11)
+                        .foregroundStyle(RecorderStyle.muted)
+                        .opacity(titleHovered ? 1 : 0.45)
+                }
+                .padding(.horizontal, 6)
+                .frame(height: 26)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(titleHovered ? RecorderStyle.well : .clear)
+                )
+                .contentShape(Capsule(style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isResolvingCompletedRecording)
+            .onHover { titleHovered = $0 }
+            .help(appLocalized("点击重命名"))
+            .accessibilityLabel(appLocalized("点击重命名"))
+            .accessibilityValue(model.project.title)
+            .accessibilityIdentifier("recording.completion.title")
+        }
+    }
+
+    private func beginTitleEdit() {
+        guard !model.isResolvingCompletedRecording else { return }
+        titleDraft = model.project.title
+        isEditingTitle = true
+        DispatchQueue.main.async {
+            titleFieldFocused = true
+        }
+    }
+
+    private func cancelTitleEdit() {
+        guard isEditingTitle else { return }
+        isEditingTitle = false
+        titleDraft = model.project.title
+        titleFieldFocused = false
+    }
+
+    private func commitTitleEdit() {
+        guard isEditingTitle else { return }
+        let draft = titleDraft
+        isEditingTitle = false
+        titleFieldFocused = false
+        _ = model.renameCompletedRecording(to: draft)
+    }
+
+    private func commitTitleEditIfNeeded() {
+        if isEditingTitle { commitTitleEdit() }
+    }
+
     private var metadata: String {
         var values: [String] = []
         if let duration, duration.isFinite {
@@ -451,11 +543,15 @@ private struct RecordingCompletionCard: View {
 
     @MainActor
     private func loadPreview() async {
+        if loadedPreviewSessionID == model.editorSessionID, image != nil {
+            return
+        }
         image = nil
         duration = nil
         dimensions = nil
         loadingPreview = true
         guard let url = model.recordingURL else { loadingPreview = false; return }
+        loadedPreviewSessionID = model.editorSessionID
         let asset = AVURLAsset(url: url)
         do {
             let loadedDuration = try await asset.load(.duration).seconds

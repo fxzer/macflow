@@ -224,11 +224,6 @@ struct RecorderSavePopover: View {
                 RecorderSaveActionRow(title: model.recordingDestinationName, symbol: "folder.fill") { [model] in
                     RecorderPopoverPresenter.shared.dismissAndPerform { model.chooseProjectsFolder() }
                 }
-                TextField("自动命名", text: $model.recordingTitleDraft)
-                    .textFieldStyle(.plain).padding(.horizontal, 12).frame(height: 34)
-                    .background(RecorderStyle.well, in: Capsule())
-                    .padding(.horizontal, 6).padding(.vertical, 4)
-                    .accessibilityLabel(appLocalized("文件名"))
                 if model.configuration.source != .device {
                     HStack(spacing: 0) {
                         ForEach(CaptureCodec.allCases) { codec in
@@ -293,13 +288,6 @@ struct RecorderSavePopover: View {
                     .accessibilityIdentifier("recorder.automatic-zoom")
                 countdownControl
                 rule
-                projectAction("打开项目…", symbol: "tray.full") { model.openProjectPicker() }
-                if !model.recentProjects.isEmpty {
-                    projectAction("继续上次项目", symbol: "clock.arrow.circlepath") { model.openMostRecentProject() }
-                }
-                if !model.recoverableProjects.isEmpty {
-                    projectAction("恢复中断录制", symbol: "arrow.counterclockwise") { model.recoverMostRecentProject() }
-                }
                 if !model.captureReadiness.hasScreenRecordingPermission {
                     projectAction("打开录屏权限设置", symbol: "lock.shield") { model.openScreenRecordingSettings() }
                 }
@@ -324,7 +312,7 @@ struct RecorderSavePopover: View {
     }
 
     private var rule: some View {
-        Rectangle().fill(RecorderStyle.line).frame(height: 1).padding(.horizontal, 8).padding(.vertical, 6)
+        Rectangle().fill(RecorderStyle.line).frame(height: 0.5).padding(.horizontal, 8).padding(.vertical, 6)
     }
 
     private var countdownControl: some View {
@@ -387,7 +375,7 @@ struct RecorderProjectsPopover: View {
                     RecorderSaveActionRow(title: "恢复中断录制", symbol: "arrow.counterclockwise", showsChevron: false) {
                         RecorderPopoverPresenter.shared.dismissAndPerform { model.recoverMostRecentProject() }
                     }
-                    Rectangle().fill(RecorderStyle.line).frame(height: 1).padding(.horizontal, 8).padding(.vertical, 5)
+                    Rectangle().fill(RecorderStyle.line).frame(height: 0.5).padding(.horizontal, 8).padding(.vertical, 5)
                 }
 
                 Text(appLocalized("最近项目"))
@@ -414,7 +402,7 @@ struct RecorderProjectsPopover: View {
                     }
                 }
 
-                Rectangle().fill(RecorderStyle.line).frame(height: 1).padding(.horizontal, 8).padding(.vertical, 5)
+                Rectangle().fill(RecorderStyle.line).frame(height: 0.5).padding(.horizontal, 8).padding(.vertical, 5)
 
                 RecorderSaveActionRow(title: "打开项目…", symbol: "tray.full", showsChevron: false) {
                     RecorderPopoverPresenter.shared.dismissAndPerform { model.openProjectPicker() }

@@ -103,6 +103,36 @@ extension AppModel {
         await persistCompletedRecording(resumingLiveInputs: true)
     }
 
+    @discardableResult
+    func renameCompletedRecording(to newTitle: String) -> Bool {
+        guard phase == .recordingComplete,
+              !isResolvingCompletedRecording,
+              !AppDialogPresenter.isPresenting else { return false }
+        let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = String(trimmed.prefix(120))
+        guard !normalized.isEmpty, normalized != project.title else { return false }
+        let previousTitle = project.title
+        project.title = normalized
+        if isCurrentProjectSaved, let currentURL = currentSession?.packageURL {
+            do {
+                let newURL = try ProjectStore.renamePackage(at: currentURL, toTitle: normalized)
+                if newURL != currentURL {
+                    updateSessionPackageURL(to: newURL)
+                }
+            } catch {
+                project.title = previousTitle
+                appendCompletedRecordingError("重命名项目包失败：\(error.localizedDescription)")
+                return false
+            }
+        }
+        let snapshot = project
+        Task { [weak self] in
+            guard let self else { return }
+            _ = try? await self.workspace.flush(snapshot)
+        }
+        return true
+    }
+
     /// X, Escape, and the window-close command all use this one decision.
     /// Merely dismissing the card never implicitly discards its project.
     func requestCloseCompletedRecording(relativeTo owner: NSWindow? = nil) async {

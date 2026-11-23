@@ -24,7 +24,13 @@ final class RecordingCompletionPanel: NSPanel, RecordingDecisionHosting {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
-    override func cancelOperation(_ sender: Any?) { onCloseRequest?() }
+    override func cancelOperation(_ sender: Any?) {
+        if firstResponder is NSTextView {
+            super.cancelOperation(sender)
+            return
+        }
+        onCloseRequest?()
+    }
     override func performClose(_ sender: Any?) { onCloseRequest?() }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if blocksPointerActions { return true }
@@ -40,7 +46,13 @@ final class RecordingCompletionPanel: NSPanel, RecordingDecisionHosting {
         return super.performKeyEquivalent(with: event)
     }
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 { onCloseRequest?() }
+        if event.keyCode == 53 {
+            if firstResponder is NSTextView {
+                super.keyDown(with: event)
+                return
+            }
+            onCloseRequest?()
+        }
         else if (event.keyCode == 36 || event.keyCode == 76), completionController?.hasPendingDecision == true {
             onDecisionReturn?()
         } else { super.keyDown(with: event) }

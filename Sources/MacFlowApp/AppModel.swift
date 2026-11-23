@@ -185,7 +185,6 @@ final class AppModel: ObservableObject {
     let microphoneInputLevel = LiveMicrophoneLevelState()
     let configurationCameraFrameSink = ImmediateCameraPreviewFrameSink()
     @Published var recordingDestinationName = ProjectStore.savedProjectsFolder.lastPathComponent
-    @Published var recordingTitleDraft = ""
     @Published var recordingCameraMirrored = UserDefaults.standard.object(forKey: "recording.camera-mirrored") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(recordingCameraMirrored, forKey: "recording.camera-mirrored")
@@ -550,8 +549,6 @@ final class AppModel: ObservableObject {
                     for: plan.configuration,
                     createdAt: recordingCreatedAt
                 )
-                let customTitle = recordingTitleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !customTitle.isEmpty { project.title = String(customTitle.prefix(120)) }
                 project.camera.isMirrored = recordingCameraMirrored
                 let session = try ProjectStore.createSession(
                     preferredTitle: project.title,

@@ -200,6 +200,22 @@ enum RecordingCameraPreviewShape: String, CaseIterable, Identifiable {
     }
 }
 
+enum RecordingNamingTemplate: String, CaseIterable, Identifiable, Sendable {
+    case sourceAndTime
+    case dateTime
+    case customPrefix
+
+    var id: Self { self }
+
+    var label: String {
+        switch self {
+        case .sourceAndTime: appLocalized("来源 + 时间")
+        case .dateTime: appLocalized("日期时间")
+        case .customPrefix: appLocalized("自定义前缀")
+        }
+    }
+}
+
 /// App-level creation preferences for newly pasted/imported stickers. These
 /// are deliberately limited to authoring intent that is useful across assets;
 /// geometry, timing and layer order remain unique to every new sticker.
@@ -346,6 +362,20 @@ enum AppPreferences {
     private static let recordingResolutionLimitKey = "recording.defaults.resolution-limit"
     private static let recordingHidesDesktopFilesKey = "recording.defaults.hides-desktop-files"
     private static let recordingHidesDockKey = "recording.defaults.hides-dock"
+    static let recordingNamingTemplateKey = "recording.naming.template.v1"
+    static let recordingNamingCustomPrefixKey = "recording.naming.custom-prefix.v1"
+
+    static func recordingNamingTemplate(defaults: UserDefaults = .standard) -> RecordingNamingTemplate {
+        guard let raw = defaults.string(forKey: recordingNamingTemplateKey),
+              let template = RecordingNamingTemplate(rawValue: raw) else {
+            return .sourceAndTime
+        }
+        return template
+    }
+
+    static func recordingNamingCustomPrefix(defaults: UserDefaults = .standard) -> String {
+        defaults.string(forKey: recordingNamingCustomPrefixKey) ?? ""
+    }
 
     static var applicationLanguageOverride: [String]? {
         guard let identifier = Bundle.main.bundleIdentifier else { return nil }

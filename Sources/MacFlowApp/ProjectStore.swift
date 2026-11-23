@@ -493,9 +493,39 @@ struct RecentProjectSummary: Identifiable, Equatable, Sendable {
 enum RecordingProjectNaming {
     static func title(
         for configuration: CaptureConfiguration,
-        createdAt: Date
+        createdAt: Date,
+        template: RecordingNamingTemplate = AppPreferences.recordingNamingTemplate(),
+        customPrefix: String = AppPreferences.recordingNamingCustomPrefix()
     ) -> String {
-        "\(sourceName(for: configuration)) · \(timestamp(createdAt))"
+        let time = timestamp(createdAt)
+        switch template {
+        case .sourceAndTime:
+            return "\(sourceName(for: configuration)) · \(time)"
+        case .dateTime:
+            return time
+        case .customPrefix:
+            let cleaned = String(
+                customPrefix.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48)
+            )
+            let prefix = cleaned.isEmpty ? sourceName(for: configuration) : cleaned
+            return "\(prefix) · \(time)"
+        }
+    }
+
+    static func preview(
+        template: RecordingNamingTemplate,
+        customPrefix: String,
+        sampleDate: Date = Date()
+    ) -> String {
+        var sample = CaptureConfiguration()
+        sample.source = .window
+        sample.selectedApplicationName = "Safari"
+        return title(
+            for: sample,
+            createdAt: sampleDate,
+            template: template,
+            customPrefix: customPrefix
+        )
     }
 
     static func isAutomaticTitle(
@@ -503,8 +533,14 @@ enum RecordingProjectNaming {
         configuration: CaptureConfiguration,
         createdAt: Date
     ) -> Bool {
-        title.trimmingCharacters(in: .whitespacesAndNewlines)
-            == self.title(for: configuration, createdAt: createdAt)
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed == self.title(for: configuration, createdAt: createdAt)
+            || trimmed == self.title(
+                for: configuration,
+                createdAt: createdAt,
+                template: .sourceAndTime,
+                customPrefix: ""
+            )
     }
 
     private static func sourceName(
