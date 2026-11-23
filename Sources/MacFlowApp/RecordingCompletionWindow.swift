@@ -59,8 +59,7 @@ final class RecordingCompletionWindowController {
                 self.cancelDecision()
                 return
             }
-            // An explicit close may open a modal decision; automatic arrival
-            // below never activates the application or steals typing focus.
+            // 关闭结果页进入保留确认；确认页支持手动隐藏，不锁住菜单栏。
             NSApp.activate(ignoringOtherApps: true)
             Task { await model.requestCloseCompletedRecording(relativeTo: window) }
         }
@@ -140,9 +139,26 @@ final class RecordingCompletionWindowController {
 
     func bringToFront() {
         guard let panel else { return }
+        if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+            ?? NSScreen.main ?? NSScreen.screens.first {
+            let size = panel.frame.size
+            panel.setFrame(RecorderPanelPolicy.frameForRequestedScreen(
+                savedFrame: panel.frame,
+                layout: RecorderIslandLayout(canvasSize: size, placementSize: size),
+                visibleFrame: screen.visibleFrame
+            ), display: true, animate: false)
+        }
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
     }
+
+    private func hide() {
+        guard let panel, !panel.blocksPointerActions else { return }
+        // 隐藏窗口不结束确认、不保存或删除，也不销毁当前页面。
+        panel.orderOut(nil)
+    }
+
+    var hasPendingDecision: Bool { decision != nil }
 
     func close() {
         pageTransition.stop()
@@ -184,7 +200,7 @@ final class RecordingCompletionWindowController {
         panel.invalidateShadow()
     }
 
-    fileprivate func presentDecision(_ dialog: AppDialog,
+    func presentDecision(_ dialog: AppDialog,
                                      respond: @escaping @MainActor (AppDialog.Response) -> Void) -> Bool {
         guard let panel, let contentHost, let entranceSurface, decision == nil else { return false }
         // Explicit interaction can finish an automatic edge entrance, but
@@ -199,7 +215,8 @@ final class RecordingCompletionWindowController {
         decisionReply = respond
         let host = RecordingDecisionHostingView(rootView: AppDialogCard(
             dialog: dialog, input: AppDialogInput(dialog.input ?? ""), width: panel.frame.width,
-            drawsSurface: false, respond: { [weak self] response in self?.chooseDecision(response) }))
+            drawsSurface: false, hide: { [weak self] in self?.hide() },
+            respond: { [weak self] response in self?.chooseDecision(response) }))
         host.sizingOptions = [.intrinsicContentSize]
         host.wantsLayer = true
         host.isHidden = true
@@ -217,7 +234,7 @@ final class RecordingCompletionWindowController {
         return true
     }
 
-    fileprivate func cancelDecision() {
+    func cancelDecision() {
         guard let decision else { return }
         chooseDecision(.init(actionID: decision.cancelActionID))
     }
@@ -242,7 +259,7 @@ final class RecordingCompletionWindowController {
         }
     }
 
-    fileprivate func finishDecision() {
+    func finishDecision() {
         guard model?.phase == .recordingComplete, decision != nil, decisionReply == nil else { return }
         returnToResult()
     }
@@ -276,7 +293,6 @@ final class RecordingCompletionWindowController {
                               width: size.width, height: size.height)
         return RecorderPanelPolicy.frame(centeredOn: proposed, contentSize: size, visibleFrame: visible)
     }
-
 }
 
 /// The result is shown without activating the app. Its first click should
@@ -289,53 +305,6 @@ private final class RecordingCompletionHostingView: NSHostingView<RecordingCompl
 private final class RecordingDecisionHostingView: NSHostingView<AppDialogCard> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var needsPanelToBecomeKey: Bool { true }
-}
-
-private final class RecordingCompletionPanel: NSPanel, RecordingDecisionHosting {
-    var onCloseRequest: (() -> Void)?
-    var onDecisionReturn: (() -> Void)?
-    weak var completionController: RecordingCompletionWindowController?
-    var blocksPointerActions = false
-
-    func presentRecordingDecision(_ dialog: AppDialog,
-                                  respond: @escaping @MainActor (AppDialog.Response) -> Void) -> Bool {
-        completionController?.presentDecision(dialog, respond: respond) ?? false
-    }
-    func cancelRecordingDecision() { completionController?.cancelDecision() }
-    func finishRecordingDecision() { completionController?.finishDecision() }
-
-    override func sendEvent(_ event: NSEvent) {
-        if blocksPointerActions && [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown].contains(event.type) { return }
-        if event.type == .leftMouseDown {
-            if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
-            if !isKeyWindow { makeKeyAndOrderFront(nil) }
-        }
-        super.sendEvent(event)
-    }
-
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
-    override func cancelOperation(_ sender: Any?) { onCloseRequest?() }
-    override func performClose(_ sender: Any?) { onCloseRequest?() }
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if blocksPointerActions { return true }
-        if (event.keyCode == 36 || event.keyCode == 76), NSApp.modalWindow === self {
-            onDecisionReturn?()
-            return true
-        }
-        if event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
-           event.charactersIgnoringModifiers == "w" {
-            onCloseRequest?()
-            return true
-        }
-        return super.performKeyEquivalent(with: event)
-    }
-    override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 { onCloseRequest?() }
-        else if (event.keyCode == 36 || event.keyCode == 76), NSApp.modalWindow === self {
-            onDecisionReturn?()
-        } else { super.keyDown(with: event) }
-    }
 }
 
 private struct RecordingCompletionCard: View {

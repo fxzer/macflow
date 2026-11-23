@@ -47,8 +47,7 @@ struct AppDialog {
     }
 }
 
-/// Completion decisions use the existing card/window, while keeping the
-/// same application-modal decision boundary as other project operations.
+/// 录制确认保留在结果窗口中，以异步回调等待选择，不阻塞菜单栏。
 @MainActor
 protocol RecordingDecisionHosting: AnyObject {
     func presentRecordingDecision(_ dialog: AppDialog,
@@ -73,9 +72,9 @@ struct AppDialogCard: View {
     @ObservedObject var input: AppDialogInput
     var width: CGFloat = 360
     var drawsSurface = true
+    var hide: (() -> Void)? = nil
     let respond: (AppDialog.Response) -> Void
     @FocusState private var inputFocused: Bool
-    @State private var dismissHovered = false
     private var isCompactDecision: Bool { dialog.layout.isCompactDecision }
     private var isRecordingDecision: Bool { dialog.layout == .recordingDecision }
     private var contentInset: CGFloat { isCompactDecision ? 20 : 22 }
@@ -126,7 +125,8 @@ struct AppDialogCard: View {
             }
             HStack(alignment: .center, spacing: 12) {
                 if isRecordingDecision, let cancelID = dialog.cancelActionID {
-                    dismissButton(cancelID, icon: .arrowLeft, label: "返回录制结果")
+                    AppDialogHeaderButton(icon: .arrowLeft, label: "返回录制结果",
+                        identifier: "app.dialog.action.\(cancelID)") { choose(cancelID) }
                 }
                 Text(appLocalized(dialog.title))
                     .font(.appUI(size: isCompactDecision ? 16 : 17, weight: .semibold))
@@ -134,7 +134,13 @@ struct AppDialogCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if dialog.layout == .projectDecision, let cancelID = dialog.cancelActionID {
                     Spacer(minLength: 0)
-                    dismissButton(cancelID, icon: .close, label: "取消关闭项目")
+                    AppDialogHeaderButton(icon: .close, label: "取消关闭项目",
+                        identifier: "app.dialog.action.\(cancelID)") { choose(cancelID) }
+                }
+                if let hide {
+                    Spacer(minLength: 0)
+                    AppDialogHeaderButton(icon: .close, label: "隐藏录制结果",
+                        identifier: "recording.completion.hide", action: hide)
                 }
             }
 
@@ -186,22 +192,6 @@ struct AppDialogCard: View {
         }
     }
 
-    private func dismissButton(_ cancelID: String, icon: AppLineIcon.Kind, label: String) -> some View {
-        Button { choose(cancelID) } label: {
-            AppLineIcon(kind: icon, size: 16)
-                .foregroundStyle(EditorTheme.primaryText)
-                .frame(width: 26, height: 26)
-                .background(EditorTheme.chrome(dismissHovered ? 0.18 : 0.10), in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(RecorderPlainPressButtonStyle(cornerRadius: 13))
-        .onHover { dismissHovered = $0 }
-        .animation(RecorderMotion.fade, value: dismissHovered)
-        .accessibilityLabel(appLocalized(label))
-        .accessibilityIdentifier("app.dialog.action.\(cancelID)")
-        .help(appLocalized(label))
-    }
-
     /// Top to bottom: the answer that moves forward, then the alternatives,
     /// then backing out.
     private var stackedActions: [AppDialog.Action] {
@@ -240,54 +230,12 @@ struct AppDialogCard: View {
     }
 }
 
-private struct AppDialogButtonStyle: ButtonStyle {
-    let role: AppDialog.Action.Role
-    @Environment(\.isEnabled) private var isEnabled
-    @State private var hovered = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(foreground)
-            .background(background, in: Capsule())
-            .overlay {
-                Capsule()
-                    .fill(EditorTheme.chrome(isEnabled && (hovered || configuration.isPressed) ? 0.07 : 0))
-                    .allowsHitTesting(false)
-            }
-            .contentShape(Capsule())
-            .appKeyboardFocus(in: Capsule(),
-                              color: role == .primary ? EditorTheme.onAccent.opacity(0.65) : EditorTheme.chrome(0.40))
-            .scaleEffect(configuration.isPressed && isEnabled && !RecorderMotion.reduces ? 0.97 : 1)
-            .opacity(isEnabled ? 1 : 0.38)
-            .onHover { hovered = $0 }
-            .animation(.easeOut(duration: 0.12), value: hovered)
-            .animation(RecorderMotion.quick, value: configuration.isPressed)
-    }
-
-    private var foreground: Color {
-        switch role {
-        case .primary: EditorTheme.onAccent
-        case .destructive: RecorderStyle.destructiveInk
-        default: EditorTheme.primaryText
-        }
-    }
-
-    private var background: Color {
-        switch role {
-        case .primary: return EditorTheme.platinumAccent
-        case .destructive: return Color(red: 1.0, green: 0.33, blue: 0.3).opacity(0.14)
-        case .secondary: return EditorTheme.chrome(0.07)
-        case .cancel: return EditorTheme.chrome(0.07)
-        }
-    }
-}
-
-/// Retains the existing application-modal decision boundary used by close and
-/// delete. Actions run only AFTER the card is removed and focus is restored.
+/// 普通弹窗使用原有模态流程；录制结果内的确认支持手动隐藏和菜单栏恢复。
 @MainActor
 enum AppDialogPresenter {
     private static var activeID: UUID?
     private static var dismissActive: (() -> Void)?
+    private static var recordingDecisionCloseObserver: NSObjectProtocol?
     static var isPresenting: Bool { activeID != nil }
 
     static func cancel(id: UUID) {
@@ -317,6 +265,12 @@ enum AppDialogPresenter {
             MainActor.assumeIsolated {
                 guard activeID == id else { return }
                 guard !hadOwner || owner?.isVisible == true else { cancel(id: id); return }
+                if dialog.layout == .recordingDecision,
+                   let owner, let host = owner as? any RecordingDecisionHosting {
+                    presentRecordingDecision(dialog, in: owner, host: host, id: id,
+                        completion: completion)
+                    return
+                }
                 let response = runModal(dialog, relativeTo: owner, id: id)
                 completion(response)
             }
@@ -331,10 +285,6 @@ enum AppDialogPresenter {
 
     private static func runModal(_ dialog: AppDialog, relativeTo owner: NSWindow?,
                                  id: UUID) -> AppDialog.Response {
-        if dialog.layout == .recordingDecision,
-           let owner, let host = owner as? any RecordingDecisionHosting {
-            return runRecordingDecision(dialog, in: owner, host: host, id: id)
-        }
         let screen = owner?.screen ?? NSScreen.main
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1024, height: 768)
         let preferredWidth: CGFloat = dialog.layout.isCompactDecision ? 336 : 360
@@ -431,50 +381,37 @@ enum AppDialogPresenter {
         return response
     }
 
-    private static func runRecordingDecision(_ dialog: AppDialog, in window: NSWindow,
+    private static func presentRecordingDecision(_ dialog: AppDialog, in window: NSWindow,
                                              host: any RecordingDecisionHosting,
-                                             id: UUID) -> AppDialog.Response {
-        var response = AppDialog.Response(actionID: nil)
+                                             id: UUID,
+                                             completion: @escaping @MainActor (AppDialog.Response) -> Void) {
         var finished = false
         let finish: @MainActor (AppDialog.Response) -> Void = { value in
-            guard !finished else { return }
+            guard !finished, activeID == id else { return }
             finished = true
-            response = value
-            NSApp.stopModal()
-        }
-        guard host.presentRecordingDecision(dialog, respond: finish) else {
+            if let observer = recordingDecisionCloseObserver {
+                NotificationCenter.default.removeObserver(observer)
+                recordingDecisionCloseObserver = nil
+            }
             activeID = nil
             dismissActive = nil
-            return response
+            FirstUseTourController.setAppDialogPresented(false)
+            completion(value)
         }
-        dismissActive = { host.cancelRecordingDecision() }
-        FirstUseTourController.setAppDialogPresented(true)
-        let closing = NotificationCenter.default.addObserver(
+        recordingDecisionCloseObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification, object: window, queue: .main
         ) { _ in
             MainActor.assumeIsolated { finish(.init(actionID: nil)) }
         }
-        // The same visible panel is the modal window. Returning from another
-        // app restores that panel, never a hidden completion owner behind it.
-        let activation = NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification, object: NSApp, queue: .main
-        ) { [weak window] _ in
-            MainActor.assumeIsolated {
-                guard let window, window.isVisible, NSApp.modalWindow === window else { return }
-                window.makeKeyAndOrderFront(nil)
-            }
+        guard host.presentRecordingDecision(dialog, respond: finish) else {
+            finish(.init(actionID: nil))
+            return
         }
+        guard !finished else { return }
+        dismissActive = { host.cancelRecordingDecision() }
+        FirstUseTourController.setAppDialogPresented(true)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
-        NSApp.runModal(for: window)
-        NotificationCenter.default.removeObserver(closing)
-        NotificationCenter.default.removeObserver(activation)
-        dismissActive = nil
-        activeID = nil
-        FirstUseTourController.setAppDialogPresented(false)
-        // Back replies only after the card has returned. Save/trash keep the
-        // decision visible until the model finishes its persistence barrier.
-        return response
     }
 
 }
