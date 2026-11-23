@@ -760,7 +760,7 @@ struct EditorInspectorView: View {
     }
 
     var screenMaterialLayoutSection: some View {
-        EditorInspectorSection("位置与大小") {
+        EditorInspectorSection("位置与大小", headerAccessory: positionResetAccessory) {
             EditorTransactionalPositionPad(
                 editorStore: editorStore,
                 title: "素材位置",
@@ -772,19 +772,6 @@ struct EditorInspectorView: View {
             )
             sliderRow("素材缩放", value: canvasBinding(\.contentScale, actionName: "缩放屏幕素材"),
                       range: 0.25...4, format: .multiplier)
-            HStack {
-                Spacer(minLength: 8)
-                Button("恢复位置与大小") {
-                    var canvas = editorStore.project.canvas
-                    canvas.contentScale = 1
-                    canvas.contentPosition = NormalizedPoint(x: 0.5, y: 0.5)
-                    performEditorCommand {
-                        try editorStore.replaceCanvas(with: canvas, actionName: "居中屏幕素材")
-                    }
-                }
-                .font(.appUI(size: 11))
-                .buttonStyle(.editorGhost)
-            }
         }
     }
 
@@ -792,7 +779,7 @@ struct EditorInspectorView: View {
     /// sits on the canvas": four knobs on one row.
     var screenSurfaceAppearanceSection: some View {
         let canvas = editorStore.previewProject.canvas
-        return EditorInspectorSection("画面与外观") {
+        return EditorInspectorSection("画面与外观", headerAccessory: appearanceResetAccessory) {
             EditorKnobRow {
                 knob(
                     "画布边距", label: "边距",
@@ -847,6 +834,66 @@ struct EditorInspectorView: View {
                 )
             }
         }
+    }
+
+    private var positionResetAccessory: AnyView {
+        AnyView(
+            EditorInspectorResetButton(
+                isDisabled: {
+                    let canvas = editorStore.previewProject.canvas
+                    return canvas.contentScale == 1 && canvas.contentPosition == NormalizedPoint(x: 0.5, y: 0.5)
+                }(),
+                action: {
+                    var canvas = editorStore.project.canvas
+                    canvas.contentScale = 1
+                    canvas.contentPosition = NormalizedPoint(x: 0.5, y: 0.5)
+                    performEditorCommand {
+                        try editorStore.replaceCanvas(with: canvas, actionName: "居中屏幕素材")
+                    }
+                }
+            )
+        )
+    }
+
+    private var appearanceResetAccessory: AnyView {
+        AnyView(
+            EditorInspectorResetButton(
+                isDisabled: {
+                    let canvas = editorStore.previewProject.canvas
+                    let defaultCorner: Double
+                    if canvas.screenFrame == .none {
+                        defaultCorner = 24
+                    } else {
+                        defaultCorner = canvas.screenFrame.defaultContentCornerRadius
+                    }
+                    let currentCorner = canvas.screenFrame == .none
+                        ? canvas.cornerRadius
+                        : (canvas.screenFrameContentCornerRadius ?? canvas.screenFrame.defaultContentCornerRadius)
+                    return canvas.padding == 100
+                        && currentCorner == defaultCorner
+                        && canvas.borderWidth == 0
+                        && canvas.borderColor == .white
+                        && canvas.shadowStrength == 0.28
+                        && canvas.insetOpacity == 0.125
+                }(),
+                action: {
+                    var canvas = editorStore.project.canvas
+                    canvas.padding = 100
+                    if canvas.screenFrame == .none {
+                        canvas.cornerRadius = 24
+                    } else {
+                        canvas.screenFrameContentCornerRadius = canvas.screenFrame.defaultContentCornerRadius
+                    }
+                    canvas.borderWidth = 0
+                    canvas.borderColor = .white
+                    canvas.shadowStrength = 0.28
+                    canvas.insetOpacity = 0.125
+                    performEditorCommand {
+                        try editorStore.replaceCanvas(with: canvas, actionName: "还原画面外观")
+                    }
+                }
+            )
+        )
     }
 
     var screenMockupSection: some View {

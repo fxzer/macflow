@@ -9,12 +9,20 @@ struct EditorInspectorSection<Content: View>: View {
     let title: String
     var icon: String? = nil
     let showsTitle: Bool
+    var headerAccessory: AnyView? = nil
     let content: Content
 
-    init(_ title: String, icon: String? = nil, showsTitle: Bool = true, @ViewBuilder content: () -> Content) {
+    init(
+        _ title: String,
+        icon: String? = nil,
+        showsTitle: Bool = true,
+        headerAccessory: AnyView? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
         self.title = title
         self.icon = icon
         self.showsTitle = showsTitle
+        self.headerAccessory = headerAccessory
         self.content = content()
     }
 
@@ -39,6 +47,9 @@ struct EditorInspectorSection<Content: View>: View {
                         .font(.appUI(size: 12, weight: .medium))
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
+                    if let headerAccessory {
+                        headerAccessory
+                    }
                 }
                 .foregroundStyle(EditorTheme.tertiaryText)
                 .padding(.leading, 4)
@@ -64,6 +75,29 @@ struct EditorInspectorSection<Content: View>: View {
         .modifier(EditorSectionReveal(isNested: insideTile))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(appLocalized(title))
+    }
+}
+
+/// Tiny header action for section-scoped resets. It stays subordinate to the
+/// section title, so the affordance is present without adding another row of
+/// text to an inspector that already has many controls.
+struct EditorInspectorResetButton: View {
+    let isDisabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            action()
+        } label: {
+            EditorSymbol("arrow.counterclockwise", size: 11.5)
+                .font(.appUI(size: 10, weight: .medium))
+                .frame(width: 20, height: 20)
+        }
+        .buttonStyle(EditorToolbarPressButtonStyle(cornerRadius: 999))
+        .disabled(isDisabled)
+        .foregroundStyle(EditorTheme.tertiaryText)
+        .accessibilityLabel(appLocalized("还原默认"))
+        .help(appLocalized("还原当前分组的默认设置"))
     }
 }
 

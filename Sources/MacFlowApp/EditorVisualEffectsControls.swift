@@ -33,7 +33,7 @@ struct EditorScreenFramePicker: View {
                             store: editorStore, resetDefaults: true)
                     } catch { onError(error.localizedDescription) }
                 } label: {
-                    EditorSymbolLabel("还原样式", systemImage: "arrow.counterclockwise")
+                    EditorSymbolLabel("还原默认", systemImage: "arrow.counterclockwise")
                         .font(.appUI(size: 12))
                 }
                 .buttonStyle(.editorGhost)
@@ -521,28 +521,48 @@ struct EditorMockupCard: View {
     let style: ScreenFrameStyle
     let screenImage: NSImage?
     let isSelected: Bool
-    @Environment(\.consolePalette) private var palette
 
     var body: some View {
-        let card = RoundedRectangle(cornerRadius: 14, style: .continuous)
         GeometryReader { proxy in
             let size = proxy.size
-            ZStack {
-                LinearGradient(colors: [EditorStageBackdrop.top, EditorStageBackdrop.bottom],
-                               startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [EditorStageBackdrop.glow, .clear],
-                               center: UnitPoint(x: 0.5, y: 0.3), startRadius: 0, endRadius: size.width * 0.7)
-                mockup(in: size)
-            }
+            mockup(in: size)
+                .overlay {
+                    RoundedRectangle(cornerRadius: mockupCornerRadius(in: size), style: .continuous)
+                        .strokeBorder(EditorTheme.platinumAccent, lineWidth: 2)
+                        .opacity(isSelected ? 1 : 0)
+                    if !isSelected {
+                        RoundedRectangle(cornerRadius: mockupCornerRadius(in: size), style: .continuous)
+                            .strokeBorder(unselectedOutline, lineWidth: 0.75)
+                    }
+                }
         }
         .aspectRatio(1.45, contentMode: .fit)
-        .clipShape(card)
-        .overlay {
-            card.strokeBorder(isSelected ? EditorTheme.platinumAccent : EditorTheme.chrome(0.06),
-                              lineWidth: isSelected ? 2 : 0.5)
-        }
         .animation(SpringMotion.settle, value: isSelected)
         .accessibilityHidden(true)
+    }
+
+    private var unselectedOutline: LinearGradient {
+        let isLightMockup = style == .windowLight || style == .browserLight
+        let upperEdge = isLightMockup ? Color.black.opacity(0.22) : Color.white.opacity(0.18)
+        let screenEdge = Color.white.opacity(isLightMockup ? 0.22 : 0.18)
+        return LinearGradient(
+            stops: [
+                .init(color: upperEdge, location: 0),
+                .init(color: screenEdge, location: 0.24),
+                .init(color: screenEdge, location: 1)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    private func mockupCornerRadius(in size: CGSize) -> CGFloat {
+        switch style {
+        case .none, .windowLight, .windowDark, .browserLight, .browserDark:
+            5
+        default:
+            max(size.width * 0.045, 3) * 3.2
+        }
     }
 
     @ViewBuilder
@@ -551,10 +571,10 @@ struct EditorMockupCard: View {
         switch style {
         case .none:
             screen(radius: 5)
-                .frame(width: size.width * 0.78, height: size.width * 0.78 / 1.6)
+                .frame(width: size.width, height: size.height)
                 .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
         case .windowLight, .windowDark, .browserLight, .browserDark:
-            let width = size.width * 0.8
+            let width = size.width
             let bar: CGFloat = max(width * 0.075, 9)
             VStack(spacing: 0) {
                 HStack(spacing: 3) {
@@ -586,7 +606,7 @@ struct EditorMockupCard: View {
             .shadow(color: .black.opacity(0.22), radius: 9, y: 4)
         default:
             // Device: a graphite bezel with a fine machined rim.
-            let width = size.width * 0.74
+            let width = size.width
             let bezel = max(width * 0.045, 3)
             screen(radius: 4)
                 .padding(bezel)
@@ -611,8 +631,12 @@ struct EditorMockupCard: View {
             if let screenImage {
                 Color.clear.overlay { Image(nsImage: screenImage).resizable().scaledToFill() }
             } else {
-                LinearGradient(colors: [Color(red: 0.95, green: 0.78, blue: 0.62), Color(red: 0.88, green: 0.84, blue: 0.72)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                ZStack {
+                    EditorTheme.cardGradient
+                    Image(systemName: "play.rectangle.fill")
+                        .font(.system(size: 18, weight: .regular))
+                        .foregroundStyle(EditorTheme.secondaryText.opacity(0.42))
+                }
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))

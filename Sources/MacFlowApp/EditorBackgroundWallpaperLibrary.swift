@@ -89,7 +89,7 @@ extension EditorBackgroundInspector {
             VStack(spacing: 5) {
                 Button { selectSystemAsset(asset, in: group) } label: {
                     Color.clear.aspectRatio(16.0 / 10.0, contentMode: .fit)
-                        .overlay { SystemWallpaperThumbnail(asset: asset, preservesAspectRatio: true) }
+                        .overlay { SystemWallpaperThumbnail(asset: asset) }
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                         .overlay {
                             RoundedRectangle(cornerRadius: 12)

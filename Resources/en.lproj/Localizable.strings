@@ -637,6 +637,8 @@
 "羽化范围" = "Feather range";
 
 "还原样式" = "Reset style";
+"还原默认" = "Reset default";
+"还原当前分组的默认设置" = "Restore this group’s defaults";
 
 "恢复当前样机的默认外观，保留标题和网址" = "Restore this frame’s default appearance, keeping its title and address";
 
