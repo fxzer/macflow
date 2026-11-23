@@ -80,7 +80,6 @@ struct ExportSheet: View {
     @State private var outputNameError: String?
     @FocusState private var outputNameFocused: Bool
     @State private var selectedOutputKind: ExportOutputKind = .video
-    @State private var showsSupportSheet = false
     @State private var didPrepareOutput = false
 
     init(
@@ -185,7 +184,6 @@ struct ExportSheet: View {
         .onChange(of: isEditingOutputName) { _, editing in
             if !editing { refreshAutomaticOutputNameIfNeeded() }
         }
-        .sheet(isPresented: $showsSupportSheet) { AppSupportSheet() }
     }
 
     @ViewBuilder
@@ -214,15 +212,6 @@ struct ExportSheet: View {
                 }
 
                 Spacer(minLength: 16)
-
-                Button { showsSupportSheet = true } label: {
-                    Label { Text("请杯咖啡") } icon: { AppLineIcon(kind: .cup, size: 16) }
-                        .foregroundStyle(EditorTheme.secondaryText)
-                        .fixedSize()
-                }
-                .buttonStyle(.editorQuiet)
-                .accessibilityIdentifier("export.completed.support")
-                .accessibilityHint("打开赞赏码")
 
                 Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: {
                     Label { Text("在 Finder 中显示") } icon: { AppLineIcon(kind: .folder, size: 16) }

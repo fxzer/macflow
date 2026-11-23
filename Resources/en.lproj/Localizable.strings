@@ -1163,10 +1163,6 @@
 "还有权限需要处理" = "Action Required";
 "屏幕录制与辅助功能均已授权；摄像头和麦克风会在需要时询问。" = "Screen recording and accessibility are authorized; camera and microphone will prompt when needed.";
 "屏幕录制或辅助功能尚未授权，录制可能黑屏或缺少光标轨道。" = "Screen recording or accessibility is not authorized; recordings may be blank or lack cursor movement.";
-"社区与源码" = "Community & Source";
-"在 GitHub 浏览完整的开源代码仓库" = "Browse open-source repository on GitHub";
-"提交 Issue、Bug 反馈或新功能想法" = "Submit issues, bug reports, or feature ideas";
-"支持与赞赏" = "Support & Donate";
 "社区与开源" = "Community & Open Source";
 "丝滑、优雅的高性能屏幕录制工具" = "Silky, elegant, high-performance screen recording";
 
@@ -1749,19 +1745,8 @@
 "文件名不能是 . 或 ..。" = "Please enter a valid file name.";
 "文件名不能包含 /、: 或换行。" = "File names can't contain /, :, or line breaks.";
 
-// About and voluntary support
+// About
 "关于" = "About";
-"请我喝杯咖啡" = "Buy me a coffee";
-"请杯咖啡" = "Buy a coffee";
-"免费开源 · 自愿支持" = "Free and open source · Optional support";
-"查看源码" = "View source";
-"反馈建议" = "Send feedback";
-"打开赞赏码" = "Show support code";
-"在浏览器中打开" = "Open in browser";
-"关闭赞赏码" = "Close support code";
-"赞赏码" = "Support QR code";
-"使用手机扫描图片中的赞赏码" = "Scan this support code with your phone";
-"赞赏码暂时无法显示" = "Support code is unavailable";
 
 "编辑器外观" = "Editor appearance";
 
@@ -1786,10 +1771,6 @@
 "屏幕录制或辅助功能尚未就绪，录制可能缺少画面或光标。" = "Screen Recording or Accessibility permission is not ready. Recordings may be missing video or cursor data.";
 "系统隐私权限" = "System Privacy Permissions";
 "悬浮窗形状" = "Floating Preview Shape";
-"开源与支持" = "Open Source & Support";
-"开源仓库 (GitHub)" = "Source Code (GitHub)";
-"反馈与建议" = "Feedback & Suggestions";
-"自愿赞赏支持" = "Support MacFlow";
 "自由" = "Free";
 "应用尺寸" = "Apply Size";
 "录制区域宽度（像素）" = "Recording Area Width (Pixels)";

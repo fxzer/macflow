@@ -8,7 +8,7 @@ struct AppLineIcon: View {
         case shapeCircle, shapeRounded, shapeWide
         case bell, speaker, box, download, sparkle, display, window, microphone
         case cursor, camera, folder, check, checkCircle, warning, refresh
-        case code, feedback, cup, external, chevron, person, close, arrowLeft
+        case chevron, person, close, arrowLeft
         // Editor tools and toolbar actions.
         case scene, opening, zoom, cursorMotion, undo, redo, plus, trash, pencil
         case share, chevronDown, layers
@@ -142,15 +142,6 @@ struct AppLineIcon: View {
             case .refresh:
                 p.move(to: CGPoint(x: 3, y: 7)); p.addCurve(to: CGPoint(x: 14.5, y: 4.5), control1: CGPoint(x: 5, y: -0.5), control2: CGPoint(x: 13, y: 1)); line([(14.5, 1.5), (14.5, 5), (11, 5)])
                 p.move(to: CGPoint(x: 15, y: 11)); p.addCurve(to: CGPoint(x: 3.5, y: 13.5), control1: CGPoint(x: 13, y: 18.5), control2: CGPoint(x: 5, y: 17)); line([(3.5, 16.5), (3.5, 13), (7, 13)])
-            case .code:
-                line([(5, 4.5), (1.5, 9), (5, 13.5)]); line([(13, 4.5), (16.5, 9), (13, 13.5)]); line([(10.5, 3), (7.5, 15)])
-            case .feedback:
-                p.move(to: CGPoint(x: 5, y: 2.5)); p.addLine(to: CGPoint(x: 13, y: 2.5)); p.addQuadCurve(to: CGPoint(x: 16, y: 5.5), control: CGPoint(x: 16, y: 2.5)); p.addLine(to: CGPoint(x: 16, y: 10)); p.addQuadCurve(to: CGPoint(x: 13, y: 13), control: CGPoint(x: 16, y: 13)); for point in [CGPoint(x: 8, y: 13), CGPoint(x: 4, y: 16), CGPoint(x: 4, y: 12.8)] { p.addLine(to: point) }; p.addQuadCurve(to: CGPoint(x: 2, y: 10), control: CGPoint(x: 2, y: 12.5)); p.addLine(to: CGPoint(x: 2, y: 5.5)); p.addQuadCurve(to: CGPoint(x: 5, y: 2.5), control: CGPoint(x: 2, y: 2.5)); line([(5.5, 6.5), (12.5, 6.5)]); line([(5.5, 9.5), (10, 9.5)])
-            case .cup:
-                p.move(to: CGPoint(x: 3, y: 5)); for point in [CGPoint(x: 12, y: 5), CGPoint(x: 12, y: 10)] { p.addLine(to: point) }; p.addCurve(to: CGPoint(x: 3, y: 10), control1: CGPoint(x: 12, y: 16), control2: CGPoint(x: 3, y: 16)); p.closeSubpath()
-                p.move(to: CGPoint(x: 12, y: 6)); p.addCurve(to: CGPoint(x: 12, y: 11), control1: CGPoint(x: 18, y: 4), control2: CGPoint(x: 18, y: 12)); line([(2, 16), (14, 16)]); line([(5, 1.5), (5, 2.5)]); line([(9, 1.5), (9, 2.5)])
-            case .external:
-                line([(4, 14), (14, 4)]); line([(6, 4), (14, 4), (14, 12)])
             case .chevron:
                 line([(6, 3.5), (11.5, 9), (6, 14.5)])
             case .person:
