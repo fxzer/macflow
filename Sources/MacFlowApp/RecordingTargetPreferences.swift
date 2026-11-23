@@ -20,9 +20,10 @@ enum RecordingTargetPreferences {
     }
 
     static func countdownSeconds(defaults: UserDefaults = .standard) -> Int {
-        guard defaults.object(forKey: countdownKey) != nil else { return 3 }
+        guard defaults.object(forKey: countdownKey) != nil else { return 0 }
         let value = defaults.integer(forKey: countdownKey)
-        return [0, 1, 3].contains(value) ? value : 3
+        // Keep honoring an existing 1-second preference; new choices are 0, 3, and 5.
+        return [0, 1, 3, 5].contains(value) ? value : 0
     }
 
     private static func key(for source: CaptureSource) -> String {
@@ -42,13 +43,14 @@ enum RecordingTargetPreferences {
 
 /// 与录制设置中的滑块选项一一对应。
 enum RecordingCountdownDelay: Int, CaseIterable, Identifiable {
-    case off = 0, brief = 1, standard = 3
+    case off = 0, brief = 1, standard = 3, extended = 5
     var id: Self { self }
     var label: String {
         switch self {
-        case .off: "关闭"
+        case .off: "关闭倒计时"
         case .brief: "1 秒"
         case .standard: "3 秒"
+        case .extended: "5 秒"
         }
     }
 }

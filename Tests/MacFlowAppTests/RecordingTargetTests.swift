@@ -36,13 +36,13 @@ final class RecordingTargetPreferencesTests: XCTestCase {
         let suite = "MacFlowTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        XCTAssertEqual(RecordingTargetPreferences.countdownSeconds(defaults: defaults), 3)
-        for value in [0, 1, 3] {
+        XCTAssertEqual(RecordingTargetPreferences.countdownSeconds(defaults: defaults), 0)
+        for value in [0, 1, 3, 5] {
             defaults.set(value, forKey: RecordingTargetPreferences.countdownKey)
             XCTAssertEqual(RecordingTargetPreferences.countdownSeconds(defaults: defaults), value)
         }
         defaults.set(-1, forKey: RecordingTargetPreferences.countdownKey)
-        XCTAssertEqual(RecordingTargetPreferences.countdownSeconds(defaults: defaults), 3)
+        XCTAssertEqual(RecordingTargetPreferences.countdownSeconds(defaults: defaults), 0)
     }
 }
 
@@ -109,6 +109,69 @@ final class CaptureSetupFlowTests: XCTestCase {
         XCTAssertEqual(spy.countdownPresentations, 1)
         setup.cancelCountdown()
         XCTAssertEqual(setup.target, .display(id: 1, name: "Screen"))
+    }
+
+    func testExplicitCancelRestoresPreviousTargetForEverySource() async throws {
+        for source in CaptureSource.allCases {
+            let spy = SelectorSpy()
+            let setup = controller(spy)
+            let original = CaptureSelectionTarget.display(id: 1, name: "Screen")
+            let restored = await setup.restoreQuickRecordingTarget(original)
+            XCTAssertTrue(restored)
+            var ended = 0
+            setup.onSelectionPresentationEnded = { ended += 1 }
+            setup.selectSource(source)
+            XCTAssertTrue(setup.hasActiveSelection)
+
+            setup.cancelCurrentSelection()
+
+            XCTAssertFalse(setup.hasActiveSelection)
+            XCTAssertEqual(setup.target, original)
+            XCTAssertEqual(ended, 1)
+            // 重复“显示控制条”不能清除已恢复的录制目标。
+            setup.cancelCurrentSelection()
+            XCTAssertEqual(setup.target, original)
+            XCTAssertEqual(ended, 1)
+        }
+    }
+
+    func testExplicitCancelRejectsLateSelectionCallbacks() throws {
+        let spy = SelectorSpy()
+        let setup = controller(spy)
+        var starts = 0
+        setup.onStartRequested = { starts += 1 }
+        setup.selectSource(.area)
+        let areaToken = try XCTUnwrap(setup.selectionToken)
+        let completion = try XCTUnwrap(spy.areaCompletion)
+        setup.cancelCurrentSelection()
+        completion(areaToken, .selected(CaptureAreaSelectionResult(
+            display: CaptureDisplayIdentity(id: 1, name: "Screen"),
+            rect: NormalizedRect(x: 0, y: 0, width: 0.5, height: 0.5))))
+        XCTAssertNil(setup.target)
+
+        setup.selectSource(.display)
+        let displayToken = try XCTUnwrap(setup.selectionToken)
+        let display = try XCTUnwrap(setup.availableDisplays.first)
+        setup.cancelCurrentSelection()
+        spy.onDisplayStart?(display, displayToken)
+        XCTAssertNil(setup.target)
+        XCTAssertFalse(setup.hasActiveSelection)
+        XCTAssertEqual(starts, 0)
+    }
+
+    func testExplicitCancelLeavesCountdownTargetIntact() throws {
+        let spy = SelectorSpy()
+        let setup = controller(spy)
+        setup.selectSource(.display)
+        let token = try XCTUnwrap(setup.selectionToken)
+        let display = try XCTUnwrap(setup.availableDisplays.first)
+        spy.onDisplayStart?(display, token)
+        setup.presentCountdown()
+
+        setup.cancelCurrentSelection()
+
+        XCTAssertEqual(setup.target, .display(id: 1, name: "Screen"))
+        XCTAssertEqual(spy.countdownPresentations, 1)
     }
 }
 

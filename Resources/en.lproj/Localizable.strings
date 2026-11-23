@@ -1942,8 +1942,11 @@
 
 /* 快速录制与跨屏选区 */
 "录制倒计时" = "Recording countdown";
+"开始前倒计时" = "Countdown before recording";
+"关闭倒计时" = "Off";
 "1 秒" = "1 second";
 "3 秒" = "3 seconds";
+"5 秒" = "5 seconds";
 "取消准备录制" = "Cancel recording preparation";
 "选择屏幕并录制" = "Select a display and record";
 "选择窗口并录制" = "Select a window and record";

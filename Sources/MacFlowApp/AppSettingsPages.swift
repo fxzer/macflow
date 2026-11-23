@@ -608,7 +608,6 @@ private struct SettingsEditorMiniature: View {
 /// camera in the chosen shape. Controls underneath change the scene.
 struct SettingsRecordingPage: View {
     @AppStorage(AppPreferences.automaticallyCreatesZoomsKey) private var automaticallyCreatesZooms = true
-    @AppStorage(RecordingTargetPreferences.countdownKey) private var countdownSeconds = 3
     @Binding var recordsSystemAudio: Bool
     @Binding var recordsMicrophone: Bool
     let microphoneName: String
@@ -674,19 +673,6 @@ struct SettingsRecordingPage: View {
                 Toggle(appLocalized("自动添加缩放"), isOn: $automaticallyCreatesZooms)
                     .labelsHidden().toggleStyle(.switch)
                     .accessibilityIdentifier("settings.recording.automatic-zoom")
-            }
-
-            SettingsControlLine(title: "录制倒计时") {
-                SettingsSegmented(
-                    options: RecordingCountdownDelay.allCases,
-                    selection: Binding(
-                        get: { RecordingCountdownDelay(rawValue: countdownSeconds) ?? .standard },
-                        set: { countdownSeconds = $0.rawValue }
-                    ),
-                    label: { appLocalized($0.label) }
-                )
-                .frame(width: 198)
-                .accessibilityIdentifier("settings.recording.countdown")
             }
 
             SettingsControlLine(title: "全局录制快捷键") {

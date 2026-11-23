@@ -203,10 +203,16 @@ struct RecorderLevelWave: View {
 /// themselves; there are no captions.
 struct RecorderSavePopover: View {
     @AppStorage(AppPreferences.automaticallyCreatesZoomsKey) private var automaticallyCreatesZooms = true
+    @AppStorage(RecordingTargetPreferences.countdownKey) private var countdownSeconds = 0
     @ObservedObject var model: AppModel
     @ObservedObject private var memo = RecorderMemoController.shared
     @State private var expandedQuality = false
     @Namespace private var codecSelection
+    private var countdownChoices: [RecordingCountdownDelay] {
+        countdownSeconds == RecordingCountdownDelay.brief.rawValue
+            ? RecordingCountdownDelay.allCases
+            : [.off, .standard, .extended]
+    }
     var body: some View {
         RecorderPopoverSurface(width: 300) {
             VStack(alignment: .leading, spacing: 4) {
@@ -280,6 +286,7 @@ struct RecorderSavePopover: View {
                 }
                 RecorderSaveToggleRow(title: "自动添加缩放", symbol: "viewfinder", isOn: $automaticallyCreatesZooms)
                     .accessibilityIdentifier("recorder.automatic-zoom")
+                countdownControl
                 rule
                 projectAction("打开项目…", symbol: "tray.full") { model.openProjectPicker() }
                 if !model.recentProjects.isEmpty {
@@ -313,6 +320,49 @@ struct RecorderSavePopover: View {
 
     private var rule: some View {
         Rectangle().fill(RecorderStyle.line).frame(height: 1).padding(.horizontal, 8).padding(.vertical, 6)
+    }
+
+    private var countdownControl: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                Image(systemName: "timer").font(.system(size: 13, weight: .medium))
+                    .frame(width: 18).foregroundStyle(RecorderStyle.muted)
+                Text(appLocalized("开始前倒计时"))
+                    .font(.appUI(size: 13, weight: .medium))
+                Spacer(minLength: 4)
+                Text(appLocalized(RecordingCountdownDelay(rawValue: countdownSeconds)?.label ?? "关闭"))
+                    .font(.appUI(size: 11, weight: .medium))
+                    .foregroundStyle(RecorderStyle.muted)
+                    .accessibilityIdentifier("recorder.countdown.value")
+            }
+            HStack(spacing: 0) {
+                ForEach(countdownChoices) { delay in
+                    let selected = countdownSeconds == delay.rawValue
+                    Button {
+                        withAnimation(RecorderMotion.quick) { countdownSeconds = delay.rawValue }
+                    } label: {
+                        Text(appLocalized(delay.label))
+                            .font(.appUI(size: 11, weight: selected ? .semibold : .medium))
+                            .foregroundStyle(selected ? RecorderStyle.ink : RecorderStyle.muted)
+                            .frame(maxWidth: .infinity).frame(height: 28)
+                            .background {
+                                if selected {
+                                    Capsule().fill(RecorderStyle.selection)
+                                        .matchedGeometryEffect(id: "countdown", in: codecSelection)
+                                }
+                            }
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(RecorderPlainPressButtonStyle(cornerRadius: 14))
+                    .appButtonKeyboardFocus(in: Capsule())
+                    .accessibilityValue(selected ? appLocalized("已选择") : "")
+                    .accessibilityIdentifier("recorder.countdown.\(delay.rawValue)")
+                }
+            }
+            .padding(2)
+            .background(RecorderStyle.silver, in: Capsule())
+        }
+        .padding(.horizontal, 8).padding(.vertical, 4)
     }
 
     private func projectAction(_ title: String, symbol: String, enabled: Bool = true, action: @escaping @MainActor () -> Void) -> some View {
