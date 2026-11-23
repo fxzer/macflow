@@ -29,7 +29,7 @@ final class EscapeHintContentView: NSView {
     private func lines(for scale: CGFloat) -> (title: CTLine, key: CTLine) {
         (makeLine(appLocalized(showsStartShortcut ? "按 Enter 开始录制" : "在任意屏幕拖动选择区域"),
                   font: .systemFont(ofSize: 13 * scale, weight: .semibold), color: captureSelectionInkNSColor),
-         makeLine("esc", font: .systemFont(ofSize: 11 * scale, weight: .semibold),
+         makeLine("ESC", font: .systemFont(ofSize: 11 * scale, weight: .semibold),
                   color: captureSelectionInkNSColor.withAlphaComponent(0.56)))
     }
 

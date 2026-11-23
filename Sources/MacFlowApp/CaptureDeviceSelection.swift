@@ -330,7 +330,7 @@ private struct IOSDeviceSelectionOverlay: View {
 
                 HStack(spacing: 8) {
                     Button(action: onCancel) {
-                        HStack(spacing: 7) { Text("取消"); RecorderKeyHint(key: "esc") }
+                        HStack(spacing: 7) { Text("取消"); RecorderKeyHint(key: "ESC") }
                     }
                     .buttonStyle(RecorderPillButtonStyle(kind: .soft))
                     .focusEffectDisabled()

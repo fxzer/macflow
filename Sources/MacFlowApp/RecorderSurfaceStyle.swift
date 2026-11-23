@@ -170,7 +170,7 @@ extension View {
 /// The three weights of action on an island: the take itself, an ordinary
 /// confirmation, and everything quieter.
 struct RecorderPillButtonStyle: ButtonStyle {
-    enum Kind { case record, primary, soft }
+    enum Kind { case record, primary, soft, destructive }
     var kind: Kind = .soft
     func makeBody(configuration: Configuration) -> some View { Pill(kind: kind, configuration: configuration) }
 
@@ -202,6 +202,7 @@ struct RecorderPillButtonStyle: ButtonStyle {
             case .record: .white
             case .primary: RecorderStyle.onPrimary
             case .soft: RecorderStyle.ink
+            case .destructive: RecorderStyle.recording
             }
         }
 
@@ -210,6 +211,7 @@ struct RecorderPillButtonStyle: ButtonStyle {
             case .record: RecorderStyle.recording.opacity(pressed ? 0.78 : hovered ? 0.9 : 1)
             case .primary: RecorderStyle.primaryFill.opacity(pressed ? 0.78 : hovered ? 0.9 : 0.96)
             case .soft: RecorderStyle.chrome.opacity(pressed ? 0.2 : hovered ? 0.15 : 0.1)
+            case .destructive: RecorderStyle.recording.opacity(pressed ? 0.22 : hovered ? 0.16 : 0.1)
             }
         }
     }

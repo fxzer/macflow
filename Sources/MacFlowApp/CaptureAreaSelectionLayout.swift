@@ -4,11 +4,11 @@ import Foundation
 /// rectangle continues to use the complete display, including menu bar/Dock.
 enum CaptureAreaSelectionLayout {
     static func scale(in available: CGRect, preferred: CGFloat) -> CGFloat {
-        min(preferred, available.width / (642 + 24), available.height / (60 + 24))
+        min(preferred, available.width / (608 + 24), available.height / (60 + 24))
     }
 
     static func toolbarFrame(for selection: CGRect, in available: CGRect, scale: CGFloat) -> CGRect {
-        let size = CGSize(width: 642 * scale, height: 60 * scale)
+        let size = CGSize(width: 608 * scale, height: 60 * scale)
         let safe = available.insetBy(dx: 12 * scale, dy: 12 * scale)
         let below = selection.minY - size.height - 14 * scale
         let above = selection.maxY + 14 * scale

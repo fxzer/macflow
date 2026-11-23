@@ -158,7 +158,7 @@ final class CaptureAreaSelectionView: NSView {
         action: #selector(cancelSelection(_:))
     )
     private lazy var confirmButton = AreaActionButton(
-        title: "开始录制",
+        title: "区域录制按钮",
         primary: true,
         target: self,
         action: #selector(confirmSelection(_:))
@@ -513,7 +513,7 @@ final class CaptureAreaSelectionView: NSView {
         dimensionLinkButton.frame = CGRect(x: 340 * scale, y: 16 * scale, width: 28 * scale, height: 28 * scale)
         heightField.frame = CGRect(x: 372 * scale, y: 14 * scale, width: 60 * scale, height: 32 * scale)
         cancelButton.frame = CGRect(x: 452 * scale, y: 8 * scale, width: 62 * scale, height: 44 * scale)
-        confirmButton.frame = CGRect(x: 522 * scale, y: 8 * scale, width: 112 * scale, height: 44 * scale)
+        confirmButton.frame = CGRect(x: 522 * scale, y: 8 * scale, width: 78 * scale, height: 44 * scale)
 
         controlCard.layer?.cornerRadius = 30 * scale
         controlCard.layer?.cornerCurve = .circular

@@ -44,12 +44,19 @@ final class RecorderPopoverPresenter {
             }
         }.appControlFocusAppearance())
         let frame = Self.panelFrame(x: cardX, y: initialPlacement.y, width: width, height: initialPlacement.height)
-        let panel = RecorderConfigurationPanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        let panel = RecorderConfigurationPanel(
+            contentRect: frame,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
         panel.setFrame(frame, display: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.appearance = nil
+        panel.isFloatingPanel = true
+        panel.becomesKeyOnlyIfNeeded = false
         panel.level = NSWindow.Level(rawValue: owner.level.rawValue + 1)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.isReleasedWhenClosed = false
@@ -304,11 +311,13 @@ struct RecorderActionList: View {
     var body: some View {
         RecorderPopoverSurface {
             VStack(alignment: .leading, spacing: 2) {
-                Text(appLocalized(title)).font(.appUI(size: 12, weight: .medium)).foregroundStyle(RecorderStyle.muted)
+                Text(appLocalized(title))
+                    .font(.appUI(size: 15, weight: .semibold))
+                    .foregroundStyle(RecorderStyle.ink)
                     .padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 6)
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     switch item.kind {
-                    case .separator: Rectangle().fill(RecorderStyle.line).frame(height: 1).padding(.horizontal, 8).padding(.vertical, 5)
+                    case .separator: Rectangle().fill(RecorderStyle.line).frame(height: 0.5).padding(.horizontal, 8).padding(.vertical, 5)
                     case .info: Text(appLocalized(item.title)).font(.appUI(size: 12)).foregroundStyle(RecorderStyle.muted).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8).padding(.vertical, 4)
                     case .action:
                         RecorderChoiceRow(title: item.title, selected: item.isOn, enabled: item.isEnabled) {

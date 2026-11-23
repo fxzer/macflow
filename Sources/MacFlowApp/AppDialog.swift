@@ -72,6 +72,7 @@ struct AppDialogCard: View {
     @ObservedObject var input: AppDialogInput
     var width: CGFloat = 360
     var drawsSurface = true
+    var shadowInset: CGFloat = 0
     var hide: (() -> Void)? = nil
     let respond: (AppDialog.Response) -> Void
     @FocusState private var inputFocused: Bool
@@ -93,19 +94,10 @@ struct AppDialogCard: View {
         .frame(width: width, alignment: .leading)
         .background {
             if drawsSurface {
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .fill(isRecordingDecision ? RecorderStyle.base : EditorTheme.panelSurface)
+                RecorderSurfaceShape(radius: 28, castsShadow: shadowInset > 0)
             }
         }
-        .overlay {
-            if drawsSurface {
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(EditorTheme.chrome(0.1), lineWidth: 0.75)
-                    .allowsHitTesting(false)
-            }
-        }
-        // Native window shadow extends beyond the hit frame. Presentation is
-        // owned by the presenter, after fitting/layout and orderFront finish.
+        .padding(shadowInset)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(appLocalized(dialog.title))
         .accessibilityIdentifier("app.dialog.card")
@@ -283,6 +275,9 @@ enum AppDialogPresenter {
         }
     }
 
+    /// 与录制控制条、气泡弹窗共享同一 22 pt 透明阴影画布，关闭系统默认大阴影与硬边。
+    private static let shadowInset: CGFloat = 22
+
     private static func runModal(_ dialog: AppDialog, relativeTo owner: NSWindow?,
                                  id: UUID) -> AppDialog.Response {
         let screen = owner?.screen ?? NSScreen.main
@@ -305,14 +300,18 @@ enum AppDialogPresenter {
                   dialog.isEnabled(action, input: input.text) else { return }
             finish(.init(actionID: action.id, input: input.text))
         }
-        let host = NSHostingController(rootView: AppDialogCard(dialog: dialog, input: input, width: width, respond: finish))
+        let host = NSHostingController(rootView: AppDialogCard(
+            dialog: dialog,
+            input: input,
+            width: width,
+            shadowInset: Self.shadowInset,
+            respond: finish
+        ))
         panel.contentViewController = host
-        panel.appearance = nil
+        panel.appearance = owner?.appearance
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        // The WindowServer draws beyond the content bounds without requiring
-        // a large transparent, click-blocking rectangle around the card.
-        panel.hasShadow = true
+        panel.hasShadow = false
         panel.animationBehavior = .none
         panel.isReleasedWhenClosed = false
         panel.isMovable = false
@@ -323,15 +322,16 @@ enum AppDialogPresenter {
         appLocalizeWindowTitle(panel, dialog.title)
         host.view.layoutSubtreeIfNeeded()
         let size = host.view.fittingSize
+        let cardWidth = max(1, size.width - shadowInset * 2)
+        let cardHeight = max(1, size.height - shadowInset * 2)
         // A decision appears over the thing it is about: centred on the
         // window that asked, wherever that window is, kept on screen.
         let anchor = owner.flatMap { $0.isVisible ? $0.frame : nil } ?? visible
-        let proposedY = anchor.midY - size.height / 2
-        panel.setFrame(NSRect(x: min(max(anchor.midX - size.width / 2, visible.minX + 16), visible.maxX - size.width - 16),
-                              y: min(max(proposedY, visible.minY + 16), visible.maxY - size.height - 16),
+        let cardX = min(max(anchor.midX - cardWidth / 2, visible.minX + 16), visible.maxX - cardWidth - 16)
+        let cardY = min(max(anchor.midY - cardHeight / 2, visible.minY + 16), visible.maxY - cardHeight - 16)
+        panel.setFrame(NSRect(x: cardX - shadowInset, y: cardY - shadowInset,
                               width: size.width, height: size.height), display: false)
         host.view.layoutSubtreeIfNeeded()
-        AppWindowSurface.clip(host.view, radius: 28)
         dismissActive = { finish(.init(actionID: nil)) }
         FirstUseTourController.setAppDialogPresented(true)
         let closeObserver = owner.map { window in
@@ -345,7 +345,6 @@ enum AppDialogPresenter {
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
         panel.contentView?.displayIfNeeded()
-        panel.invalidateShadow()
         NSAnimationContext.runAnimationGroup { context in
             context.duration = reducesMotion ? 0.1 : 0.2
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)

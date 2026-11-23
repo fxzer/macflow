@@ -70,7 +70,7 @@ struct CaptureSpotlightHintCapsule: View {
                         .foregroundStyle(RecorderStyle.faint)
                 }
                 HStack(spacing: 4) {
-                    RecorderKeyHint(key: "esc")
+                    RecorderKeyHint(key: "ESC")
                     Text(appLocalized("取消"))
                         .font(.appUI(size: 12, weight: .medium))
                         .foregroundStyle(RecorderStyle.muted)
