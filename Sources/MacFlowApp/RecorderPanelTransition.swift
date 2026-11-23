@@ -9,7 +9,8 @@ final class RecorderPanelTransition {
     private var wantsVisible = false
 
     func show(_ window: RecorderPanel, animated: Bool) {
-        guard !wantsVisible || !window.isVisible else { return }
+        // 显式、无动画的找回请求必须重新置前并恢复透明度和鼠标命中。
+        guard !animated || !wantsVisible || !window.isVisible else { return }
         revision &+= 1
         wantsVisible = true
         window.setPointerInteractionEnabled(true)

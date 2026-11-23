@@ -139,7 +139,10 @@ final class MacFlowApplicationDelegate: NSObject,
         else { return .terminateNow }
         guard !isWaitingForRecordingCompletionDecision,
               !model.isResolvingCompletedRecording,
-              !AppDialogPresenter.isPresenting else { return .terminateCancel }
+              !AppDialogPresenter.isPresenting else {
+            if model.phase == .recordingComplete { WindowCoordinator.bringCurrentWindowFront() }
+            return .terminateCancel
+        }
         isWaitingForRecordingCompletionDecision = true
         let owner = sender.keyWindow
         Task { @MainActor [weak self] in
@@ -239,16 +242,7 @@ final class MacFlowApplicationDelegate: NSObject,
         let applicationName = AppIdentity.displayName
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
-            // A full-colour Dock icon becomes a pale square at 18pt and is
-            // illegible in the monochrome macOS status bar. Use the native
-            // recording symbol here; the branded asset remains authoritative
-            // for Dock, app switcher and the editor toolbar.
-            let statusImage = NSImage(
-                systemSymbolName: "record.circle",
-                accessibilityDescription: applicationName
-            ) ?? NSImage()
-            statusImage.isTemplate = true
-            button.image = statusImage
+            button.image = RecorderStatusIcon.app.image
             button.imageScaling = .scaleProportionallyDown
             button.imagePosition = .imageOnly
             button.toolTip = applicationName
@@ -272,6 +266,7 @@ final class MacFlowApplicationDelegate: NSObject,
 
     private func rebuildStatusMenu(_ menu: NSMenu) {
         menu.removeAllItems()
+        statusPresentation?.appendRecordingControls(to: menu)
 
         let showApp = NSMenuItem(
             title: WindowCoordinator.currentWindowActionTitle(),
@@ -813,24 +808,12 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
             ).map(NSRectFromString)
             let pointer = NSEvent.mouseLocation
             let pointerScreen = NSScreen.screens.first { $0.frame.contains(pointer) }
-                ?? NSScreen.main
-            let savedScreen = savedFrame.flatMap { saved in
-                NSScreen.screens.first { !$0.frame.intersection(saved).isEmpty }
-            }
-            let destinationScreen = savedScreen ?? pointerScreen
-            if let savedFrame, let destinationScreen {
+                ?? NSScreen.main ?? NSScreen.screens.first
+            if let destinationScreen = pointerScreen {
                 panel.setFrame(
-                    RecorderPanelPolicy.frame(
-                        centeredOn: savedFrame,
-                        contentSize: contentSize,
-                        visibleFrame: destinationScreen.visibleFrame
-                    ),
-                    display: false
-                )
-            } else if let destinationScreen {
-                panel.setFrame(
-                    RecorderPanelPolicy.initialFrame(
-                        contentSize: contentSize,
+                    RecorderPanelPolicy.frameForRequestedScreen(
+                        savedFrame: savedFrame,
+                        layout: layout,
                         visibleFrame: destinationScreen.visibleFrame
                     ),
                     display: false
@@ -920,7 +903,21 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
 
     func bringToFront(activating: Bool = true) {
         guard currentPhase != .editor, !hidesSetupForSelection else { return }
-        transition.show(panel, animated: !panel.isVisible)
+        if activating,
+           let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+                ?? NSScreen.main ?? NSScreen.screens.first {
+            let layout = measuredWindowLayout ?? .compact(
+                RecorderPanelPolicy.contentSize(for: currentPhase,
+                    recordsMicrophone: model.configuration.recordsMicrophone)
+                    ?? RecorderPanelPolicy.setupSize
+            )
+            // 菜单栏、Dock 的显式找回跟随触发屏幕，不再只置前另一块屏幕上的窗口。
+            panel.setFrame(RecorderPanelPolicy.frameForRequestedScreen(
+                savedFrame: nil, layout: layout, visibleFrame: screen.visibleFrame
+            ), display: true, animate: false)
+            panel.refreshPointerInteraction()
+        }
+        transition.show(panel, animated: !activating && !panel.isVisible)
         guard activating else { panel.orderFrontRegardless(); return }
         NSApplication.shared.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)

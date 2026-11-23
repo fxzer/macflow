@@ -193,9 +193,6 @@ struct RecordingBar: View {
     var body: some View {
         HStack(spacing: 0) {
             recordingStatus
-            RecorderDragGrip()
-                .padding(.leading, 4)
-                .padding(.trailing, 2)
             recordingActions
         }
         .padding(.horizontal, 8)
@@ -273,7 +270,6 @@ struct RecordingBar: View {
             recordingQualityWarning
         }
         .fixedSize(horizontal: true, vertical: false)
-        .padding(.trailing, 12)
         .animation(RecorderMotion.quick, value: model.isRecordingPaused)
     }
 

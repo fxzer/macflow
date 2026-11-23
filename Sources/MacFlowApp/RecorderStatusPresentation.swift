@@ -3,7 +3,7 @@ import Combine
 
 /// 状态栏在控制条被遮挡时仍能明确表达待机、录制和暂停。
 @MainActor
-final class RecorderStatusPresentation {
+final class RecorderStatusPresentation: NSObject, NSMenuItemValidation {
     private weak var item: NSStatusItem?
     private weak var model: AppModel?
     private var subscriptions: Set<AnyCancellable> = []
@@ -11,6 +11,7 @@ final class RecorderStatusPresentation {
     init(item: NSStatusItem, model: AppModel) {
         self.item = item
         self.model = model
+        super.init()
         model.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.refresh() }
         }.store(in: &subscriptions)
@@ -20,31 +21,72 @@ final class RecorderStatusPresentation {
         refresh()
     }
 
+    func appendRecordingControls(to menu: NSMenu) {
+        guard let model, model.phase == .recording else { return }
+        let stop = NSMenuItem(
+            title: appLocalized("结束录制"),
+            action: #selector(stopRecording(_:)),
+            keyEquivalent: ""
+        )
+        stop.target = self
+        stop.image = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: nil)
+        stop.identifier = NSUserInterfaceItemIdentifier("recorder.status.stop")
+        menu.addItem(stop)
+
+        let pause = NSMenuItem(
+            title: appLocalized(model.isRecordingPaused ? "继续录制" : "暂停录制"),
+            action: #selector(toggleRecordingPause(_:)),
+            keyEquivalent: ""
+        )
+        pause.target = self
+        pause.identifier = NSUserInterfaceItemIdentifier("recorder.status.pause-resume")
+        pause.isEnabled = validateMenuItem(pause)
+        menu.addItem(pause)
+        menu.addItem(.separator())
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard let model, model.phase == .recording else { return false }
+        if menuItem.action == #selector(toggleRecordingPause(_:)) {
+            menuItem.title = appLocalized(model.isRecordingPaused ? "继续录制" : "暂停录制")
+            menuItem.image = NSImage(
+                systemSymbolName: model.isRecordingPaused ? "play.fill" : "pause.fill",
+                accessibilityDescription: nil
+            )
+            return !model.isPauseTransitioning
+        }
+        return menuItem.action == #selector(stopRecording(_:))
+    }
+
+    @objc private func stopRecording(_ sender: NSMenuItem) {
+        model?.stopRecording()
+    }
+
+    @objc private func toggleRecordingPause(_ sender: NSMenuItem) {
+        model?.toggleRecordingPause()
+    }
+
     private func refresh() {
         guard let model, let item, let button = item.button else { return }
-        let symbol: String
+        let icon: RecorderStatusIcon
         let state: String
         var title = ""
-        var color: NSColor?
         if model.phase == .recording {
-            symbol = model.isRecordingPaused ? "pause.fill" : "record.circle.fill"
+            icon = model.isRecordingPaused ? .paused : .recording
             state = appLocalized(model.isRecordingPaused ? "录制已暂停" : "正在录制")
             title = Self.timecode(model.elapsedRecordingTime(at: Date()))
-            color = model.isRecordingPaused ? .systemOrange : .systemRed
         } else if let seconds = model.quickRecordingCountdown {
-            symbol = "timer"
+            icon = .app
             state = appLocalized("录制倒计时")
             title = "\(seconds)"
         } else if model.phase == .preparing || model.phase == .finishing {
-            symbol = "hourglass"
+            icon = .app
             state = appLocalized(model.phase == .preparing ? "正在准备录制" : "正在保存录制")
         } else {
-            symbol = "viewfinder"
+            icon = .app
             state = appLocalized("待机")
         }
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: state)
-        button.image = color.flatMap { image?.withSymbolConfiguration(.init(paletteColors: [$0])) } ?? image
-        button.image?.isTemplate = color == nil
+        button.image = icon.image
         button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
         button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         button.title = title.isEmpty ? "" : " " + title
@@ -52,6 +94,9 @@ final class RecorderStatusPresentation {
         button.toolTip = "\(AppIdentity.displayName) · \(state) \(title)"
         button.setAccessibilityLabel(button.toolTip)
         button.setAccessibilityIdentifier("recorder.status.\(model.phase == .recording ? (model.isRecordingPaused ? "paused" : "recording") : "idle")")
+        for menuItem in item.menu?.items ?? [] where menuItem.target === self {
+            menuItem.isEnabled = validateMenuItem(menuItem)
+        }
     }
 
     static func timecode(_ duration: TimeInterval) -> String {

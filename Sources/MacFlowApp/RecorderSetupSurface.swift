@@ -9,6 +9,7 @@ struct RecorderSetupSurface: View {
     @ObservedObject var model: AppModel
     @AppStorage("recorder.capture-mode") private var storedMode = CaptureSource.display.rawValue
     private static let segmentWidth: CGFloat = 70
+    @ObservedObject private var dragGripHover = RecorderDragGripHoverState.shared
 
     private var mode: CaptureSource {
         CaptureSource(rawValue: storedMode) ?? .display
@@ -19,9 +20,12 @@ struct RecorderSetupSurface: View {
             sourceSlider
                 .firstUseTourTarget("recorder.source", in: .recorder, highlight: .rounded(20))
 
-            RecorderDragGrip()
-                .padding(.leading, 6)
-                .padding(.trailing, 2)
+            Color.clear
+                .frame(width: 16, height: 44)
+                .overlay(alignment: .top) {
+                    RecorderDragGrip(isRevealed: dragGripHover.isHovering)
+                        .offset(y: 3)
+                }
 
             HStack(spacing: 6) {
                 RecorderPopoverButton(id: "microphone", title: "麦克风", width: 44, height: 44, showsRestingCircle: true) {
@@ -35,7 +39,6 @@ struct RecorderSetupSurface: View {
                 } panel: { RecorderInputPopover(model: model, kind: .systemAudio) }
             }
             .firstUseTourTarget("recorder.inputs", in: .recorder, highlight: .recorderInputs)
-            .padding(.leading, 12)
 
             Rectangle()
                 .fill(RecorderStyle.line)
@@ -300,3 +303,4 @@ struct RecorderLevelBars: View {
         .accessibilityHidden(true)
     }
 }
+

@@ -8,10 +8,20 @@ import SwiftUI
 /// whole island reads as draggable, and the hand cursor plus the wide hot zone
 /// carry the affordance. The shadow remains click-through.
 struct RecorderDragGrip: View {
+    var isRevealed = false
+
     var body: some View {
-        Color.clear
-            .frame(width: 30, height: 40, alignment: .top)
-        .padding(.top, 10)
+        HStack(spacing: 0.8) {
+            ForEach(0..<6, id: \.self) { _ in
+                Circle()
+                    .fill(RecorderStyle.muted.opacity(0.66))
+                    .frame(width: 1.8, height: 1.8)
+            }
+        }
+        .opacity(isRevealed ? 1 : 0)
+        .scaleEffect(isRevealed ? 1 : 0.72, anchor: .top)
+        .blur(radius: isRevealed ? 0 : 1.5)
+        .frame(width: 16, height: 10, alignment: .top)
         .contentShape(Rectangle())
         .overlay { RecorderDragGripInput() }
         .help(appLocalized("拖动录制条"))
@@ -22,7 +32,10 @@ struct RecorderDragGrip: View {
 }
 
 private struct RecorderDragGripInput: NSViewRepresentable {
-    func makeNSView(context: Context) -> GripView { GripView() }
+    func makeNSView(context: Context) -> GripView {
+        GripView()
+    }
+
     func updateNSView(_ view: GripView, context: Context) {}
 
     final class GripView: NSView {
@@ -86,6 +99,77 @@ private struct RecorderDragGripInput: NSViewRepresentable {
 /// to focus and its WindowDragGesture cannot start until the next attempt.
 final class RecorderHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    private var hoverTrackingArea: NSTrackingArea?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            window?.acceptsMouseMovedEvents = true
+            startHoverTimer()
+        } else {
+            stopHoverTimer()
+            RecorderDragGripHoverState.shared.isHovering = false
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+
+        if let hoverTrackingArea {
+            removeTrackingArea(hoverTrackingArea)
+        }
+        let trackingArea = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(trackingArea)
+        hoverTrackingArea = trackingArea
+    }
+
+    override func mouseEntered(with event: NSEvent) { refreshHover() }
+    override func mouseMoved(with event: NSEvent) { refreshHover() }
+    override func mouseExited(with event: NSEvent) {
+        RecorderDragGripHoverState.shared.isHovering = false
+    }
+
+    private var hoverTimer: Timer?
+
+    private func startHoverTimer() {
+        stopHoverTimer()
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.refreshHover()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        hoverTimer = timer
+    }
+
+    private func stopHoverTimer() {
+        hoverTimer?.invalidate()
+        hoverTimer = nil
+    }
+
+    private func refreshHover() {
+        guard let window else {
+            RecorderDragGripHoverState.shared.isHovering = false
+            return
+        }
+        let mouseLocation = NSEvent.mouseLocation
+        let isHovering = window.frame.contains(mouseLocation)
+        RecorderDragGripHoverState.shared.isHovering = isHovering
+    }
+}
+
+/// Non-activating panels do not reliably deliver hover events. The hosting
+/// view polls the shared mouse location and publishes one island-wide value.
+@MainActor
+final class RecorderDragGripHoverState: ObservableObject {
+    static let shared = RecorderDragGripHoverState()
+    @Published var isHovering = false
 }
 
 /// The window includes shadow drawing room, but only the visible island may

@@ -581,6 +581,11 @@ enum WindowCoordinator {
         } else if model?.showsRequiredPermissionGate == true {
             permissionWindowController?.bringToFront()
         } else {
+            if model?.phase == .setup {
+                model?.captureSetup.cancelCurrentSelection()
+                // 显式找回控制条也清除残留的选择显示状态，避免 bringToFront 被隐藏规则拦截。
+                endCaptureSourceSelection()
+            }
             recorderPanelController?.bringToFront(activating: activatingRecorder)
         }
     }

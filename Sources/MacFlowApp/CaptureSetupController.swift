@@ -424,6 +424,12 @@ final class CaptureSetupController: ObservableObject {
         presenter.startCurrentSelection()
     }
 
+    /// 用户明确要求找回控制条时，退出选择并恢复进入选择前的目标。
+    func cancelCurrentSelection() {
+        guard hasActiveSelection, let token = selectionToken else { return }
+        cancel(token: token)
+    }
+
     func presentCountdown() {
         guard target != nil else { return }
         presenter.beginRecordingPresentation(configuration: configuration)
