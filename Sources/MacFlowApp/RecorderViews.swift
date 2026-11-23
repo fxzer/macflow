@@ -16,7 +16,7 @@ let editorOverlayClip = EditorConsole.Track.overlay.fill
 func setupWindowWidth() -> CGFloat { 714 }
 func recordingWindowWidth(recordsMicrophone: Bool) -> CGFloat {
     // Initial size only; the live bar reports its actual localized width.
-    312
+    recordsMicrophone ? 396 : 360
 }
 
 struct RecordingQualityWarningPresentation: Equatable, Sendable {
@@ -212,7 +212,7 @@ struct RecorderCountdownBar: View {
             Button(action: model.cancelQuickRecordingCountdown) {
                 HStack(spacing: 6) {
                     Text(appLocalized("取消"))
-                    RecorderKeyHint(key: "esc")
+                    RecorderKeyHint(key: "ESC")
                 }
                 .font(.appUI(size: 12, weight: .medium))
                 .foregroundStyle(RecorderStyle.muted)
@@ -238,42 +238,28 @@ struct RecorderCountdownBar: View {
 struct RecordingBar: View {
     @ObservedObject var model: AppModel
     var onContentWidthChange: (CGFloat) -> Void = { _ in }
-    @State private var pendingAction: RecordingBarAction?
     @State private var qualityWarningMonitor = RecordingQualityWarningMonitor()
+    @State private var armedAction: RecordingBarAction?
+    @State private var armedRunID: RecordingRunID?
+    @State private var armedCountdownProgress: CGFloat = 1
+    @State private var disarmTask: Task<Void, Never>?
 
     var body: some View {
         HStack(spacing: 0) {
-            recordingStatus
-            recordingActions
+            recordingStatusCapsule
+            barDivider
+            recordingToolsGroup
+            barDivider
+            recordingTransportGroup
+            stopButton.padding(.leading, 4)
         }
-        .padding(.horizontal, 8)
+        // 外框高 48pt（圆角 24），左右 6pt 间距配合左 36pt 跑道胶囊与右 36pt 红停圆钮形成绝对同心平衡。
+        .padding(.horizontal, 6)
         .frame(height: 48)
         .fixedSize(horizontal: true, vertical: false)
         .foregroundStyle(RecorderStyle.ink)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(RecorderAccessibilityID.phaseRecording)
-        .appDialog(isPresented: Binding(
-            get: { pendingAction != nil },
-            set: { if !$0 { pendingAction = nil } }
-        )) {
-            let restarting = pendingAction == .restart
-            let runID = model.recordingRuns.active?.id
-            return AppDialog(
-                title: restarting ? "停止当前录制并重新开始？" : "将这次录制移到废纸篓？",
-                message: restarting
-                    ? "当前录制将移到废纸篓，随后使用相同设置重新开始。"
-                    : "当前录制和相关素材将移到废纸篓，随后返回录制条。",
-                symbol: restarting ? "arrow.counterclockwise" : "trash",
-                actions: [
-                    .init(id: "cancel", title: "取消", role: .cancel),
-                    .init(id: "confirm", title: restarting ? "重新录制" : "移到废纸篓", role: .destructive) { _ in
-                        guard model.recordingRuns.active?.id == runID else { return }
-                        if restarting { model.restartCurrentRecording() }
-                        else { model.discardCurrentRecording() }
-                    }
-                ]
-            )
-        }
         .appDialog(isPresented: Binding(
             get: { model.errorMessage.map(RecorderSetupErrorRecovery.isSurfaceUpdateErrorMessage) == true },
             set: { if !$0 { model.errorMessage = nil } }
@@ -300,18 +286,25 @@ struct RecordingBar: View {
                 isPaused: isPaused
             )
         }
+        .onChange(of: model.isPauseTransitioning) { _, transitioning in
+            if transitioning { disarm() }
+        }
+        .onDisappear {
+            disarmTask?.cancel()
+            disarmTask = nil
+        }
     }
 
-    /// The take itself: a breathing point, the running time, and the voice.
-    private var recordingStatus: some View {
-        HStack(spacing: 9) {
+    /// 左端 36pt 同心椭圆跑道胶囊：收口呼吸红点、计时器与麦克风音量条，稳住左侧视觉重心。
+    private var recordingStatusCapsule: some View {
+        HStack(spacing: 8) {
             RecordingIndicator(isPaused: model.isRecordingPaused)
             TimelineView(.periodic(from: .now, by: 0.5)) { context in
                 Text(elapsedText(at: context.date))
-                    .font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
+                    .font(.system(size: 14, weight: .semibold, design: .rounded)).monospacedDigit()
                     .foregroundStyle(model.isRecordingPaused ? RecorderStyle.muted : RecorderStyle.ink)
                     .contentTransition(.numericText())
-                    .frame(minWidth: 46, alignment: .leading)
+                    .frame(minWidth: 44, alignment: .leading)
             }
             .accessibilityLabel(appLocalized(model.isRecordingPaused ? "已暂停" : "录制中"))
             if model.configuration.recordsMicrophone {
@@ -320,8 +313,31 @@ struct RecordingBar: View {
             }
             recordingQualityWarning
         }
+        .padding(.leading, 12)
+        .padding(.trailing, 13)
+        .frame(height: 36)
+        .background(
+            Capsule(style: .continuous)
+                .fill(model.isRecordingPaused ? RecorderStyle.well : RecorderStyle.recording.opacity(0.11))
+        )
+        .overlay {
+            Capsule(style: .continuous)
+                .strokeBorder(
+                    model.isRecordingPaused ? RecorderStyle.line : RecorderStyle.recording.opacity(0.18),
+                    lineWidth: 0.5
+                )
+                .allowsHitTesting(false)
+        }
         .fixedSize(horizontal: true, vertical: false)
         .animation(RecorderMotion.quick, value: model.isRecordingPaused)
+    }
+
+    private var barDivider: some View {
+        Rectangle()
+            .fill(RecorderStyle.line)
+            .frame(width: 1, height: 16)
+            .padding(.horizontal, 6)
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder private var recordingQualityWarning: some View {
@@ -339,11 +355,15 @@ struct RecordingBar: View {
         }
     }
 
-    private var recordingActions: some View {
-        HStack(spacing: 0) {
-            recordingActionButton(icon: "bookmark.fill", accessibilityLabel: appLocalized("添加录制标记"),
+    /// 辅助工具组：标记与备忘录（统一空心线性图标）。
+    private var recordingToolsGroup: some View {
+        HStack(spacing: 2) {
+            recordingActionButton(icon: "bookmark", accessibilityLabel: appLocalized("添加录制标记"),
                 accessibilityIdentifier: "recorder.recording.marker",
-                isEnabled: model.canAddRecordingMarker, action: model.addRecordingMarker)
+                isEnabled: model.canAddRecordingMarker, action: {
+                    disarm()
+                    model.addRecordingMarker()
+                })
                 .overlay(alignment: .topTrailing) {
                     if !model.project.recordingMarkers.isEmpty {
                         Text(model.project.recordingMarkers.count, format: .number)
@@ -358,14 +378,125 @@ struct RecordingBar: View {
                     ? "添加录制标记（⌃⌥M）；保存到项目，不会录入画面"
                     : "添加录制标记；全局快捷键不可用，请使用此按钮"))
             RecorderMemoButton(size: 36)
+        }
+    }
+
+    /// 高频录控组：暂停/继续、重新录制（二次点击防误触）、丢弃录制（二次点击防误触）。
+    private var recordingTransportGroup: some View {
+        HStack(spacing: 2) {
             recordingActionButton(icon: model.isRecordingPaused ? "play.fill" : "pause.fill",
                 accessibilityLabel: model.isRecordingPaused ? "继续录制" : "暂停录制",
                 accessibilityIdentifier: RecorderAccessibilityID.recordingPauseResume,
-                isEnabled: !model.isPauseTransitioning, action: model.toggleRecordingPause)
-            RecorderPopoverButton(id: "recording-more", title: "更多录制操作", width: 36, height: 36) {
-                Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold)).foregroundStyle(RecorderStyle.muted)
-            } panel: { RecorderActionList(title: "录制操作", items: recordingMenuItems) }
-            stopButton.padding(.leading, 6)
+                isEnabled: !model.isPauseTransitioning, action: {
+                    disarm()
+                    model.toggleRecordingPause()
+                })
+            armedControlButton(
+                action: .restart,
+                icon: "arrow.counterclockwise",
+                title: "重新录制",
+                armedTitle: "再次点击确认重录",
+                identifier: "recorder.recording.restart"
+            )
+            armedControlButton(
+                action: .discard,
+                icon: "trash",
+                title: "丢弃录制",
+                armedTitle: "再次点击确认丢弃",
+                identifier: "recorder.recording.discard"
+            )
+        }
+    }
+
+    private func armedControlButton(
+        action: RecordingBarAction,
+        icon: String,
+        title: String,
+        armedTitle: String,
+        identifier: String
+    ) -> some View {
+        let isArmed = armedAction == action
+        let labelText = appLocalized(isArmed ? armedTitle : title)
+        let armedFill: Color = action == .discard
+            ? RecorderStyle.recording
+            : Color(red: 0.94, green: 0.56, blue: 0.14)
+        return RecorderNativeActionButton(
+            accessibilityLabel: labelText,
+            accessibilityIdentifier: identifier,
+            isEnabled: !model.isPauseTransitioning,
+            width: 36,
+            height: 36,
+            cornerRadius: 18,
+            highlightOpacity: isArmed ? 0 : 0.05,
+            action: { handleArmedTap(action) }
+        ) {
+            ZStack {
+                if isArmed {
+                    Circle()
+                        .fill(armedFill)
+                        .padding(3)
+                        .transition(.scale(scale: 0.65).combined(with: .opacity))
+                    Circle()
+                        .inset(by: 5)
+                        .trim(from: 0, to: armedCountdownProgress)
+                        .stroke(.white.opacity(0.65), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .transition(.opacity)
+                }
+                Image(systemName: isArmed ? "checkmark" : icon)
+                    .font(.system(size: isArmed ? 12.5 : 13.5, weight: isArmed ? .bold : .medium))
+                    .foregroundStyle(isArmed ? .white : RecorderStyle.ink)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .frame(width: 36, height: 36)
+            .animation(RecorderMotion.quick, value: isArmed)
+        }
+        .help(labelText)
+    }
+
+    private func handleArmedTap(_ action: RecordingBarAction) {
+        if armedAction == action {
+            let targetRunID = armedRunID
+            disarmTask?.cancel()
+            disarmTask = nil
+            armedAction = nil
+            armedRunID = nil
+            armedCountdownProgress = 1
+            guard model.recordingRuns.active?.id == targetRunID else { return }
+            if action == .restart {
+                model.restartCurrentRecording()
+            } else {
+                model.discardCurrentRecording()
+            }
+            return
+        }
+        disarmTask?.cancel()
+        armedCountdownProgress = 1
+        withAnimation(RecorderMotion.quick) {
+            armedAction = action
+            armedRunID = model.recordingRuns.active?.id
+        }
+        DispatchQueue.main.async {
+            guard self.armedAction == action else { return }
+            withAnimation(.linear(duration: 3.0)) {
+                self.armedCountdownProgress = 0
+            }
+        }
+        disarmTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            disarm()
+        }
+    }
+
+    private func disarm() {
+        disarmTask?.cancel()
+        disarmTask = nil
+        guard armedAction != nil || armedRunID != nil else { return }
+        withAnimation(RecorderMotion.quick) {
+            armedAction = nil
+            armedRunID = nil
+            armedCountdownProgress = 1
         }
     }
 
@@ -373,7 +504,10 @@ struct RecordingBar: View {
     private var stopButton: some View {
         RecorderNativeActionButton(accessibilityLabel: appLocalized("结束录制"),
             accessibilityIdentifier: RecorderAccessibilityID.recordingStop, isEnabled: true,
-            width: 36, height: 36, cornerRadius: 18, highlightOpacity: 0, action: model.stopRecording) {
+            width: 36, height: 36, cornerRadius: 18, highlightOpacity: 0, action: {
+                disarm()
+                model.stopRecording()
+            }) {
             ZStack {
                 Circle().fill(RecorderStyle.recording)
                 RoundedRectangle(cornerRadius: 2.5, style: .continuous).fill(.white).frame(width: 11, height: 11)
@@ -388,49 +522,11 @@ struct RecordingBar: View {
         RecorderNativeActionButton(accessibilityLabel: appLocalized(accessibilityLabel),
             accessibilityIdentifier: accessibilityIdentifier, isEnabled: isEnabled,
             width: 36, height: 36, cornerRadius: 18, highlightOpacity: 0.05, action: action) {
-            Image(systemName: icon).font(.system(size: 13, weight: .semibold))
+            Image(systemName: icon).font(.system(size: 13.5, weight: .medium))
                 .foregroundStyle(RecorderStyle.ink)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 36, height: 36)
         }
-    }
-
-    private var recordingMenuItems: [RecorderMenuItem] {
-        let canHideDesktopElements = model.configuration.source != .window
-            && model.configuration.source != .device
-
-        var items: [RecorderMenuItem] = []
-        if canHideDesktopElements {
-            items.append(
-                .action(
-                    "录制画面中隐藏桌面文件",
-                    isOn: model.configuration.hidesDesktopFiles
-                ) {
-                    model.setHidesDesktopFiles(!model.configuration.hidesDesktopFiles)
-                }
-            )
-            items.append(
-                .action(
-                    "录制画面中隐藏 Dock",
-                    isOn: model.configuration.hidesDock
-                ) {
-                    model.setHidesDock(!model.configuration.hidesDock)
-                }
-            )
-            items.append(.separator)
-        }
-
-        items.append(
-            .action("重新录制…", isEnabled: !model.isPauseTransitioning) {
-                pendingAction = .restart
-            }
-        )
-        items.append(
-            .action("丢弃这次录制…", isEnabled: !model.isPauseTransitioning) {
-                pendingAction = .discard
-            }
-        )
-        return items
     }
 
     private func elapsedText(at date: Date) -> String {

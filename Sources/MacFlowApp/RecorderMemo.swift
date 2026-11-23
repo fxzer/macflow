@@ -66,21 +66,39 @@ final class RecorderMemoController: NSObject, ObservableObject, NSWindowDelegate
         RecorderPopoverPresenter.shared.dismiss()
         let panel = panel ?? makePanel()
         let savedFrame = UserDefaults.standard.string(forKey: frameKey).map(NSRectFromString)
-        let screen = savedFrame.flatMap { frame in
-            NSScreen.screens.first { $0.visibleFrame.contains(NSPoint(x: frame.midX, y: frame.midY)) }
-        } ?? owner.screen ?? NSScreen.main
+        // 始终优先在当前鼠标所在的活动显示器弹出，避免受上次停留在其他屏幕的记忆位置影响而跨屏乱弹。
+        let mouseLocation = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(mouseLocation) })
+            ?? owner.screen
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
         guard let screen else { return }
         let safe = screen.visibleFrame.insetBy(dx: 12, dy: 12)
+        let validSavedFrame: NSRect? = savedFrame.flatMap { frame in
+            guard frame.width.isFinite, frame.height.isFinite,
+                  frame.minX.isFinite, frame.minY.isFinite,
+                  frame.width >= 280, frame.height >= 240 else { return nil }
+            return frame
+        }
         let proposed: NSRect
-        if let savedFrame, savedFrame.width.isFinite, savedFrame.height.isFinite,
-           savedFrame.minX.isFinite, savedFrame.minY.isFinite,
-           savedFrame.width >= 280, savedFrame.height >= 240 {
-            proposed = savedFrame
+        if let saved = validSavedFrame,
+           screen.frame.contains(NSPoint(x: saved.midX, y: saved.midY)) {
+            proposed = saved
         } else {
-            let size = NSSize(width: 390, height: 420)
-            let above = owner.frame.maxY + 14
-            let y = above + size.height <= safe.maxY ? above : owner.frame.minY - size.height - 14
-            proposed = NSRect(x: owner.frame.maxX - size.width, y: y, width: size.width, height: size.height)
+            let size = validSavedFrame?.size ?? NSSize(width: 390, height: 420)
+            let ownerOnSameScreen = screen.frame.contains(NSPoint(x: owner.frame.midX, y: owner.frame.midY))
+            if ownerOnSameScreen {
+                let above = owner.frame.maxY + 14
+                let y = above + size.height <= safe.maxY ? above : owner.frame.minY - size.height - 14
+                proposed = NSRect(x: owner.frame.maxX - size.width, y: y, width: size.width, height: size.height)
+            } else {
+                proposed = NSRect(
+                    x: safe.midX - size.width / 2,
+                    y: safe.midY - size.height / 2,
+                    width: size.width,
+                    height: size.height
+                )
+            }
         }
         fit(panel, proposed: proposed, safe: safe)
         panel.level = CaptureWindowLevelPolicy.level(for: .recorderMemo)

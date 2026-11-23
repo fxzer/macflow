@@ -692,7 +692,7 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
             guard #available(macOS 15.0, *),
                   let segment = nativeRecordingSegment as? NativeScreenRecordingSegment else { return nil }
             let duration = segment.recordingOutput.recordedDuration.seconds
-            guard duration.isFinite, duration > 0 else { return nil }
+            guard duration.isFinite, duration >= 0 else { return nil }
             return nativeCompletedRecordingDuration + duration
         }
         return captureOutput?.recordedSourceTime(atHostTime: hostTime)

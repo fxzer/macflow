@@ -7,7 +7,6 @@ import RecorderCore
 extension AppModel {
     var canAddRecordingMarker: Bool {
         phase == .recording && !isRecordingPaused && !isPauseTransitioning
-            && recordingMarkerSourceTime() != nil
     }
 
     private func recordingMarkerSourceTime() -> TimeInterval? {
