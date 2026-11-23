@@ -123,10 +123,8 @@ struct RecorderMainWindowRoot: View {
 
     var body: some View {
         ZStack {
-            RecorderSurfaceShape(radius: islandSize.height / 2)
+            RecorderSurfaceShape(radius: islandSize.height / 2, castsShadow: true)
                 .frame(width: islandSize.width, height: islandSize.height)
-                .shadow(color: colorScheme == .light ? .black.opacity(0.05) : .clear,
-                        radius: 8, y: 3)
                 .allowsHitTesting(false)
             // Keep entering and retiring controls inside the same animated
             // capsule as the surface, independent of their intrinsic sizes.
@@ -559,6 +557,14 @@ enum WindowCoordinator {
         guard let model, model.phase == .setup || model.phase == .recording,
               let owner = recorderPanelController?.window else { return }
         RecorderMemoController.shared.toggle(relativeTo: owner)
+    }
+
+    static func hideRecorderPanel() {
+        guard let model, model.phase == .setup else { return }
+        model.cancelQuickRecordingCountdown()
+        model.captureSetup.cancelCurrentSelection()
+        RecorderPopoverPresenter.shared.dismiss()
+        recorderPanelController?.hide()
     }
 
     static func recorderDisplayID() -> UInt32? {

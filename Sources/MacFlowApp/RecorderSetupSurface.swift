@@ -2,13 +2,14 @@ import AppKit
 import RecorderCore
 import SwiftUI
 
-/// The idle island. Four action triggers launch each capture mode on demand
-/// without a hidden pre-selected target; three glyphs control live inputs, and
-/// everything else lives behind the ellipsis.
+/// The idle island. A symmetric glass capsule: matching circular endcaps
+/// (dismiss on the left, more on the right) framing 8 uniform 50x50 top-icon
+/// controls split 4 vs 4 across the center line.
 struct RecorderSetupSurface: View {
     @ObservedObject var model: AppModel
-    private static let segmentWidth: CGFloat = 70
-    @ObservedObject private var dragGripHover = RecorderDragGripHoverState.shared
+    private static let endcapSize: CGFloat = 36
+    private static let itemSize: CGFloat = 50
+    private static let itemCornerRadius: CGFloat = 14
 
     private var activeSource: CaptureSource? {
         model.activeCaptureSelectionSource
@@ -16,47 +17,63 @@ struct RecorderSetupSurface: View {
 
     var body: some View {
         HStack(spacing: 0) {
+            dismissButton
+
+            divider(horizontalPadding: 8)
+
             sourceTriggers
-                .firstUseTourTarget("recorder.source", in: .recorder, highlight: .rounded(20))
+                .firstUseTourTarget("recorder.source", in: .recorder, highlight: .rounded(14))
 
-            Color.clear
-                .frame(width: 16, height: 44)
-                .overlay(alignment: .top) {
-                    RecorderDragGrip(isRevealed: dragGripHover.isHovering)
-                        .offset(y: 3)
-                }
+            divider(horizontalPadding: 8)
 
-            HStack(spacing: 6) {
-                RecorderPopoverButton(id: "microphone", title: "麦克风", width: 44, height: 44, showsRestingCircle: true) {
-                    RecorderMicrophoneGlyph(meter: model.microphoneInputLevel, enabled: model.configuration.recordsMicrophone)
-                } panel: { RecorderInputPopover(model: model, kind: .microphone) }
-                RecorderPopoverButton(id: "camera", title: "摄像头", width: 44, height: 44, showsRestingCircle: true) {
-                    RecorderInputGlyph(on: "video.fill", off: "video.slash.fill", enabled: model.configuration.recordsCamera)
-                } panel: { RecorderInputPopover(model: model, kind: .camera) }
-                RecorderPopoverButton(id: "system-audio", title: "系统声音", width: 44, height: 44, showsRestingCircle: true) {
-                    RecorderInputGlyph(on: "speaker.wave.2.fill", off: "speaker.slash.fill", enabled: model.configuration.recordsSystemAudio)
-                } panel: { RecorderInputPopover(model: model, kind: .systemAudio) }
-            }
-            .firstUseTourTarget("recorder.inputs", in: .recorder, highlight: .recorderInputs)
+            rightMainControls
 
-            Rectangle()
-                .fill(RecorderStyle.line)
-                .frame(width: 1, height: 18)
-                .padding(.horizontal, 3)
-                .accessibilityHidden(true)
+            divider(horizontalPadding: 8)
 
-            RecorderPopoverButton(id: "destination", title: "保存与录制配置", width: 44, height: 44, panelWidth: 300, showsRestingCircle: true) {
-                Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(RecorderStyle.muted)
-                    .frame(width: 44, height: 44)
-            } panel: { RecorderSavePopover(model: model) }
-            .firstUseTourTarget("recorder.save", in: .recorder, highlight: .rounded(22))
+            moreButton
         }
-        .padding(.horizontal, 8)
-        .frame(height: 56)
+        // 外高 62pt（圆角半径 31），两端 36pt 圆钮距左右边缘 13pt 形成绝对同心圆。
+        .padding(.horizontal, 13)
+        .frame(height: 62)
         .foregroundStyle(RecorderStyle.ink)
         .firstUseTour(.recorder, enabled: model.phase == .setup && !model.showsRequiredPermissionGate
             && !model.isQuickRecordingPending && activeSource == nil)
+    }
+
+    private var dismissButton: some View {
+        RecorderNativeActionButton(
+            accessibilityLabel: appLocalized("收起控制条"),
+            accessibilityIdentifier: "recorder.dismiss",
+            width: Self.endcapSize,
+            height: Self.endcapSize,
+            cornerRadius: Self.endcapSize / 2,
+            highlightOpacity: 0.06,
+            action: { WindowCoordinator.hideRecorderPanel() }
+        ) {
+            Image(systemName: "xmark")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(RecorderStyle.muted)
+                .frame(width: Self.endcapSize, height: Self.endcapSize)
+                .background(RecorderStyle.silver, in: Circle())
+        }
+        .help(appLocalized("收起控制条（可从菜单栏重新打开）"))
+    }
+
+    private var moreButton: some View {
+        RecorderPopoverButton(
+            id: "destination",
+            title: "保存与录制配置",
+            width: Self.endcapSize,
+            height: Self.endcapSize,
+            panelWidth: 300,
+            showsRestingCircle: true
+        ) {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(RecorderStyle.muted)
+                .frame(width: Self.endcapSize, height: Self.endcapSize)
+        } panel: { RecorderSavePopover(model: model) }
+        .firstUseTourTarget("recorder.save", in: .recorder, highlight: .rounded(18))
     }
 
     private var sourceTriggers: some View {
@@ -65,16 +82,100 @@ struct RecorderSetupSurface: View {
                 RecorderSourceTriggerButton(
                     source: source,
                     title: Self.label(for: source),
-                    width: Self.segmentWidth,
+                    width: Self.itemSize,
+                    height: Self.itemSize,
+                    cornerRadius: Self.itemCornerRadius,
                     isActive: activeSource == source,
                     action: { trigger(source) }
                 )
             }
         }
-        .padding(4)
-        .background(RecorderStyle.well, in: Capsule())
         .accessibilityElement(children: .contain)
         .accessibilityLabel(appLocalized("录制范围"))
+    }
+
+    private var rightMainControls: some View {
+        HStack(spacing: 2) {
+            HStack(spacing: 2) {
+                RecorderPopoverButton(
+                    id: "microphone",
+                    title: "麦克风",
+                    width: Self.itemSize,
+                    height: Self.itemSize,
+                    cornerRadius: Self.itemCornerRadius
+                ) {
+                    RecorderStackedItem(title: "麦克风", active: model.configuration.recordsMicrophone) {
+                        RecorderMicrophoneGlyph(
+                            meter: model.microphoneInputLevel,
+                            enabled: model.configuration.recordsMicrophone,
+                            iconSize: 15,
+                            ringSize: 22
+                        )
+                    }
+                } panel: { RecorderInputPopover(model: model, kind: .microphone) }
+
+                RecorderPopoverButton(
+                    id: "camera",
+                    title: "摄像头",
+                    width: Self.itemSize,
+                    height: Self.itemSize,
+                    cornerRadius: Self.itemCornerRadius
+                ) {
+                    RecorderStackedItem(title: "摄像头", active: model.configuration.recordsCamera) {
+                        RecorderInputGlyph(
+                            on: "video.fill",
+                            off: "video.slash.fill",
+                            enabled: model.configuration.recordsCamera,
+                            size: 15,
+                            frameSize: 22
+                        )
+                    }
+                } panel: { RecorderInputPopover(model: model, kind: .camera) }
+
+                RecorderPopoverButton(
+                    id: "system-audio",
+                    title: "系统声音",
+                    width: Self.itemSize,
+                    height: Self.itemSize,
+                    cornerRadius: Self.itemCornerRadius
+                ) {
+                    RecorderStackedItem(title: "系统声", active: model.configuration.recordsSystemAudio) {
+                        RecorderInputGlyph(
+                            on: "speaker.wave.2.fill",
+                            off: "speaker.slash.fill",
+                            enabled: model.configuration.recordsSystemAudio,
+                            size: 15,
+                            frameSize: 22
+                        )
+                    }
+                } panel: { RecorderInputPopover(model: model, kind: .systemAudio) }
+            }
+            .firstUseTourTarget("recorder.inputs", in: .recorder, highlight: .recorderInputs)
+
+            RecorderPopoverButton(
+                id: "projects",
+                title: "项目",
+                width: Self.itemSize,
+                height: Self.itemSize,
+                panelWidth: 280,
+                cornerRadius: Self.itemCornerRadius
+            ) {
+                RecorderStackedItem(title: "项目", active: true, mutedWhenActive: true) {
+                    Image(systemName: "folder")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(RecorderStyle.ink.opacity(0.82))
+                        .frame(width: 22, height: 22)
+                }
+            } panel: { RecorderProjectsPopover(model: model) }
+        }
+    }
+
+    private func divider(horizontalPadding: CGFloat) -> some View {
+        Rectangle()
+            .fill(RecorderStyle.line)
+            .frame(width: 1, height: 22)
+            .padding(.horizontal, horizontalPadding)
+            .accessibilityHidden(true)
     }
 
     private func trigger(_ source: CaptureSource) {
@@ -97,43 +198,72 @@ struct RecorderSetupSurface: View {
     }
 }
 
+private struct RecorderStackedItem<Icon: View>: View {
+    let title: String
+    let active: Bool
+    var mutedWhenActive = false
+    @ViewBuilder let icon: () -> Icon
+
+    var body: some View {
+        VStack(spacing: 3) {
+            icon()
+            Text(appLocalized(title))
+                .font(.appUI(size: 10.5, weight: active && !mutedWhenActive ? .semibold : .medium))
+                .foregroundStyle(
+                    active
+                        ? (mutedWhenActive ? RecorderStyle.muted : RecorderStyle.ink)
+                        : RecorderStyle.faint
+                )
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 private struct RecorderSourceTriggerButton: View {
     let source: CaptureSource
     let title: String
     let width: CGFloat
+    let height: CGFloat
+    let cornerRadius: CGFloat
     let isActive: Bool
     let action: () -> Void
-    @State private var hovered = false
+    @State private var pressed = false
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                RecorderModeGlyph(mode: source, size: 15)
+        ZStack {
+            VStack(spacing: 4) {
+                RecorderModeGlyph(mode: source, size: 17)
                 Text(appLocalized(title))
-                    .font(.appUI(size: 11, weight: isActive ? .semibold : .medium))
+                    .font(.appUI(size: 10.5, weight: isActive ? .semibold : .medium))
+                    .lineLimit(1)
                     .fixedSize()
             }
-            .foregroundStyle(isActive || hovered ? RecorderStyle.ink : RecorderStyle.muted)
-            .frame(width: width, height: 36)
+            .foregroundStyle(isActive ? RecorderStyle.ink : RecorderStyle.ink.opacity(0.78))
+            .frame(width: width, height: height)
             .background {
                 if isActive {
-                    Capsule().fill(RecorderStyle.selection)
-                } else if hovered {
-                    Capsule().fill(RecorderStyle.selection.opacity(0.55))
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(RecorderStyle.selection)
                 }
             }
-            .contentShape(Capsule())
+            .modifier(RecorderPressFeedback(isPressed: pressed, cornerRadius: cornerRadius))
+            .accessibilityHidden(true)
+
+            RecorderActionTrigger(
+                action: action,
+                accessibilityLabel: title,
+                accessibilityIdentifier: RecorderCaptureSourceAccessibilityID.value(for: source),
+                cornerRadius: cornerRadius,
+                highlightOpacity: isActive ? 0.03 : 0.055,
+                onPressChange: { pressed = $0 }
+            )
         }
-        .buttonStyle(RecorderPlainPressButtonStyle(cornerRadius: 18))
-        .appButtonKeyboardFocus(in: Capsule())
-        .onHover { value in
-            withAnimation(RecorderMotion.fade) { hovered = value }
-        }
+        .frame(width: width, height: height)
         .animation(RecorderMotion.quick, value: isActive)
         .help(appLocalized(isActive ? "再次点击退出当前选择" : Self.helpText(for: source)))
-        .accessibilityLabel(appLocalized(title))
         .accessibilityAddTraits(isActive ? .isSelected : [])
-        .accessibilityIdentifier(RecorderCaptureSourceAccessibilityID.value(for: source))
     }
 
     private static func helpText(for source: CaptureSource) -> String {
@@ -192,13 +322,14 @@ struct RecorderInputGlyph: View {
     let off: String
     var enabled = true
     var size: CGFloat = 16
+    var frameSize: CGFloat = 44
 
     var body: some View {
         Image(systemName: enabled ? on : off)
             .font(.system(size: size, weight: .medium))
             .foregroundStyle(enabled ? RecorderStyle.ink : RecorderStyle.faint)
             .contentTransition(.symbolEffect(.replace))
-            .frame(width: 44, height: 44)
+            .frame(width: frameSize, height: frameSize)
             .animation(RecorderMotion.quick, value: enabled)
     }
 }
@@ -208,19 +339,21 @@ struct RecorderInputGlyph: View {
 struct RecorderMicrophoneGlyph: View {
     @ObservedObject var meter: LiveMicrophoneLevelState
     var enabled: Bool
+    var iconSize: CGFloat = 16
+    var ringSize: CGFloat = 30
 
     var body: some View {
         let level = enabled ? min(max(meter.value, 0), 1) : 0
         ZStack {
             Circle()
                 .strokeBorder(RecorderStyle.mint, lineWidth: 1.5)
-                .frame(width: 30, height: 30)
-                .scaleEffect(0.78 + 0.34 * level)
+                .frame(width: ringSize, height: ringSize)
+                .scaleEffect(0.78 + 0.30 * level)
                 .opacity(min(1, level * 4))
                 .animation(RecorderMotion.reduces ? nil : .spring(response: 0.2, dampingFraction: 0.62), value: level)
-            RecorderInputGlyph(on: "mic.fill", off: "mic.slash.fill", enabled: enabled)
+            RecorderInputGlyph(on: "mic.fill", off: "mic.slash.fill", enabled: enabled, size: iconSize, frameSize: ringSize)
         }
-        .frame(width: 44, height: 44)
+        .frame(width: ringSize, height: ringSize)
         .accessibilityLabel(appLocalized("输入电平"))
         .accessibilityValue("\(Int(meter.value * 100))%")
     }

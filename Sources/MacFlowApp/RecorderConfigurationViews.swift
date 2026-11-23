@@ -29,10 +29,15 @@ struct RecorderInputPopover: View {
     var body: some View {
         RecorderPopoverSurface {
             VStack(alignment: .leading, spacing: 4) {
-                Toggle(appLocalized(title), isOn: enabled)
-                    .toggleStyle(RecorderInputToggleStyle(title: appLocalized(title)))
-                    .font(.appUI(size: 15, weight: .semibold))
-                    .padding(.horizontal, 10).frame(height: 40)
+                Toggle(isOn: enabled) {
+                    Text(appLocalized(title))
+                        .font(.appUI(size: 15, weight: .semibold))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .tint(RecorderStyle.switchTint)
+                .padding(.horizontal, 10).frame(height: 40)
                 switch kind {
                 case .microphone: microphone
                 case .camera: camera
@@ -368,6 +373,53 @@ struct RecorderSavePopover: View {
     private func projectAction(_ title: String, symbol: String, enabled: Bool = true, action: @escaping @MainActor () -> Void) -> some View {
         RecorderSaveActionRow(title: title, symbol: symbol, enabled: enabled, showsChevron: false) {
             RecorderPopoverPresenter.shared.dismissAndPerform(action)
+        }
+    }
+}
+
+struct RecorderProjectsPopover: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        RecorderPopoverSurface(width: 280) {
+            VStack(alignment: .leading, spacing: 2) {
+                if !model.recoverableProjects.isEmpty {
+                    RecorderSaveActionRow(title: "恢复中断录制", symbol: "arrow.counterclockwise", showsChevron: false) {
+                        RecorderPopoverPresenter.shared.dismissAndPerform { model.recoverMostRecentProject() }
+                    }
+                    Rectangle().fill(RecorderStyle.line).frame(height: 1).padding(.horizontal, 8).padding(.vertical, 5)
+                }
+
+                Text(appLocalized("最近项目"))
+                    .font(.appUI(size: 11.5, weight: .medium))
+                    .foregroundStyle(RecorderStyle.muted)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 2)
+                    .padding(.bottom, 4)
+
+                if model.recentProjects.isEmpty {
+                    Text(appLocalized("暂无最近项目"))
+                        .font(.appUI(size: 12.5))
+                        .foregroundStyle(RecorderStyle.faint)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                } else {
+                    ForEach(Array(model.recentProjects.prefix(5)), id: \.self) { url in
+                        let name = url.deletingPathExtension().lastPathComponent
+                        RecorderChoiceRow(title: name, selected: false, isAlternative: false) {
+                            RecorderPopoverPresenter.shared.dismissAndPerform {
+                                model.openProject(at: url)
+                            }
+                        }
+                    }
+                }
+
+                Rectangle().fill(RecorderStyle.line).frame(height: 1).padding(.horizontal, 8).padding(.vertical, 5)
+
+                RecorderSaveActionRow(title: "打开项目…", symbol: "tray.full", showsChevron: false) {
+                    RecorderPopoverPresenter.shared.dismissAndPerform { model.openProjectPicker() }
+                }
+            }
         }
     }
 }

@@ -14,6 +14,8 @@ final class RecorderPopoverPresenter {
     private var observers: [NSObjectProtocol] = []
     // 按钮比控制条外缘内缩约 6 pt，18 pt 定位间距留下约 12 pt 可见空隙。
     private static let gap: CGFloat = 18
+    // 与控制条保持一致的 22 pt 透明阴影画布，关闭系统默认窗框硬边。
+    private static let shadowInset: CGFloat = 22
 
     func toggle(id: String, anchor: NSView, content: AnyView, width: CGFloat) {
         if identifier == id { dismiss(); return }
@@ -23,26 +25,30 @@ final class RecorderPopoverPresenter {
         let visible = screen.visibleFrame.insetBy(dx: 12, dy: 12)
         let initialPlacement = Self.placement(height: 300, anchor: anchorRect, visible: visible)
         let sizing = RecorderPopoverSizing(height: initialPlacement.height)
-        let host = NSHostingController(rootView: RecorderPopoverViewport(content: content, width: width, sizing: sizing) { [weak self] height in
+        let cardX = min(max(anchorRect.midX - width / 2, visible.minX), visible.maxX - width)
+        let host = NSHostingController(rootView: RecorderPopoverViewport(
+            content: content,
+            width: width,
+            shadowInset: Self.shadowInset,
+            sizing: sizing
+        ) { [weak self] height in
             // 首次测量可能早于 panel 注册，延到下一轮主线程再应用。
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.identifier == id, let panel = self.panel else { return }
                 let placement = Self.placement(height: height, anchor: anchorRect, visible: visible)
-                guard abs(panel.frame.height - placement.height) > 1 ||
-                      abs(panel.frame.minY - placement.y) > 1 else { return }
+                let targetFrame = Self.panelFrame(x: cardX, y: placement.y, width: width, height: placement.height)
+                guard abs(panel.frame.height - targetFrame.height) > 1 ||
+                      abs(panel.frame.minY - targetFrame.minY) > 1 else { return }
                 sizing.height = placement.height
-                panel.setFrame(NSRect(x: panel.frame.minX, y: placement.y, width: width,
-                                      height: placement.height), display: true)
-                panel.invalidateShadow()
+                panel.setFrame(targetFrame, display: true)
             }
         }.appControlFocusAppearance())
-        let x = min(max(anchorRect.midX - width / 2, visible.minX), visible.maxX - width)
-        let frame = NSRect(x: x, y: initialPlacement.y, width: width, height: initialPlacement.height)
+        let frame = Self.panelFrame(x: cardX, y: initialPlacement.y, width: width, height: initialPlacement.height)
         let panel = RecorderConfigurationPanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         panel.setFrame(frame, display: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false
         panel.appearance = nil
         panel.level = NSWindow.Level(rawValue: owner.level.rawValue + 1)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -56,10 +62,15 @@ final class RecorderPopoverPresenter {
         animateRecorderOverlayIn(panel)
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self, weak panel] event in
             if event.type == .keyDown, event.keyCode == 53 { self?.dismiss(); return nil }
-            if event.type != .keyDown, event.window !== panel {
-                // Clicking the same trigger should close, not close then reopen.
-                if anchorRect.contains(NSEvent.mouseLocation) { self?.dismiss(); return nil }
-                self?.dismiss()
+            if event.type != .keyDown {
+                let mouse = NSEvent.mouseLocation
+                let visibleCard = panel?.frame.insetBy(dx: Self.shadowInset, dy: Self.shadowInset)
+                let insideCard = event.window === panel && visibleCard?.contains(mouse) == true
+                if !insideCard {
+                    // Clicking the same trigger should close, not close then reopen.
+                    if anchorRect.contains(mouse) { self?.dismiss(); return nil }
+                    self?.dismiss()
+                }
             }
             return event
         }
@@ -71,6 +82,15 @@ final class RecorderPopoverPresenter {
                 MainActor.assumeIsolated { self?.dismiss() }
             })
         }
+    }
+
+    private static func panelFrame(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) -> NSRect {
+        NSRect(
+            x: x - shadowInset,
+            y: y - shadowInset,
+            width: width + shadowInset * 2,
+            height: height + shadowInset * 2
+        )
     }
 
     private static func placement(height: CGFloat, anchor: NSRect, visible: NSRect) -> (y: CGFloat, height: CGFloat) {
@@ -118,6 +138,7 @@ private final class RecorderPopoverSizing: ObservableObject {
 private struct RecorderPopoverViewport: View {
     let content: AnyView
     let width: CGFloat
+    let shadowInset: CGFloat
     @ObservedObject var sizing: RecorderPopoverSizing
     let onResize: (CGFloat) -> Void
     var body: some View {
@@ -131,7 +152,8 @@ private struct RecorderPopoverViewport: View {
         .scrollIndicators(.automatic)
         .frame(width: width, height: sizing.height)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .recorderSurface(radius: 18)
+        .recorderSurface(radius: 18, castsShadow: true)
+        .padding(shadowInset)
     }
 }
 
@@ -147,10 +169,13 @@ struct RecorderPopoverButton<Label: View, Panel: View>: View {
     let height: CGFloat
     var panelWidth: CGFloat = 290
     var showsRestingCircle = false
+    var cornerRadius: CGFloat? = nil
     @ViewBuilder let label: () -> Label
     @ViewBuilder let panel: () -> Panel
     @State private var pressed = false
-    private var cornerRadius: CGFloat { width == height ? height / 2 : EditorInterfaceRadius.group }
+    private var resolvedCornerRadius: CGFloat {
+        cornerRadius ?? (width == height ? height / 2 : EditorInterfaceRadius.group)
+    }
     var body: some View {
         ZStack {
             label()
@@ -160,10 +185,10 @@ struct RecorderPopoverButton<Label: View, Panel: View>: View {
                         Circle().fill(RecorderStyle.silver)
                     }
                 }
-                .modifier(RecorderPressFeedback(isPressed: pressed, cornerRadius: cornerRadius))
+                .modifier(RecorderPressFeedback(isPressed: pressed, cornerRadius: resolvedCornerRadius))
                 .accessibilityHidden(true)
             RecorderPopoverTrigger(id: id, title: title, content: AnyView(panel()), panelWidth: panelWidth,
-                                   cornerRadius: cornerRadius,
+                                   cornerRadius: resolvedCornerRadius,
                                    onPressChange: { pressed = $0 })
         }
         .frame(width: width, height: height)

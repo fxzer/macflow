@@ -16,25 +16,33 @@ enum RecorderStyle {
     static let baseNSColor = adaptive(
         NSColor(calibratedRed: 0.992, green: 0.992, blue: 0.996, alpha: 1),
         NSColor(calibratedRed: 0.063, green: 0.065, blue: 0.072, alpha: 1))
+    static let glassTintNSColor = adaptive(
+        NSColor(calibratedWhite: 0.985, alpha: 0.22),
+        NSColor(calibratedRed: 0.08, green: 0.085, blue: 0.098, alpha: 0.28))
     static let canvasNSColor = adaptive(
         NSColor(calibratedRed: 0.925, green: 0.929, blue: 0.937, alpha: 1),
         NSColor(calibratedRed: 0.028, green: 0.029, blue: 0.033, alpha: 1))
     static let ink = Color(nsColor: inkNSColor)
     static let chrome = Color(nsColor: chromeNSColor)
-    static let muted = Color(nsColor: adaptive(NSColor(white: 0.36, alpha: 1), NSColor(white: 1, alpha: 0.56)))
-    static let faint = Color(nsColor: adaptive(NSColor(white: 0.50, alpha: 1), NSColor(white: 1, alpha: 0.32)))
+    static let muted = Color(nsColor: adaptive(NSColor(white: 0.30, alpha: 1), NSColor(white: 1, alpha: 0.60)))
+    static let faint = Color(nsColor: adaptive(NSColor(white: 0.46, alpha: 1), NSColor(white: 1, alpha: 0.34)))
     /// Live indicators retain green; text/icons use a darker green on paper.
     static let mint = Color(red: 0.30, green: 0.85, blue: 0.55)
+    /// 全站原生 Toggle(.switch) 统一清爽绿，浅/深色自适应。
+    static let switchTint = Color(nsColor: adaptive(
+        NSColor(calibratedRed: 0.16, green: 0.77, blue: 0.47, alpha: 1),
+        NSColor(calibratedRed: 0.20, green: 0.84, blue: 0.52, alpha: 1)))
     static let positiveInk = Color(nsColor: adaptive(
         NSColor(calibratedRed: 0.10, green: 0.46, blue: 0.28, alpha: 1),
         NSColor(calibratedRed: 0.30, green: 0.85, blue: 0.55, alpha: 1)))
     static let mintWash = mint.opacity(0.18)
-    static let silver = chrome.opacity(0.06)
-    static let well = chrome.opacity(0.08)
-    static let selectionNSColor = adaptive(.black.withAlphaComponent(0.075), .white.withAlphaComponent(0.14))
+    static let silver = chrome.opacity(0.065)
+    static let well = chrome.opacity(0.085)
+    static let selectionNSColor = adaptive(.black.withAlphaComponent(0.085), .white.withAlphaComponent(0.15))
     static let selection = Color(nsColor: selectionNSColor)
-    static let line = chrome.opacity(0.09)
-    static let lift = Color(nsColor: adaptive(.black.withAlphaComponent(0.14), .black.withAlphaComponent(0.4)))
+    static let line = chrome.opacity(0.10)
+    static let lift = Color(nsColor: adaptive(.black.withAlphaComponent(0.13), .black.withAlphaComponent(0.38)))
+    static let contactShadow = Color(nsColor: adaptive(.black.withAlphaComponent(0.06), .black.withAlphaComponent(0.22)))
     static let recording = Color(red: 1.0, green: 0.27, blue: 0.23)
     static let destructiveInk = Color(nsColor: adaptive(
         NSColor(calibratedRed: 0.76, green: 0.16, blue: 0.13, alpha: 1),
@@ -43,14 +51,16 @@ enum RecorderStyle {
         NSColor(calibratedRed: 0.55, green: 0.34, blue: 0.08, alpha: 1),
         NSColor(calibratedRed: 0.95, green: 0.68, blue: 0.28, alpha: 1)))
     static let base = Color(nsColor: baseNSColor)
+    static let glassTint = Color(nsColor: glassTintNSColor)
     // Small controls sit over arbitrary camera/recording pixels. Their own
     // contrasting backdrop adapts; the media itself is never recoloured.
     static let mediaOverlay = Color(nsColor: adaptive(NSColor(white: 0.99, alpha: 0.94), .black.withAlphaComponent(0.55)))
     static let mediaInk = Color(nsColor: adaptive(NSColor(white: 0.1, alpha: 1), .white))
     static let primaryFill = Color(nsColor: adaptive(NSColor(white: 0.12, alpha: 1), .white))
     static let onPrimary = Color(nsColor: adaptive(.white, NSColor(white: 0.08, alpha: 1)))
-    static let edgeTop = Color(nsColor: adaptive(.white, .white.withAlphaComponent(0.17)))
-    static let edgeBottom = Color(nsColor: adaptive(.white.withAlphaComponent(0.72), .white.withAlphaComponent(0.04)))
+    static let edgeTop = Color(nsColor: adaptive(.white.withAlphaComponent(0.75), .white.withAlphaComponent(0.22)))
+    static let edgeBottom = Color(nsColor: adaptive(.white.withAlphaComponent(0.14), .white.withAlphaComponent(0.04)))
+    static let outerHairline = Color(nsColor: adaptive(.clear, .white.withAlphaComponent(0.10)))
 }
 
 /// Shared timing. Shapes travel on a soft spring; content follows a beat later
@@ -80,19 +90,74 @@ struct RecorderSurface: ViewModifier {
     }
 }
 
+/// Adaptive frosted glass surface: genuine behind-window blur with minimal tint,
+/// soft specular rim without harsh dark outline, and layered floating shadows.
 struct RecorderSurfaceShape: View {
     let radius: CGFloat
     var castsShadow = false
+
     var body: some View {
-        RoundedRectangle(cornerRadius: radius, style: .continuous)
-            .fill(RecorderStyle.base)
-            .shadow(color: RecorderStyle.lift.opacity(castsShadow ? 0.85 : 0), radius: 22, y: 10)
-            .overlay {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(LinearGradient(colors: [RecorderStyle.edgeTop, RecorderStyle.edgeBottom],
-                                                 startPoint: .top, endPoint: .bottom), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        ZStack {
+            RecorderBackdropBlurView(cornerRadius: radius)
+            shape.fill(RecorderStyle.glassTint)
+        }
+        .clipShape(shape)
+        .overlay {
+            // 柔和内高光折射边（浅色不画黑灰外框，深色保留极淡冷银收边）
+            shape
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [RecorderStyle.edgeTop, RecorderStyle.edgeBottom],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 0.75
+                )
+                .allowsHitTesting(false)
+        }
+        .overlay {
+            shape
+                .strokeBorder(RecorderStyle.outerHairline, lineWidth: 0.5)
+                .allowsHitTesting(false)
+        }
+        .shadow(
+            color: castsShadow ? RecorderStyle.contactShadow : .clear,
+            radius: castsShadow ? 3 : 0,
+            y: castsShadow ? 1.5 : 0
+        )
+        .shadow(
+            color: castsShadow ? RecorderStyle.lift : .clear,
+            radius: castsShadow ? 13 : 0,
+            y: castsShadow ? 5 : 0
+        )
+    }
+}
+
+private struct RecorderBackdropBlurView: NSViewRepresentable {
+    let cornerRadius: CGFloat
+
+    func makeNSView(context: Context) -> NonInteractiveVisualEffectView {
+        let view = NonInteractiveVisualEffectView()
+        view.material = .hudWindow
+        view.blendingMode = .behindWindow
+        view.state = .active
+        view.isEmphasized = false
+        view.wantsLayer = true
+        view.layer?.cornerCurve = .continuous
+        view.layer?.cornerRadius = cornerRadius
+        view.layer?.masksToBounds = true
+        return view
+    }
+
+    func updateNSView(_ nsView: NonInteractiveVisualEffectView, context: Context) {
+        if nsView.layer?.cornerRadius != cornerRadius {
+            nsView.layer?.cornerRadius = cornerRadius
+        }
+    }
+
+    final class NonInteractiveVisualEffectView: NSVisualEffectView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
 

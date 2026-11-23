@@ -52,13 +52,43 @@ final class RecorderMenuButtonNSView: NSButton {
     private var keyboardFocusObservation: AnyCancellable?
     private var tracksKeyboardFocus = false
     private var hasNativeFocus = false
-    // Artwork belongs to SwiftUI; AppKit owns first-click and mouse tracking only.
+    // Artwork belongs to SwiftUI; AppKit owns first-click, drag-vs-click disambiguation, and hover tracking.
     override func draw(_ dirtyRect: NSRect) {}
+    override var mouseDownCanMoveWindow: Bool { false }
     override func mouseDown(with event: NSEvent) {
-        guard isEnabled else { return }
+        guard isEnabled, let window else { return }
+        let startLocation = NSEvent.mouseLocation
+        let dragThreshold: CGFloat = 4
         onPressChange?(true)
-        defer { onPressChange?(false) }
-        super.mouseDown(with: event)
+        var didStartDrag = false
+        var shouldTriggerAction = false
+
+        while let nextEvent = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            if nextEvent.type == .leftMouseDragged {
+                let current = NSEvent.mouseLocation
+                let distance = hypot(current.x - startLocation.x, current.y - startLocation.y)
+                if distance >= dragThreshold {
+                    didStartDrag = true
+                    onPressChange?(false)
+                    setHoverAppearance(false)
+                    NotificationCenter.default.post(name: Self.hoverDidChange, object: self)
+                    window.performDrag(with: event)
+                    break
+                }
+                let localPoint = convert(nextEvent.locationInWindow, from: nil)
+                onPressChange?(bounds.contains(localPoint))
+            } else if nextEvent.type == .leftMouseUp {
+                let localPoint = convert(nextEvent.locationInWindow, from: nil)
+                shouldTriggerAction = bounds.contains(localPoint)
+                break
+            }
+        }
+
+        onPressChange?(false)
+        NotificationCenter.default.post(name: Self.hoverDidChange, object: self)
+        if !didStartDrag, shouldTriggerAction {
+            sendAction(action, to: target)
+        }
     }
 
     var hoverCornerRadius: CGFloat = 10 {
@@ -246,16 +276,15 @@ final class RecorderMenuButtonNSView: NSButton {
 
     private func setHoverAppearance(_ hovering: Bool) {
         let targetColor = hovering && isEnabled
-            // The hover wash is light on the dark glass, and a little stronger
-            // than it was on white so it reads at the same strength.
-            ? RecorderStyle.chromeNSColor.withAlphaComponent(hoverHighlightOpacity * 1.6).cgColor
+            ? RecorderStyle.chromeNSColor.withAlphaComponent(hoverHighlightOpacity * 1.4).cgColor
             : NSColor.clear.cgColor
         guard layer?.backgroundColor != targetColor else { return }
 
+        layer?.removeAnimation(forKey: "recorderMenuHover")
         let animation = CABasicAnimation(keyPath: "backgroundColor")
         animation.fromValue = layer?.presentation()?.backgroundColor ?? layer?.backgroundColor
         animation.toValue = targetColor
-        animation.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.14
+        animation.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.12
         animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
         layer?.add(animation, forKey: "recorderMenuHover")
         layer?.backgroundColor = targetColor

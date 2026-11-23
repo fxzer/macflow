@@ -584,7 +584,7 @@ enum RecorderPanelPolicy {
     static let styleMask: NSWindow.StyleMask = [.borderless]
     /// Bootstrap sizes only. The localized content reports its intrinsic size;
     /// shadow drawing is owned by AppKit and needs no transparent canvas.
-    static let setupSize = NSSize(width: 516, height: 56)
+    static let setupSize = NSSize(width: 561, height: 62)
     static let progressSize = NSSize(width: 240, height: 48)
     static let savedFrameKey = "recorder.panel.last-frame"
 
@@ -1025,10 +1025,9 @@ final class RecorderPanel: NSPanel {
     private lazy var pointerRegion = RecorderPanelPointerRegion(window: self)
 
     func refreshSurfaceShadow() {
-        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        guard hasShadow != isDark else { return }
-        hasShadow = isDark
-        invalidateShadow()
+        // 关闭系统窗口默认阴影，避免 macOS 在浅色毛玻璃透明窗口外强行绘制深灰硬边；
+        // 柔和双层悬浮投影由 RecorderSurfaceShape 在预留透明画布内绘制。
+        if hasShadow { hasShadow = false }
     }
 
     func setPointerInteractionEnabled(_ enabled: Bool) {
