@@ -7,7 +7,6 @@ import SwiftUI
 @MainActor
 final class MacFlowApplicationDelegate: NSObject,
     NSApplicationDelegate,
-    NSMenuDelegate,
     NSMenuItemValidation {
     private var model: AppModel?
     /// Finder may deliver an `open urls` event before
@@ -37,8 +36,7 @@ final class MacFlowApplicationDelegate: NSObject,
         // URL wins; otherwise the launch-time pending URL is drained.
         return (nil, incomingURL ?? pendingURL)
     }
-    private var statusItem: NSStatusItem?
-    private var statusPresentation: RecorderStatusPresentation?
+    private var statusMenuController: RecorderStatusMenuController?
     private let projectMediaMenuIdentifier = NSUserInterfaceItemIdentifier(
         "cn.laogou.macflow.project-media-menu"
     )
@@ -74,16 +72,18 @@ final class MacFlowApplicationDelegate: NSObject,
         if let url = launchOpen.immediate {
             model.requestOpenProject(at: url)
         }
-        installStatusItem()
+        statusMenuController = RecorderStatusMenuController(
+            model: model,
+            onOpenSettings: { [weak self] in self?.settingsWindowController.show() },
+            onOpenFirstLaunchGuide: { WindowCoordinator.showFirstLaunchGuide() },
+            onQuit: { [weak self] sender in self?.quitFromStatusItem(sender) }
+        )
         installSettingsShortcutMonitor()
         installKeyWindowMenuRefresh()
         languageBinding = AppLanguageBinding { [weak self] in
             guard let self else { return }
             self.refreshMainMenuBindings()
-            if let menu = self.statusItem?.menu { self.rebuildStatusMenu(menu) }
-            self.statusItem?.button?.setAccessibilityLabel(
-                String(format: appLocalized("%@菜单"), AppIdentity.displayName)
-            )
+            self.statusMenuController?.refreshLocalization()
         }
         AppUpdateController.shared.startIfEligible()
         DispatchQueue.main.async { [weak self] in
@@ -176,11 +176,8 @@ final class MacFlowApplicationDelegate: NSObject,
         WindowCoordinator.shutdown()
         model?.shutdownForApplicationTermination()
         model = nil
-        statusPresentation = nil
-        if let statusItem {
-            NSStatusBar.system.removeStatusItem(statusItem)
-            self.statusItem = nil
-        }
+        statusMenuController?.invalidate()
+        statusMenuController = nil
     }
 
     /// macOS already places NSDocumentController's recent files above this
@@ -230,161 +227,8 @@ final class MacFlowApplicationDelegate: NSObject,
         model?.openProjectPicker()
     }
 
-    @objc private func openRecentProject(_ sender: NSMenuItem) {
-        guard let path = sender.representedObject as? String else { return }
-        // URL routing keeps a live take separate and safely saves editor switches.
-        WindowCoordinator.prepareExternalProjectPresentation()
-        model?.requestOpenProject(at: URL(fileURLWithPath: path, isDirectory: true))
-    }
-
-    private func installStatusItem() {
-        guard statusItem == nil else { return }
-        let applicationName = AppIdentity.displayName
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let button = item.button {
-            button.image = RecorderStatusIcon.app.image
-            button.imageScaling = .scaleProportionallyDown
-            button.imagePosition = .imageOnly
-            button.toolTip = applicationName
-            button.setAccessibilityLabel(
-                String(format: appLocalized("%@菜单"), applicationName)
-            )
-        }
-
-        let menu = NSMenu(title: applicationName)
-        menu.delegate = self
-        item.menu = menu
-        statusItem = item
-        if let model { statusPresentation = RecorderStatusPresentation(item: item, model: model) }
-        rebuildStatusMenu(menu)
-    }
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        guard menu === statusItem?.menu else { return }
-        rebuildStatusMenu(menu)
-    }
-
-    private func rebuildStatusMenu(_ menu: NSMenu) {
-        menu.removeAllItems()
-        statusPresentation?.appendRecordingControls(to: menu)
-
-        let showApp = NSMenuItem(
-            title: WindowCoordinator.currentWindowActionTitle(),
-            action: #selector(showCurrentWindowFromStatusItem(_:)),
-            keyEquivalent: ""
-        )
-        showApp.target = self
-        menu.addItem(showApp)
-
-        let recentRoot = NSMenuItem(
-            title: appLocalized("最近项目"),
-            action: nil,
-            keyEquivalent: ""
-        )
-        let recentMenu = NSMenu(title: appLocalized("最近项目"))
-        let summaries = ProjectStore.recentProjectSummaries(limit: 8)
-        if summaries.isEmpty {
-            recentMenu.addItem(
-                NSMenuItem(
-                    title: appLocalized("暂无最近项目"),
-                    action: nil,
-                    keyEquivalent: ""
-                )
-            )
-        } else {
-            for summary in summaries {
-                let recentItem = NSMenuItem(
-                    title: summary.menuTitle,
-                    action: #selector(openRecentProject(_:)),
-                    keyEquivalent: ""
-                )
-                recentItem.target = self
-                recentItem.representedObject = summary.url.path
-                recentItem.toolTip = summary.url.path
-                recentMenu.addItem(recentItem)
-            }
-        }
-        recentRoot.submenu = recentMenu
-        menu.addItem(recentRoot)
-        menu.addItem(.separator())
-
-        let systemAudio = NSMenuItem(
-            title: appLocalized("系统声音"),
-            action: #selector(toggleDefaultSystemAudio(_:)),
-            keyEquivalent: ""
-        )
-        systemAudio.target = self
-        systemAudio.state = AppPreferences.isDefaultSystemAudioRecordingEnabled
-            ? .on : .off
-        systemAudio.isEnabled = canChangeRecordingAudioDefaults
-        menu.addItem(systemAudio)
-
-        let microphoneName = UserDefaults.standard.string(
-            forKey: CaptureDevicePreferenceKey.microphoneName
-        )
-        let microphone = NSMenuItem(
-            title: appLocalized("麦克风"),
-            action: #selector(toggleDefaultMicrophone(_:)),
-            keyEquivalent: ""
-        )
-        microphone.target = self
-        microphone.toolTip = microphoneName.map {
-            String(format: appLocalized("当前麦克风：%@"), $0)
-        }
-        microphone.state = AppPreferences.isDefaultMicrophoneRecordingEnabled
-            ? .on : .off
-        microphone.isEnabled = canChangeRecordingAudioDefaults
-        menu.addItem(microphone)
-        menu.addItem(.separator())
-
-        let settings = NSMenuItem(
-            title: appLocalized("偏好设置…"),
-            action: #selector(openSettingsFromStatusItem(_:)),
-            keyEquivalent: ","
-        )
-        settings.target = self
-        menu.addItem(settings)
-
-        let guide = NSMenuItem(
-            title: appLocalized("使用引导…"),
-            action: #selector(openFirstLaunchGuide(_:)),
-            keyEquivalent: ""
-        )
-        guide.target = self
-        guide.isEnabled = FirstLaunchGuideAccess.shared.isAvailable
-        menu.addItem(guide)
-        menu.addItem(.separator())
-
-        let quit = NSMenuItem(
-            title: appLocalized("退出"),
-            action: #selector(quitFromStatusItem(_:)),
-            keyEquivalent: "q"
-        )
-        quit.target = self
-        menu.addItem(quit)
-    }
-
     @objc private func showCurrentWindowFromStatusItem(_ sender: NSMenuItem) {
         WindowCoordinator.bringCurrentWindowFront()
-    }
-
-    private var canChangeRecordingAudioDefaults: Bool {
-        guard let phase = model?.phase else { return false }
-        return phase == .setup || phase == .editor
-    }
-
-    @objc private func toggleDefaultSystemAudio(_ sender: NSMenuItem) {
-        guard canChangeRecordingAudioDefaults else { return }
-        let enabled = !AppPreferences.isDefaultSystemAudioRecordingEnabled
-        model?.setDefaultSystemAudioRecordingEnabled(enabled)
-        sender.state = enabled ? .on : .off
-    }
-
-    @objc private func toggleDefaultMicrophone(_ sender: NSMenuItem) {
-        guard canChangeRecordingAudioDefaults else { return }
-        let enabled = !AppPreferences.isDefaultMicrophoneRecordingEnabled
-        model?.setDefaultMicrophoneRecordingEnabled(enabled)
-        sender.state = enabled ? .on : .off
     }
 
     @objc private func openSettingsFromStatusItem(_ sender: NSMenuItem) {
@@ -449,7 +293,7 @@ final class MacFlowApplicationDelegate: NSObject,
                 || $0.title.hasPrefix("退出")
         }) {
             quit.target = self
-            quit.title = String(format: appLocalized("退出%@"), AppIdentity.displayName)
+            quit.title = String(format: appLocalized("退出 %@"), AppIdentity.displayName)
             quit.action = #selector(quitFromStatusItem(_:))
             quit.keyEquivalent = "q"
             quit.keyEquivalentModifierMask = [.command]
@@ -679,6 +523,9 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
     private var contentPresentationRevision: UInt64 = 0
     private var selectionIsActive = false
     private var selectionSource: CaptureSource?
+    private var isApplyingProgrammaticFrame = false
+    private var userManuallyMovedDuringRecording = false
+    private var setupFrameBeforeAreaRecording: NSRect?
     private let transition = RecorderPanelTransition()
     private let logger = Logger(
         subsystem: "cn.laogou.macflow",
@@ -734,6 +581,46 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
             })
     }
 
+    private func applyFrame(_ frame: NSRect, display: Bool, animate: Bool = false) {
+        isApplyingProgrammaticFrame = true
+        panel.setFrame(frame, display: display, animate: animate)
+        isApplyingProgrammaticFrame = false
+    }
+
+    private func activeAreaAnchorFrame(
+        for phase: AppPhase,
+        layout: RecorderIslandLayout
+    ) -> NSRect? {
+        let isRecordingFlow = (phase == .setup && model.isQuickRecordingPending)
+            || phase == .preparing || phase == .recording || phase == .finishing
+        guard isRecordingFlow else { return nil }
+        let target = model.recordingRuns.active?.plan.target ?? model.captureSetup.target
+        let displayID: UInt32?
+        let selection: NormalizedRect?
+        if case let .area(id, _, rect) = target {
+            displayID = id
+            selection = rect
+        } else if model.project.capture.source == .area, let rect = model.project.capture.area {
+            displayID = model.project.capture.displayID
+            selection = rect
+        } else {
+            return nil
+        }
+        guard let selection,
+              let screen = AppKitCaptureDisplayResolver.resolveScreen(requestedID: displayID) else {
+            return nil
+        }
+        let areaRect = RecorderPanelPolicy.areaScreenRect(
+            selection: selection,
+            screenFrame: screen.frame
+        )
+        return RecorderPanelPolicy.frame(
+            aroundArea: areaRect,
+            layout: layout,
+            visibleFrame: screen.visibleFrame
+        )
+    }
+
     private func resizeContent(
         to requested: RecorderIslandLayout,
         for phase: AppPhase,
@@ -744,21 +631,25 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
                 recordsMicrophone: model.configuration.recordsMicrophone) != nil,
               let layout = RecorderPanelPolicy.measuredWindowLayout(requested) else { return }
         measuredWindowLayout = layout
-        let destination = RecorderPanelPolicy.frame(
-            centeredOn: panel.frame, layout: layout,
-            visibleFrame: panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
-        )
+        let destination = (userManuallyMovedDuringRecording
+            ? nil
+            : activeAreaAnchorFrame(for: phase, layout: layout))
+            ?? RecorderPanelPolicy.frame(
+                centeredOn: panel.frame, layout: layout,
+                visibleFrame: panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
+            )
         guard panel.frame != destination else { return }
         panel.contentMinSize = layout.canvasSize
         panel.contentMaxSize = layout.canvasSize
         // Preserve the host, focus, press state and current screen. This runs
         // only for real content size changes, never for pointer drag updates.
-        panel.setFrame(destination, display: true, animate: false)
+        applyFrame(destination, display: true, animate: false)
         panel.invalidateShadow()
         panel.refreshPointerInteraction()
     }
 
     func present(phase: AppPhase) {
+        let previousPhase = currentPhase
         let positionedFrame = hasPositionedPanel ? panel.frame : nil
         let phaseChanged = currentPhase != phase
         if phaseChanged {
@@ -789,7 +680,20 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
         }
         let layout = measuredWindowLayout ?? .compact(fallbackSize)
         let contentSize = layout.canvasSize
-        let keepsAnimationCanvas = phaseChanged && hasPositionedPanel && panel.isVisible
+
+        if phase == .setup && !model.isQuickRecordingPending {
+            userManuallyMovedDuringRecording = false
+        } else if previousPhase == .setup && (phase == .preparing || phase == .recording) {
+            userManuallyMovedDuringRecording = false
+        }
+
+        let areaDestination = userManuallyMovedDuringRecording
+            ? nil
+            : activeAreaAnchorFrame(for: phase, layout: layout)
+        if areaDestination != nil, setupFrameBeforeAreaRecording == nil, previousPhase == .setup {
+            setupFrameBeforeAreaRecording = positionedFrame ?? panel.frame
+        }
+        let keepsAnimationCanvas = phaseChanged && hasPositionedPanel && panel.isVisible && areaDestination == nil
 
         panel.level = CaptureWindowLevelPolicy.level(for: .recorderPanel(
             phase: phase,
@@ -812,7 +716,7 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
             let pointerScreen = NSScreen.screens.first { $0.frame.contains(pointer) }
                 ?? NSScreen.main ?? NSScreen.screens.first
             if let destinationScreen = pointerScreen {
-                panel.setFrame(
+                applyFrame(
                     RecorderPanelPolicy.frameForRequestedScreen(
                         savedFrame: savedFrame,
                         layout: layout,
@@ -826,15 +730,29 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
             hasPositionedPanel = true
         }
 
-        let destination = RecorderPanelPolicy.frame(
-            centeredOn: positionedFrame ?? panel.frame,
-            layout: layout,
-            visibleFrame: panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
-        )
+        let destination: NSRect
+        if let areaDestination {
+            destination = areaDestination
+        } else if phase == .setup, !model.isQuickRecordingPending, let restoredFrame = setupFrameBeforeAreaRecording {
+            setupFrameBeforeAreaRecording = nil
+            let restoredScreen = NSScreen.screens.first { !$0.frame.intersection(restoredFrame).isEmpty }
+                ?? panel.screen ?? NSScreen.main
+            destination = RecorderPanelPolicy.frame(
+                centeredOn: restoredFrame,
+                layout: layout,
+                visibleFrame: restoredScreen?.visibleFrame
+            )
+        } else {
+            destination = RecorderPanelPolicy.frame(
+                centeredOn: positionedFrame ?? panel.frame,
+                layout: layout,
+                visibleFrame: panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
+            )
+        }
 
         // Readiness updates are observed by the existing root. Replacing it
         // inside a zero-duration transaction interrupted press/selection state.
-        if phaseChanged || (phase != .recording && panel.frame.size != destination.size) {
+        if phaseChanged || areaDestination != nil || (phase != .recording && panel.frame.size != destination.size) {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             NSAnimationContext.runAnimationGroup { context in
@@ -843,7 +761,7 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
                 // Do not collapse to a phase's bootstrap frame before SwiftUI
                 // measures it and reserves space for the original size spring.
                 if !keepsAnimationCanvas {
-                    panel.setFrame(destination, display: false, animate: false)
+                    applyFrame(destination, display: false, animate: false)
                 }
                 if phaseChanged {
                     hostingView.rootView = makeRoot(for: phase)
@@ -905,33 +823,40 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
 
     func bringToFront(activating: Bool = true) {
         guard currentPhase != .editor, !hidesSetupForSelection else { return }
-        if !activating, !panel.isVisible, currentPhase == .setup, model.isQuickRecordingPending {
-            // 从隐藏态直接进入倒计时：重建紧凑尺寸画布，避免第一帧闪出宽设置条。
-            measuredWindowLayout = nil
-            contentPresentationRevision &+= 1
+        if !activating, currentPhase == .setup, model.isQuickRecordingPending {
             let compactSize = RecorderPanelPolicy.contentSize(
                 for: .setup,
                 recordsMicrophone: model.configuration.recordsMicrophone,
                 isCountdownPending: true
             ) ?? RecorderPanelPolicy.progressSize
-            let destination = RecorderPanelPolicy.frame(
-                centeredOn: panel.frame,
-                layout: .compact(compactSize),
-                visibleFrame: panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
-            )
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            panel.contentMinSize = compactSize
-            panel.contentMaxSize = compactSize
-            panel.setFrame(destination, display: false, animate: false)
-            hostingView.rootView = makeRoot(for: .setup)
-            panel.contentView?.layoutSubtreeIfNeeded()
-            panel.contentView?.needsDisplay = true
-            panel.invalidateShadow()
-            CATransaction.commit()
-            transition.show(panel, animated: true)
-            panel.orderFrontRegardless()
-            return
+            let areaDestination = activeAreaAnchorFrame(for: .setup, layout: .compact(compactSize))
+            if !panel.isVisible || areaDestination != nil {
+                if areaDestination != nil, setupFrameBeforeAreaRecording == nil {
+                    setupFrameBeforeAreaRecording = panel.frame
+                }
+                userManuallyMovedDuringRecording = false
+                // 从隐藏态或区域模式直接进入倒计时：重建紧凑尺寸画布并贴靠目标区域。
+                measuredWindowLayout = nil
+                contentPresentationRevision &+= 1
+                let destination = areaDestination ?? RecorderPanelPolicy.frame(
+                    centeredOn: panel.frame,
+                    layout: .compact(compactSize),
+                    visibleFrame: panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
+                )
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                panel.contentMinSize = compactSize
+                panel.contentMaxSize = compactSize
+                applyFrame(destination, display: false, animate: false)
+                hostingView.rootView = makeRoot(for: .setup)
+                panel.contentView?.layoutSubtreeIfNeeded()
+                panel.contentView?.needsDisplay = true
+                panel.invalidateShadow()
+                CATransaction.commit()
+                transition.show(panel, animated: !panel.isVisible)
+                panel.orderFrontRegardless()
+                return
+            }
         }
         if activating,
            let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
@@ -943,7 +868,7 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
                     ?? RecorderPanelPolicy.setupSize
             )
             // 菜单栏、Dock 的显式找回跟随触发屏幕，不再只置前另一块屏幕上的窗口。
-            panel.setFrame(RecorderPanelPolicy.frameForRequestedScreen(
+            applyFrame(RecorderPanelPolicy.frameForRequestedScreen(
                 savedFrame: nil, layout: layout, visibleFrame: screen.visibleFrame
             ), display: true, animate: false)
             panel.refreshPointerInteraction()
@@ -1007,8 +932,13 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
     }
 
     func windowDidMove(_ notification: Notification) {
-        guard hasPositionedPanel, notification.object as? NSWindow === panel else { return }
+        guard hasPositionedPanel, !isApplyingProgrammaticFrame,
+              notification.object as? NSWindow === panel else { return }
         panel.refreshPointerInteraction()
+        if currentPhase != .setup || model.isQuickRecordingPending {
+            userManuallyMovedDuringRecording = true
+            return
+        }
         let savedFrame = measuredWindowLayout.map {
             RecorderPanelPolicy.frame(centeredOn: panel.frame,
                 contentSize: $0.placementSize, visibleFrame: nil)

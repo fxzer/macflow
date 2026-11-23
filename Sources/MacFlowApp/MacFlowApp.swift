@@ -337,6 +337,7 @@ enum WindowCoordinator {
         // Settings is floating; otherwise it would cover the normal-level
         // permission window as soon as the full-screen introduction disappears.
         AppSettingsWindowController.shared.hideForFirstLaunchGuide()
+        projectHistoryPanelController.hide(animated: false)
         RecorderPopoverPresenter.shared.dismiss()
         RecorderMemoController.shared.hide()
         recorderPanelController?.hide()
@@ -358,6 +359,7 @@ enum WindowCoordinator {
     private static let editorWindowController = EditorWindowController()
     private static let recordingProjectEditor = RecordingProjectEditor()
     private static let completionWindowController = RecordingCompletionWindowController()
+    private static let projectHistoryPanelController = ProjectHistoryPanelController()
     private static var recorderPanelController: RecorderPanelController?
     private static var permissionWindowController: RequiredPermissionWindowController?
     private static var presentationObservation: AnyCancellable?
@@ -404,6 +406,9 @@ enum WindowCoordinator {
     }
 
     private static func apply(phase: AppPhase, model: AppModel) {
+        if model.showsRequiredPermissionGate || (phase != .setup && phase != .editor) {
+            projectHistoryPanelController.hide(animated: false)
+        }
         if model.showsRequiredPermissionGate || (phase != .setup && phase != .preparing && phase != .recording) {
             RecorderMemoController.shared.hide()
         }
@@ -481,8 +486,62 @@ enum WindowCoordinator {
         model.editCompletedRecording(openingExport: true)
     }
 
+    static var isManualGuideActive: Bool {
+        permissionWindowController?.isManualGuideActive == true
+    }
+
     static var activeEditorModel: AppModel? {
         recordingProjectEditor.presentedModel ?? (model?.phase == .editor ? model : nil)
+    }
+
+    static func toggleProjectHistory(preferredScreen: NSScreen? = nil) {
+        guard let model else { return }
+        guard model.phase == .setup || model.phase == .editor else { return }
+        guard !model.showsRequiredPermissionGate, !isManualGuideActive else { return }
+        projectHistoryPanelController.toggle(
+            model: model,
+            preferredScreen: preferredScreen,
+            recorderWindow: recorderPanelController?.window
+        )
+    }
+
+    static func hideProjectHistory(animated: Bool = true) {
+        projectHistoryPanelController.hide(animated: animated)
+    }
+
+    /// 菜单栏「新建录制…」或直达采集源（显示器/窗口/区域/iOS 设备）的统一跨阶段调度入口。
+    static func startNewRecordingFromMenu(source: CaptureSource?) {
+        guard let model else { return }
+        projectHistoryPanelController.hide(animated: false)
+        RecorderPopoverPresenter.shared.dismiss()
+
+        if isManualGuideActive || model.showsRequiredPermissionGate {
+            bringCurrentWindowFront()
+            return
+        }
+
+        switch model.phase {
+        case .setup:
+            if let source {
+                model.cancelQuickRecordingCountdown()
+                model.selectCaptureSource(source)
+            } else {
+                bringCurrentWindowFront()
+            }
+        case .editor:
+            if model.exporter.isExporting || model.isMediaExchangeRunning {
+                bringCurrentWindowFront()
+                model.errorMessage = "请先完成当前项目的打开、保存或导出操作。"
+                return
+            }
+            model.requestCloseProject {
+                WindowCoordinator.startNewRecordingFromMenu(source: source)
+            }
+        case .recordingComplete:
+            bringCurrentWindowFront()
+        case .preparing, .recording, .finishing:
+            break
+        }
     }
 
     static var hasRecordingProjectEditor: Bool { recordingProjectEditor.model != nil }
@@ -521,6 +580,7 @@ enum WindowCoordinator {
     }
 
     static func beginCaptureSourceSelection(source: CaptureSource) {
+        projectHistoryPanelController.hide(animated: false)
         RecorderMemoController.shared.suspendForSelection()
         recorderPanelController?.setCaptureSelectionActive(true, source: source)
     }
@@ -561,6 +621,7 @@ enum WindowCoordinator {
 
     static func hideRecorderPanel() {
         guard let model, model.phase == .setup else { return }
+        projectHistoryPanelController.hide(animated: false)
         model.cancelQuickRecordingCountdown()
         model.captureSetup.cancelCurrentSelection()
         RecorderPopoverPresenter.shared.dismiss()
@@ -676,6 +737,7 @@ enum WindowCoordinator {
 
     static func shutdown() {
         RecorderMemoController.shared.shutdown()
+        projectHistoryPanelController.shutdown()
         presentationObservation = nil
         completionWindowController.close()
         editorWindowController.closeForPhaseChange()

@@ -1280,6 +1280,26 @@ enum ProjectStore {
         return true
     }
 
+    static func rememberedRecentProjectPaths() -> [String] {
+        defaults.stringArray(forKey: recentProjectsDefaultsKey) ?? []
+    }
+
+    static func updateProjectTitleOnDisk(at packageURL: URL, to newTitle: String) throws {
+        let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let projectURL = packageURL.appendingPathComponent("project.json")
+        let data = try Data(contentsOf: projectURL)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var project = try decoder.decode(RecorderProject.self, from: data)
+        project.title = trimmed
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        let encoded = try encoder.encode(project)
+        try encoded.write(to: projectURL, options: .atomic)
+    }
+
     static func recentProjectURLs(limit: Int = 8) -> [URL] {
         let remembered = (defaults.stringArray(forKey: recentProjectsDefaultsKey) ?? [])
             .map { URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL }

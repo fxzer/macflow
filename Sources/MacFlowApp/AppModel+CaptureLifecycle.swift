@@ -591,12 +591,14 @@ extension AppModel {
             guard let self else { return }
             do {
                 guard try await workspace.flushAndInvalidate(projectSnapshot) != nil else {
+                    pendingPostCloseAction = nil
                     recorderTransitionStage = .idle
                     phase = .editor
                     return
                 }
                 closeProject()
             } catch {
+                pendingPostCloseAction = nil
                 errorMessage = String(format: appLocalized("保存项目失败：%@"), appErrorDescription(error))
                 recorderTransitionStage = .idle
                 phase = .editor
@@ -617,6 +619,7 @@ extension AppModel {
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard let session = await workspace.invalidateCurrentSession() else {
+                pendingPostCloseAction = nil
                 recorderTransitionStage = .idle
                 phase = .editor
                 return
@@ -626,6 +629,7 @@ extension AppModel {
                 ProjectStore.forgetRecentProject(session.packageURL)
                 closeProject()
             } catch {
+                pendingPostCloseAction = nil
                 workspace.activate(session: session, isSaved: wasSaved)
                 errorMessage = String(format: appLocalized("无法删除项目：%@"), appErrorDescription(error))
                 recorderTransitionStage = .idle

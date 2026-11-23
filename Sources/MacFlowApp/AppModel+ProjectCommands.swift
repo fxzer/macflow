@@ -133,57 +133,57 @@ extension AppModel {
         return true
     }
 
-    /// X, Escape, and the window-close command all use this one decision.
-    /// Merely dismissing the card never implicitly discards its project.
+    /// X, Escape, and the window-close command silently dismiss the completion
+    /// card while preserving the auto-archived project in recent projects.
     func requestCloseCompletedRecording(relativeTo owner: NSWindow? = nil) async {
-        _ = await resolveCompletedRecordingClose(relativeTo: owner, terminating: false)
+        _ = await persistCompletedRecording(resumingLiveInputs: true)
     }
 
-    /// Called by the application delegate's terminate-later path. A failed
-    /// save/trash operation returns false and keeps this same completion card.
+    /// Called by the application delegate's terminate-later path. Flushes and
+    /// preserves the completed take without prompting before quitting.
     func confirmCompletedRecordingForTermination(relativeTo owner: NSWindow? = nil) async -> Bool {
-        await resolveCompletedRecordingClose(relativeTo: owner, terminating: true)
+        await persistCompletedRecording(resumingLiveInputs: false)
     }
 
-    private func resolveCompletedRecordingClose(relativeTo owner: NSWindow?, terminating: Bool) async -> Bool {
+    /// Discards the completed take to Trash and immediately starts a new take
+    /// with the same capture source and remembered target.
+    @discardableResult
+    func rerecordCompletedRecording() async -> Bool {
         guard phase == .recordingComplete,
               !isResolvingCompletedRecording,
-              !AppDialogPresenter.isPresenting,
-              let sessionURL = currentSession?.packageURL else { return false }
-        let decisionOwner = owner ?? NSApp.keyWindow ?? NSApp.mainWindow
-        defer { (decisionOwner as? any RecordingDecisionHosting)?.finishRecordingDecision() }
-        let response = await AppDialogPresenter.response(to: AppDialog(
-            title: "保留这次录制吗？",
-            message: "保存项目以便稍后编辑，或将这次录制移到废纸篓。",
-            symbol: "record.circle", itemTitle: project.title,
-            layout: .recordingDecision,
-            actions: [
-                .init(id: "cancel", title: "取消", role: .cancel),
-                .init(id: "delete", title: "移到废纸篓", role: .destructive),
-                .init(id: "save", title: "保存项目", role: .primary)
-            ]
-        ), relativeTo: decisionOwner)
-        guard phase == .recordingComplete,
-              currentSession?.packageURL == sessionURL,
-              !isResolvingCompletedRecording else { return false }
-        switch response.actionID {
-        case "save":
-            return await persistCompletedRecording(resumingLiveInputs: !terminating)
-        case "delete":
-            return await discardCompletedRecording(resumingLiveInputs: !terminating)
-        default:
-            return false
+              !AppDialogPresenter.isPresenting else { return false }
+        let source = project.capture.source
+        guard await discardCompletedRecording(resumingLiveInputs: true) else { return false }
+        guard phase == .setup else { return false }
+        if configuration.recordsCamera && !cameraReadiness.permitsRecording {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(6))
+            while phase == .setup && configuration.recordsCamera && !cameraReadiness.permitsRecording && ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(80))
+            }
+            guard phase == .setup else { return false }
         }
+        requestRecording(for: source)
+        return true
     }
 
-    func requestCloseProject() {
+    func requestCloseProject(then completion: (@MainActor () -> Void)? = nil) {
         if phase == .recordingComplete {
+            pendingPostCloseAction = nil
             Task { @MainActor [weak self] in
                 await self?.requestCloseCompletedRecording()
             }
             return
         }
-        guard phase == .editor else { return }
+        guard phase == .editor else {
+            pendingPostCloseAction = nil
+            return
+        }
+        if exporter.isExporting || isMediaExchangeRunning {
+            pendingPostCloseAction = nil
+            errorMessage = "请先完成当前项目的打开、保存或导出操作。"
+            return
+        }
+        pendingPostCloseAction = completion
         guard currentSession != nil else {
             closeProject()
             return
@@ -207,7 +207,7 @@ extension AppModel {
                 switch response.actionID {
                 case "keep": self.closePersistedProjectWithoutLocationPrompt()
                 case "delete": self.deleteCurrentProjectAndClose()
-                default: break
+                default: self.pendingPostCloseAction = nil
                 }
             }
             return
@@ -248,10 +248,13 @@ extension AppModel {
                   self.currentSession?.packageURL == sessionURL else { return }
             switch response.actionID {
             case "save":
-                guard let destination = self.chooseProjectSaveDestination() else { return }
+                guard let destination = self.chooseProjectSaveDestination() else {
+                    self.pendingPostCloseAction = nil
+                    return
+                }
                 self.saveCurrentProject(to: destination, closeAfterSave: true)
             case "delete": self.deleteCurrentProjectAndClose()
-            default: break
+            default: self.pendingPostCloseAction = nil
             }
         }
     }
@@ -351,6 +354,101 @@ extension AppModel {
         if resumingLiveInputs { resumeLiveInputIndicatorsForSetup() }
         phase = .setup
         refreshRecentProjects()
+        if let postCloseAction = pendingPostCloseAction {
+            pendingPostCloseAction = nil
+            DispatchQueue.main.async {
+                postCloseAction()
+            }
+        }
+    }
+
+    func isProjectCurrentlyInUse(at packageURL: URL) -> Bool {
+        let target = packageURL.standardizedFileURL.resolvingSymlinksInPath()
+        if let current = currentSession?.packageURL.standardizedFileURL.resolvingSymlinksInPath(),
+           current == target {
+            return true
+        }
+        if let editorURL = WindowCoordinator.activeEditorModel?.currentSession?
+            .packageURL.standardizedFileURL.resolvingSymlinksInPath(),
+           editorURL == target {
+            return true
+        }
+        return false
+    }
+
+    @discardableResult
+    func renameProjectFromHistory(at packageURL: URL, to newTitle: String) throws -> URL {
+        let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return packageURL }
+        let target = packageURL.standardizedFileURL.resolvingSymlinksInPath()
+
+        if let activeEditor = WindowCoordinator.activeEditorModel,
+           activeEditor.currentSession?.packageURL.standardizedFileURL.resolvingSymlinksInPath() == target {
+            var updated = activeEditor.project
+            updated.title = trimmed
+            activeEditor.project = updated
+            let renamedURL = try ProjectStore.renamePackage(at: packageURL, toTitle: trimmed)
+            activeEditor.updateSessionPackageURL(to: renamedURL)
+            activeEditor.flushCurrentProjectInPlace()
+            refreshRecentProjects()
+            return renamedURL
+        }
+
+        if currentSession?.packageURL.standardizedFileURL.resolvingSymlinksInPath() == target,
+           phase == .recordingComplete {
+            _ = renameCompletedRecording(to: trimmed)
+            return currentSession?.packageURL ?? packageURL
+        }
+
+        try ProjectStore.updateProjectTitleOnDisk(at: packageURL, to: trimmed)
+        let renamedURL = try ProjectStore.renamePackage(at: packageURL, toTitle: trimmed)
+        refreshRecentProjects()
+        return renamedURL
+    }
+
+    struct HistoryBatchTrashResult: Equatable, Sendable {
+        let trashedCount: Int
+        let skippedInUseCount: Int
+        let failedCount: Int
+    }
+
+    func trashProjectFromHistory(at packageURL: URL) async throws {
+        guard !isProjectCurrentlyInUse(at: packageURL) else {
+            throw NSError(
+                domain: "cn.laogou.macflow.project-history",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: appLocalized("该项目当前正在使用中，请先关闭后再删除。")]
+            )
+        }
+        try await ProjectPackageDisposal.moveToTrash(packageURL)
+        ProjectStore.forgetRecentProject(packageURL)
+        refreshRecentProjects()
+    }
+
+    func trashProjectsFromHistory(_ packageURLs: [URL]) async -> HistoryBatchTrashResult {
+        var trashed = 0
+        var skippedInUse = 0
+        var failed = 0
+        for url in packageURLs {
+            if isProjectCurrentlyInUse(at: url) {
+                skippedInUse += 1
+                continue
+            }
+            do {
+                try await ProjectPackageDisposal.moveToTrash(url)
+                ProjectStore.forgetRecentProject(url)
+                trashed += 1
+            } catch {
+                failed += 1
+            }
+        }
+        await ProjectHistoryThumbnailCache.shared.invalidateAllMemory()
+        refreshRecentProjects()
+        return HistoryBatchTrashResult(
+            trashedCount: trashed,
+            skippedInUseCount: skippedInUse,
+            failedCount: failed
+        )
     }
 
     /// Recording suspends camera preview and microphone metering. Returning

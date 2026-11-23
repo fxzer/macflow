@@ -178,6 +178,8 @@ final class AppModel: ObservableObject {
     @Published var recordingTargetIsResolving = false
     @Published var recordingTargetNotice: String?
     var quickRecordingGeneration: UInt64 = 0
+    /// 编辑器通过安全关闭屏障回到 `.setup` 后需要自动续接的动作（例如菜单栏跨阶段发起新录制）。
+    var pendingPostCloseAction: (@MainActor () -> Void)?
     @Published var quickRecordingCountdown: Int?
     var quickRecordingTask: Task<Void, Never>?
     var quickRecordingEscapeMonitor: Any?

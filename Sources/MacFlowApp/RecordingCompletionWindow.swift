@@ -59,8 +59,7 @@ final class RecordingCompletionWindowController {
                 self.cancelDecision()
                 return
             }
-            // 关闭结果页进入保留确认；确认页支持手动隐藏，不锁住菜单栏。
-            NSApp.activate(ignoringOtherApps: true)
+            // 关闭卡片即静默收起并保留自动归档项目，不再弹出二次确认或抢占前台焦点。
             Task { await model.requestCloseCompletedRecording(relativeTo: window) }
         }
         window.onDecisionReturn = { [weak self] in self?.chooseDefaultDecision() }
@@ -358,6 +357,24 @@ private struct RecordingCompletionCard: View {
                         .padding(10)
                 }
             }
+            .overlay(alignment: .topLeading) {
+                Button {
+                    cancelTitleEdit()
+                    Task { await model.rerecordCompletedRecording() }
+                } label: {
+                    Image(systemName: "arrow.clockwise").font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(RecorderStyle.mediaInk)
+                        .frame(width: 26, height: 26)
+                        .background(RecorderStyle.mediaOverlay, in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(RecorderPlainPressButtonStyle(cornerRadius: 13))
+                .help(appLocalized("丢弃并重新录制"))
+                .accessibilityLabel(appLocalized("丢弃并重新录制"))
+                .accessibilityIdentifier("recording.completion.rerecord")
+                .disabled(model.isResolvingCompletedRecording)
+                .padding(10)
+            }
             .overlay(alignment: .topTrailing) {
                 Button {
                     commitTitleEditIfNeeded()
@@ -370,8 +387,9 @@ private struct RecordingCompletionCard: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(RecorderPlainPressButtonStyle(cornerRadius: 13))
-                .help("关闭录制结果")
-                .accessibilityLabel("关闭录制结果")
+                .help(appLocalized("收起卡片（项目已自动保存）"))
+                .accessibilityLabel(appLocalized("收起卡片（项目已自动保存）"))
+                .accessibilityIdentifier("recording.completion.close")
                 .disabled(model.isResolvingCompletedRecording)
                 .padding(10)
             }
@@ -384,6 +402,13 @@ private struct RecordingCompletionCard: View {
                     .opacity(arrived ? 1 : 0)
                     .accessibilityLabel("录制完成")
                 titleEditor
+                if !isEditingTitle {
+                    Spacer(minLength: 6)
+                    Text(appLocalized("已自动保存"))
+                        .font(.appUI(size: 11, weight: .medium))
+                        .foregroundStyle(RecorderStyle.faint)
+                        .fixedSize()
+                }
             }
             .padding(.horizontal, 10).padding(.top, 14)
 
@@ -400,15 +425,16 @@ private struct RecordingCompletionCard: View {
 
             HStack(spacing: RecordingCompletionLayout.actionSpacing) {
                 Button {
-                    commitTitleEditIfNeeded()
-                    Task { await model.saveCompletedRecording() }
+                    cancelTitleEdit()
+                    Task { await model.discardCompletedRecording(resumingLiveInputs: true) }
                 } label: {
-                    Text(model.isResolvingCompletedRecording
-                        ? model.recorderTransitionStage.title : appLocalized("保存项目"))
+                    Text(model.isResolvingCompletedRecording && model.recorderTransitionStage == .discardingRecording
+                        ? model.recorderTransitionStage.title : appLocalized("丢弃"))
                         .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(RecorderPillButtonStyle(kind: .soft))
-                .accessibilityIdentifier("recording.completion.save")
+                .buttonStyle(RecorderPillButtonStyle(kind: .destructive))
+                .help(appLocalized("移到废纸篓（可在废纸篓中找回）"))
+                .accessibilityIdentifier("recording.completion.discard")
 
                 Button {
                     commitTitleEditIfNeeded()

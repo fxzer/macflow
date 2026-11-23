@@ -7,6 +7,7 @@ import SwiftUI
 /// controls split 4 vs 4 across the center line.
 struct RecorderSetupSurface: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var historyPresentation = ProjectHistoryPresentationState.shared
     private static let endcapSize: CGFloat = 36
     private static let itemSize: CGFloat = 50
     private static let itemCornerRadius: CGFloat = 14
@@ -152,21 +153,47 @@ struct RecorderSetupSurface: View {
             }
             .firstUseTourTarget("recorder.inputs", in: .recorder, highlight: .recorderInputs)
 
-            RecorderPopoverButton(
-                id: "projects",
-                title: "项目",
+            RecorderNativeActionButton(
+                accessibilityLabel: appLocalized("录制历史"),
+                accessibilityIdentifier: "recorder.projects",
                 width: Self.itemSize,
                 height: Self.itemSize,
-                panelWidth: 280,
-                cornerRadius: Self.itemCornerRadius
-            ) {
-                RecorderStackedItem(title: "项目", active: true, mutedWhenActive: true) {
-                    Image(systemName: "folder")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(RecorderStyle.ink.opacity(0.82))
-                        .frame(width: 22, height: 22)
+                cornerRadius: Self.itemCornerRadius,
+                action: {
+                    RecorderPopoverPresenter.shared.dismiss()
+                    WindowCoordinator.toggleProjectHistory()
                 }
-            } panel: { RecorderProjectsPopover(model: model) }
+            ) {
+                RecorderStackedItem(
+                    title: "项目",
+                    active: true,
+                    mutedWhenActive: !historyPresentation.isPresented
+                ) {
+                    ZStack(alignment: .topTrailing) {
+                        Image(systemName: historyPresentation.isPresented ? "folder.fill" : "folder")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(
+                                historyPresentation.isPresented
+                                    ? RecorderStyle.ink
+                                    : RecorderStyle.ink.opacity(0.82)
+                            )
+                            .frame(width: 22, height: 22)
+                        if !model.recoverableProjects.isEmpty {
+                            Circle()
+                                .fill(RecorderStyle.amberInk)
+                                .frame(width: 6, height: 6)
+                                .offset(x: 1, y: 1)
+                        }
+                    }
+                }
+                .background {
+                    if historyPresentation.isPresented {
+                        RoundedRectangle(cornerRadius: Self.itemCornerRadius, style: .continuous)
+                            .fill(RecorderStyle.selection)
+                    }
+                }
+            }
+            .help(appLocalized("显示或收起录制历史"))
         }
     }
 

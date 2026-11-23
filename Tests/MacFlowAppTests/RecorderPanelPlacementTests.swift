@@ -42,4 +42,56 @@ final class RecorderPanelPlacementTests: XCTestCase {
             width: layout.placementSize.width, height: layout.placementSize.height)
         XCTAssertTrue(external.contains(capsule))
     }
+
+    func testAreaRecordingFollowsAreaBottomAndFallsBackToTopOrClampedEdge() {
+        let recordingLayout = RecorderIslandLayout(
+            canvasSize: CGSize(width: 284, height: 92),
+            placementSize: CGSize(width: 240, height: 48)
+        )
+        // 显示器 1 位于副屏负坐标区，验证不会跳回主屏。
+        let display1Visible = CGRect(x: -1920, y: 70, width: 1920, height: 985)
+
+        // 1) 底部空间充足 -> 贴区域底部居中
+        let middleArea = CGRect(x: -1400, y: 320, width: 800, height: 460)
+        let bottomFrame = RecorderPanelPolicy.frame(
+            aroundArea: middleArea,
+            layout: recordingLayout,
+            visibleFrame: display1Visible
+        )
+        let bottomCapsule = visibleCapsule(for: bottomFrame, layout: recordingLayout)
+        XCTAssertEqual(bottomCapsule.midX, middleArea.midX, accuracy: 1)
+        XCTAssertEqual(bottomCapsule.maxY, middleArea.minY - 14, accuracy: 1)
+        XCTAssertTrue(display1Visible.contains(bottomCapsule))
+
+        // 2) 底部靠近 Dock 放不下 -> 自动翻到区域顶部
+        let lowArea = CGRect(x: -1400, y: 90, width: 800, height: 400)
+        let topFrame = RecorderPanelPolicy.frame(
+            aroundArea: lowArea,
+            layout: recordingLayout,
+            visibleFrame: display1Visible
+        )
+        let topCapsule = visibleCapsule(for: topFrame, layout: recordingLayout)
+        XCTAssertEqual(topCapsule.midX, lowArea.midX, accuracy: 1)
+        XCTAssertEqual(topCapsule.minY, lowArea.maxY + 14, accuracy: 1)
+        XCTAssertTrue(display1Visible.contains(topCapsule))
+
+        // 3) 选区几乎占满高度（底顶都放不下）-> 夹在可视屏边缘内且不裁切
+        let fullHeightArea = CGRect(x: -1910, y: 74, width: 140, height: 975)
+        let clampedFrame = RecorderPanelPolicy.frame(
+            aroundArea: fullHeightArea,
+            layout: recordingLayout,
+            visibleFrame: display1Visible
+        )
+        let clampedCapsule = visibleCapsule(for: clampedFrame, layout: recordingLayout)
+        XCTAssertTrue(display1Visible.insetBy(dx: 12, dy: 12).contains(clampedCapsule))
+    }
+
+    private func visibleCapsule(for frame: CGRect, layout: RecorderIslandLayout) -> CGRect {
+        CGRect(
+            x: frame.midX - layout.placementSize.width / 2,
+            y: frame.midY - layout.placementSize.height / 2,
+            width: layout.placementSize.width,
+            height: layout.placementSize.height
+        )
+    }
 }
