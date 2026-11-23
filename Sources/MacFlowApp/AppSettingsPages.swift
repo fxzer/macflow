@@ -219,11 +219,11 @@ struct SettingsFolderArtwork: View {
     private static let projectFront = Color(nsColor: RecorderStyle.adaptive(
         NSColor(white: 0.70, alpha: 1), NSColor(white: 0.44, alpha: 1)))
     private static let exportBack = Color(nsColor: RecorderStyle.adaptive(
-        NSColor(calibratedRed: 0.15, green: 0.48, blue: 0.32, alpha: 1),
-        NSColor(calibratedRed: 0.13, green: 0.40, blue: 0.27, alpha: 1)))
+        NSColor(calibratedRed: 0.12, green: 0.64, blue: 0.39, alpha: 1),
+        NSColor(calibratedRed: 0.14, green: 0.68, blue: 0.43, alpha: 1)))
     private static let exportFront = Color(nsColor: RecorderStyle.adaptive(
-        NSColor(calibratedRed: 0.25, green: 0.64, blue: 0.44, alpha: 1),
-        NSColor(calibratedRed: 0.22, green: 0.58, blue: 0.40, alpha: 1)))
+        NSColor(calibratedRed: 0.16, green: 0.77, blue: 0.47, alpha: 1),
+        NSColor(calibratedRed: 0.20, green: 0.84, blue: 0.52, alpha: 1)))
     private static let sheet = Color(nsColor: RecorderStyle.adaptive(
         NSColor(white: 1, alpha: 1), NSColor(white: 0.90, alpha: 1)))
 
@@ -436,7 +436,7 @@ struct SettingsEditorPage: View {
                     if didResetWindowState {
                         Text(appLocalized("已恢复默认大小与位置"))
                             .font(.appUI(size: 11, weight: .medium))
-                            .foregroundStyle(RecorderStyle.positiveInk)
+                            .foregroundStyle(SettingsTheme.mint)
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                             .transition(.opacity.combined(with: .offset(x: 6)))
@@ -448,7 +448,7 @@ struct SettingsEditorPage: View {
                                 .contentTransition(.opacity)
                             Text(appLocalized(didResetWindowState ? "已重置" : "重置布局"))
                         }
-                        .foregroundStyle(didResetWindowState ? RecorderStyle.positiveInk : SettingsTheme.textPrimary)
+                        .foregroundStyle(didResetWindowState ? SettingsTheme.mint : SettingsTheme.textPrimary)
                     }
                     .buttonStyle(SettingsPillButtonStyle(compact: true))
                     .accessibilityLabel(appLocalized(didResetWindowState ? "编辑窗口布局已重置" : "重置编辑窗口布局"))
@@ -543,7 +543,7 @@ private struct SettingsEditorMiniature: View {
                         Capsule().fill(line.opacity(0.7)).frame(width: 52, height: 4)
                         ZStack(alignment: .leading) {
                             Capsule().fill(panel).frame(height: 3)
-                            Capsule().fill(RecorderStyle.mint).frame(width: 34, height: 3)
+                            Capsule().fill(SettingsTheme.mint).frame(width: 34, height: 3)
                             Circle().fill(Color.white).frame(width: 8, height: 8)
                                 .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
                                 .offset(x: 30)
@@ -734,7 +734,7 @@ private struct SettingsInputChip: View {
                 Image(systemName: isOn ? onSymbol : offSymbol)
                     .font(.system(size: 11.5, weight: .medium))
                     .contentTransition(.symbolEffect(.replace))
-                    .foregroundStyle(isOn ? RecorderStyle.positiveInk : SettingsTheme.textFaint)
+                    .foregroundStyle(isOn ? SettingsTheme.mint : SettingsTheme.textFaint)
                     .frame(width: 16)
                 Text(appLocalized(title))
                     .font(.appUI(size: 12, weight: .semibold))
@@ -751,7 +751,7 @@ private struct SettingsInputChip: View {
             }
             .overlay {
                 Capsule(style: .continuous)
-                    .strokeBorder(RecorderStyle.positiveInk.opacity(isOn ? 0.35 : 0), lineWidth: 1)
+                    .strokeBorder(SettingsTheme.mint.opacity(isOn ? 0.35 : 0), lineWidth: 1)
             }
             .contentShape(Capsule(style: .continuous))
         }
@@ -856,7 +856,7 @@ private struct SettingsMiniRecorderBar: View {
         ZStack {
             if ring {
                 Circle()
-                    .strokeBorder(RecorderStyle.mint, lineWidth: 1)
+                    .strokeBorder(SettingsTheme.mint, lineWidth: 1)
                     .frame(width: 20, height: 20)
                     .scaleEffect(on ? 1 : 0.6)
                     .opacity(on ? 1 : 0)
@@ -991,7 +991,7 @@ struct SettingsPermissionsPage: View {
                 case .granted:
                     Text(appLocalized("已授权"))
                         .font(.appUI(size: 11, weight: .medium))
-                        .foregroundStyle(RecorderStyle.positiveInk)
+                        .foregroundStyle(SettingsTheme.mint)
                 case let .askLater(label):
                     Text(label)
                         .font(.appUI(size: 11, weight: .medium))
@@ -1023,7 +1023,7 @@ struct SettingsPermissionsPage: View {
         switch status {
         case .granted:
             ZStack {
-                Circle().fill(RecorderStyle.positiveInk)
+                Circle().fill(SettingsTheme.mint)
                 AppLineIcon(kind: .check, size: 12).foregroundStyle(Color.white)
             }
             .frame(width: 20, height: 20)

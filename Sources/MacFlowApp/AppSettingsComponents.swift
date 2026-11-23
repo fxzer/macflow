@@ -17,7 +17,7 @@ enum SettingsTheme {
     static let thumbShadow = Color(nsColor: RecorderStyle.adaptive(
         .black.withAlphaComponent(0.12), .black.withAlphaComponent(0.32)))
     static let hover = RecorderStyle.chrome.opacity(0.045)
-    static let mint = RecorderStyle.mint
+    static let mint = RecorderStyle.switchTint
     static let recording = RecorderStyle.destructiveInk
     static let amber = RecorderStyle.amberInk
 }
@@ -197,7 +197,7 @@ struct SettingsSoundPreviewButton: View {
     var body: some View {
         Button(action: action) {
             AppLineIcon(kind: .speaker, size: 14)
-                .foregroundStyle(isPlaying ? RecorderStyle.positiveInk : SettingsTheme.textPrimary)
+                .foregroundStyle(isPlaying ? SettingsTheme.mint : SettingsTheme.textPrimary)
                 .modifier(SettingsActivationFeedback(trigger: isPlaying ? 1 : 0))
         }
         .buttonStyle(SettingsCircleButtonStyle())
@@ -214,7 +214,7 @@ private struct SettingsRipple: View {
     let active: Bool
     var body: some View {
         Circle()
-            .strokeBorder(RecorderStyle.positiveInk, lineWidth: 1.5)
+            .strokeBorder(SettingsTheme.mint, lineWidth: 1.5)
             .frame(width: 30, height: 30)
             .keyframeAnimator(initialValue: RippleFrame(), trigger: active) { view, frame in
                 view.scaleEffect(frame.scale).opacity(frame.opacity)
@@ -248,7 +248,7 @@ struct SettingsPermissionSummary: View {
     @State private var arrived = false
 
     var body: some View {
-        let tint = requiredReady ? RecorderStyle.positiveInk : SettingsTheme.amber
+        let tint = requiredReady ? SettingsTheme.mint : SettingsTheme.amber
         HStack(spacing: 14) {
             ZStack {
                 Circle().stroke(RecorderStyle.chrome.opacity(0.08), lineWidth: 4)
