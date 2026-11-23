@@ -74,6 +74,7 @@ final class CaptureAreaSelector {
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = false
+        window.ignoresMouseEvents = false
         window.hidesOnDeactivate = false
         window.acceptsMouseMovedEvents = true
         window.level = CaptureWindowLevelPolicy.level(for: .selectionOverlay)

@@ -69,41 +69,10 @@ final class CaptureAreaSelectionView: NSView {
         }
     }
 
-    private enum ResizeHandle: CaseIterable {
-        case bottomLeft
-        case bottom
-        case bottomRight
-        case left
-        case right
-        case topLeft
-        case top
-        case topRight
-
-        func point(in rect: CGRect) -> CGPoint {
-            switch self {
-            case .bottomLeft: CGPoint(x: rect.minX, y: rect.minY)
-            case .bottom: CGPoint(x: rect.midX, y: rect.minY)
-            case .bottomRight: CGPoint(x: rect.maxX, y: rect.minY)
-            case .left: CGPoint(x: rect.minX, y: rect.midY)
-            case .right: CGPoint(x: rect.maxX, y: rect.midY)
-            case .topLeft: CGPoint(x: rect.minX, y: rect.maxY)
-            case .top: CGPoint(x: rect.midX, y: rect.maxY)
-            case .topRight: CGPoint(x: rect.maxX, y: rect.maxY)
-            }
-        }
-
-        var isCorner: Bool {
-            switch self {
-            case .bottomLeft, .bottomRight, .topLeft, .topRight: true
-            case .bottom, .left, .right, .top: false
-            }
-        }
-    }
-
     private enum DragOperation {
         case create(anchor: CGPoint)
         case move(offset: CGPoint)
-        case resize(handle: ResizeHandle, original: CGRect)
+        case resize(handle: CaptureAreaResizeHandle, original: CGRect)
     }
 
     private let controlCard = NSView()
@@ -151,11 +120,37 @@ final class CaptureAreaSelectionView: NSView {
     override var mouseDownCanMoveWindow: Bool { false }
     override func resetCursorRects() {
         super.resetCursorRects()
-        addCursorRect(bounds, cursor: .crosshair)
-        if !controlCard.isHidden {
-            addCursorRect(controlCard.frame, cursor: .arrow)
-        }
+        cursorFeedback.refresh()
+    }
 
+    private lazy var cursorFeedback = CaptureAreaCursorFeedback(view: self) { [weak self] point in
+        self?.cursor(at: point) ?? .arrow
+    }
+
+    private func hitRegion(at point: CGPoint) -> CaptureAreaHitRegion {
+        CaptureAreaHitRegion.resolve(point: point, selection: visibleSelectionRect,
+            controls: controlCard.isHidden ? nil : controlCardTransition.visibleFrame(of: controlCard),
+            radius: 16 * interfaceScale)
+    }
+
+    private func cursor(at point: CGPoint) -> NSCursor {
+        guard acceptsSelectionInput else { return .arrow }
+        switch dragOperation {
+        case .move: return .closedHand
+        case .resize(let handle, _): return handle.cursor
+        case .create: return .crosshair
+        case nil: break
+        }
+        guard bounds.contains(point) else { return .arrow }
+        switch hitRegion(at: point) {
+        case .create: return .crosshair
+        case .move: return .openHand
+        case .resize(let handle): return handle.cursor
+        case .controls:
+            return [widthField, heightField].contains(where: {
+                $0.convert($0.bounds, to: self).contains(point)
+            }) ? .iBeam : .arrow
+        }
     }
 
     private var selectedPreset: AspectPreset = .free
@@ -197,6 +192,7 @@ final class CaptureAreaSelectionView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        cursorFeedback.updateTracking()
         refreshControlAppearance()
     }
 
@@ -344,6 +340,7 @@ final class CaptureAreaSelectionView: NSView {
         onSelectionChanged = nil
         onInteractionBegan = nil
         dragOperation = nil
+        cursorFeedback.refresh()
         controlCardTransition.stop()
         presetButtons.forEach { $0.isEnabled = false }
         [applySizeButton, cancelButton, confirmButton, dimensionLinkButton].forEach {
@@ -577,21 +574,25 @@ final class CaptureAreaSelectionView: NSView {
         window?.makeKey()
         window?.makeFirstResponder(self)
 
-        if let selectionRect,
-           let handle = resizeHandle(near: point, rect: selectionRect) {
+        switch hitRegion(at: point) {
+        case .resize(let handle):
+            guard let selectionRect else { return }
             dragOperation = .resize(handle: handle, original: selectionRect)
-        } else if let selectionRect, selectionRect.contains(point) {
+        case .move:
+            guard let selectionRect else { return }
             dragOperation = .move(offset: CGPoint(
                 x: point.x - selectionRect.minX,
                 y: point.y - selectionRect.minY
             ))
-        } else {
+        case .create:
             if selectionRect != nil { onSelectionChanged?(nil) }
             selectionRect = nil
             dragOperation = .create(anchor: point)
+        case .controls: return
         }
         updateSelectionUI()
         layoutSubtreeIfNeeded()
+        cursorFeedback.refresh()
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -616,10 +617,12 @@ final class CaptureAreaSelectionView: NSView {
         }
         updateSelectionUI()
         layoutSubtreeIfNeeded()
+        cursorFeedback.refresh()
     }
 
     override func mouseUp(with event: NSEvent) {
         guard acceptsSelectionInput else { return }
+        defer { cursorFeedback.refresh(allowOutside: true) }
         dragOperation = nil
         guard let rect = selectionRect, rect.width >= 24, rect.height >= 24 else {
             selectionRect = nil
@@ -834,17 +837,9 @@ final class CaptureAreaSelectionView: NSView {
         ).integral
     }
 
-    private func resizeHandle(near point: CGPoint, rect: CGRect) -> ResizeHandle? {
-        let radius: CGFloat = 16 * interfaceScale
-        return ResizeHandle.allCases.first(where: { handle in
-            let location = handle.point(in: rect)
-            return hypot(point.x - location.x, point.y - location.y) <= radius
-        })
-    }
-
     private func resizedRect(
         _ original: CGRect,
-        handle: ResizeHandle,
+        handle: CaptureAreaResizeHandle,
         to point: CGPoint
     ) -> CGRect {
         if handle.isCorner {
@@ -929,6 +924,10 @@ final class CaptureAreaSelectionView: NSView {
 
         guard let selectionRect = visibleSelectionRect else { return }
         context.clear(selectionRect)
+        // WindowServer 会把完全透明的像素排除出窗口鼠标命中区域。
+        // 选择态保留近乎透明的底层，确保内部拖动交给选框而不是下层应用。
+        context.setFillColor(NSColor.black.withAlphaComponent(0.01).cgColor)
+        context.fill(selectionRect)
 
         let scale = interfaceScale
         let borderRect = selectionRect.insetBy(dx: 1.5 * scale, dy: 1.5 * scale)
@@ -941,7 +940,7 @@ final class CaptureAreaSelectionView: NSView {
         context.stroke(borderRect.insetBy(dx: 2 * scale, dy: 2 * scale))
         context.restoreGState()
 
-        for handle in ResizeHandle.allCases {
+        for handle in CaptureAreaResizeHandle.allCases {
             let point = handle.point(in: selectionRect)
             context.setFillColor(captureSelectionAccentNSColor.withAlphaComponent(0.98).cgColor)
             context.fillEllipse(in: CGRect(
