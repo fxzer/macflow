@@ -969,7 +969,7 @@ final class CaptureAreaSelectionView: NSView {
             drawRecordingHighlight(in: context)
             return
         }
-        context.setFillColor(NSColor.black.withAlphaComponent(0.25).cgColor)
+        context.setFillColor(NSColor.black.withAlphaComponent(CaptureSelectionStyle.dimmingAlpha).cgColor)
         context.fill(bounds)
 
         guard let selectionRect = visibleSelectionRect else { return }
@@ -980,31 +980,41 @@ final class CaptureAreaSelectionView: NSView {
         context.fill(selectionRect)
 
         let scale = interfaceScale
-        let borderRect = selectionRect.insetBy(dx: 1.5 * scale, dy: 1.5 * scale)
+        let lineWidth = CaptureSelectionStyle.selectionBorderWidth * scale
+        let borderRect = selectionRect.insetBy(dx: lineWidth / 2, dy: lineWidth / 2)
         context.saveGState()
-        context.setStrokeColor(captureSelectionAccentNSColor.withAlphaComponent(0.96).cgColor)
-        context.setLineWidth(3 * scale)
+        context.setShadow(
+            offset: .zero,
+            blur: CaptureSelectionStyle.borderShadowRadius * scale,
+            color: CaptureSelectionStyle.borderShadowNSColor.cgColor
+        )
+        context.setStrokeColor(CaptureSelectionStyle.selectionBorderNSColor.cgColor)
+        context.setLineWidth(lineWidth)
         context.stroke(borderRect)
-        context.setStrokeColor(NSColor.white.withAlphaComponent(0.44).cgColor)
-        context.setLineWidth(max(scale, 1))
-        context.stroke(borderRect.insetBy(dx: 2 * scale, dy: 2 * scale))
         context.restoreGState()
 
         for handle in CaptureAreaResizeHandle.allCases {
             let point = handle.point(in: selectionRect)
-            context.setFillColor(captureSelectionAccentNSColor.withAlphaComponent(0.98).cgColor)
+            context.saveGState()
+            context.setShadow(
+                offset: .zero,
+                blur: 2.5 * scale,
+                color: CaptureSelectionStyle.borderShadowNSColor.cgColor
+            )
+            context.setFillColor(CaptureSelectionStyle.selectionBorderNSColor.cgColor)
             context.fillEllipse(in: CGRect(
-                x: point.x - 8 * scale,
-                y: point.y - 8 * scale,
-                width: 16 * scale,
-                height: 16 * scale
+                x: point.x - 6.5 * scale,
+                y: point.y - 6.5 * scale,
+                width: 13 * scale,
+                height: 13 * scale
             ))
+            context.restoreGState()
             context.setFillColor(NSColor.white.cgColor)
             context.fillEllipse(in: CGRect(
-                x: point.x - 5 * scale,
-                y: point.y - 5 * scale,
-                width: 10 * scale,
-                height: 10 * scale
+                x: point.x - 4 * scale,
+                y: point.y - 4 * scale,
+                width: 8 * scale,
+                height: 8 * scale
             ))
         }
 
@@ -1035,18 +1045,22 @@ final class CaptureAreaSelectionView: NSView {
     }
 
     private func drawRecordingHighlight(in context: CGContext) {
-        context.setFillColor(NSColor.black.withAlphaComponent(0.42).cgColor)
+        context.setFillColor(NSColor.black.withAlphaComponent(CaptureSelectionStyle.recordingDimmingAlpha).cgColor)
         context.fill(bounds)
         guard let selectionRect else { return }
         context.clear(selectionRect)
-        let borderRect = selectionRect.insetBy(dx: 1.5, dy: 1.5)
-        context.setStrokeColor(captureSelectionAccentNSColor.withAlphaComponent(0.96).cgColor)
-        context.setLineWidth(3)
+        let lineWidth = CaptureSelectionStyle.recordingBorderWidth
+        let borderRect = selectionRect.insetBy(dx: lineWidth / 2, dy: lineWidth / 2)
+        context.saveGState()
+        context.setShadow(
+            offset: .zero,
+            blur: CaptureSelectionStyle.borderShadowRadius,
+            color: CaptureSelectionStyle.borderShadowNSColor.cgColor
+        )
+        context.setStrokeColor(CaptureSelectionStyle.recordingBorderNSColor.cgColor)
+        context.setLineWidth(lineWidth)
         context.stroke(borderRect)
-        context.setStrokeColor(NSColor.white.withAlphaComponent(0.82).cgColor)
-        context.setLineWidth(1)
-        context.setLineDash(phase: 0, lengths: [7, 7])
-        context.stroke(borderRect)
+        context.restoreGState()
     }
 
     // Compact only the toolbar; region geometry and drag handles retain their

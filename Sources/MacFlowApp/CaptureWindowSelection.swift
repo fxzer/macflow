@@ -85,6 +85,7 @@ final class CaptureWindowSelector {
     // Hover is presentation only; selectedWindowID owns the confirmed identity.
     private var hoveredWindow: CaptureWindowInfo?
     private var selectedWindowID: UInt32?
+    private var pointerScreenIndex: Int?
     private var pendingSelectionClick: PendingSelectionClick?
     private var selectionClickGeneration: UInt64 = 0
     private var refreshCounter = 0
@@ -135,6 +136,7 @@ final class CaptureWindowSelector {
         windows = []
         hoveredWindow = nil
         selectedWindowID = nil
+        pointerScreenIndex = nil
         refreshCounter = 0
         isRecordingHighlight = false
         trackedGeometry = nil
@@ -339,9 +341,15 @@ final class CaptureWindowSelector {
             candidate = nil
             geometry = nil
         }
-        guard forceUpdate || hoveredWindow != candidate || trackedGeometry != geometry else { return }
+        let nextPointerScreenIndex = CaptureOverlayScreenPolicy.keyScreenIndex(
+            pointer: pointer,
+            screenFrames: overlayPanels.map(\.frame)
+        )
+        guard forceUpdate || hoveredWindow != candidate || trackedGeometry != geometry
+                || pointerScreenIndex != nextPointerScreenIndex else { return }
         hoveredWindow = candidate
         trackedGeometry = geometry
+        pointerScreenIndex = nextPointerScreenIndex
         updateOverlays(for: candidate, targetFrameOverride: geometry?.frame)
     }
 
@@ -529,6 +537,12 @@ final class CaptureWindowSelector {
             ).map { overlayPanels[$0] }
         }
 
+        let pointerPanelIndex = CaptureOverlayScreenPolicy.keyScreenIndex(
+            pointer: NSEvent.mouseLocation,
+            screenFrames: overlayPanels.map(\.frame)
+        )
+        let pointerPanel = pointerPanelIndex.map { overlayPanels[$0] }
+
         for panel in overlayPanels {
             let localCutout = targetFrame.map {
                 $0.offsetBy(dx: -panel.frame.minX, dy: -panel.frame.minY)
@@ -539,10 +553,12 @@ final class CaptureWindowSelector {
                 && selectedWindowID != nil
                 && window != nil
                 && panel === controlPanel
+            let showsHint = !isRecordingHighlight && !showsControls && panel === pointerPanel
             panel.update(
                 cutoutFrame: localCutout,
                 window: window,
                 showsControls: showsControls,
+                showsHint: showsHint,
                 selectionLocked: selectedWindowID != nil,
                 recordingHighlight: isRecordingHighlight
             )
@@ -622,6 +638,7 @@ private final class WindowSelectionPanel: NSPanel {
         cutoutFrame: CGRect?,
         window: CaptureWindowInfo?,
         showsControls: Bool,
+        showsHint: Bool,
         selectionLocked: Bool,
         recordingHighlight: Bool
     ) {
@@ -640,6 +657,7 @@ private final class WindowSelectionPanel: NSPanel {
             windowSize: window?.frame.size,
             appIcon: icon,
             showsControls: showsControls,
+            showsHint: showsHint,
             selectionLocked: selectionLocked,
             recordingHighlight: recordingHighlight
         )
@@ -661,6 +679,10 @@ private final class WindowSelectionOverlayView: NSView {
     private let separator = NSView()
     private let cancelButton = CaptureSelectionNativeButton()
     private let startButton = CaptureSelectionNativeButton()
+    private let hintState = WindowSpotlightHintState()
+    private lazy var hintHost = NonInteractiveWindowHintHostingView(
+        rootView: WindowSpotlightHintOverlay(state: hintState)
+    )
     private var cutoutFrame: CGRect?
     private var windowIdentity: UInt32?
     private var showsControls = false
@@ -681,9 +703,15 @@ private final class WindowSelectionOverlayView: NSView {
         wantsLayer = true
         dimmingLayer.fillRule = .evenOdd
         outlineLayer.fillColor = nil
-        outlineLayer.strokeColor = captureSelectionAccentNSColor.withAlphaComponent(0.95).cgColor
+        outlineLayer.strokeColor = CaptureSelectionStyle.selectionBorderNSColor.cgColor
+        outlineLayer.shadowColor = CaptureSelectionStyle.borderShadowNSColor.cgColor
+        outlineLayer.shadowOpacity = 1
+        outlineLayer.shadowRadius = CaptureSelectionStyle.borderShadowRadius
+        outlineLayer.shadowOffset = .zero
         layer?.addSublayer(dimmingLayer)
         layer?.addSublayer(outlineLayer)
+        addSubview(hintHost)
+        hintHost.autoresizingMask = [.width, .height]
         card.wantsLayer = true
         card.layer?.backgroundColor = captureSelectionSurfaceNSColor.cgColor
         card.layer?.cornerRadius = 30
@@ -769,7 +797,7 @@ private final class WindowSelectionOverlayView: NSView {
     }
 
     func update(cutoutFrame: CGRect?, windowIdentity: UInt32?, appName: String?, windowTitle: String?,
-                windowSize: CGSize?, appIcon: NSImage?, showsControls: Bool, selectionLocked: Bool, recordingHighlight: Bool) {
+                windowSize: CGSize?, appIcon: NSImage?, showsControls: Bool, showsHint: Bool, selectionLocked: Bool, recordingHighlight: Bool) {
         let targetChanged = self.windowIdentity != windowIdentity
         let firstLock = selectionLocked && !self.selectionLocked
         let highlightChanged = recordingHighlight != self.recordingHighlight
@@ -779,6 +807,13 @@ private final class WindowSelectionOverlayView: NSView {
         self.showsControls = appName != nil && showsControls && !recordingHighlight
         self.selectionLocked = selectionLocked
         self.recordingHighlight = recordingHighlight
+        hintState.update(
+            visible: showsHint && !recordingHighlight,
+            appIcon: appIcon,
+            appName: appName,
+            windowTitle: windowTitle,
+            windowSize: windowSize
+        )
         if self.showsControls {
             titleLabel.stringValue = appName ?? ""
             // A window titled after its own app says nothing new; show its size.
@@ -816,6 +851,7 @@ private final class WindowSelectionOverlayView: NSView {
         thumbnailTask?.cancel()
         thumbnailTask = nil
         cardTransition.stop()
+        hintState.visible = false
         cancelButton.isEnabled = false
         startButton.isEnabled = false
     }
@@ -846,6 +882,7 @@ private final class WindowSelectionOverlayView: NSView {
 
     override func layout() {
         super.layout()
+        hintHost.frame = bounds
         updateSelectionMask()
         guard let target = cutoutFrame, showsControls else {
             cardTransition.hide(card)
@@ -885,15 +922,25 @@ private final class WindowSelectionOverlayView: NSView {
         let reducesMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let previousMask = dimmingLayer.presentation()?.path ?? dimmingLayer.path
         let previousBorder = outlineLayer.presentation()?.path ?? outlineLayer.path
-        let lineWidth: CGFloat = recordingHighlight ? 3 : (selectionLocked ? 3 : 2)
+        let lineWidth: CGFloat = recordingHighlight
+            ? CaptureSelectionStyle.recordingBorderWidth
+            : CaptureSelectionStyle.selectionBorderWidth
+        let strokeColor = recordingHighlight
+            ? CaptureSelectionStyle.recordingBorderNSColor.cgColor
+            : CaptureSelectionStyle.selectionBorderNSColor.cgColor
         let lockedNow = selectionLocked && outlineLayer.lineWidth < 3 && borderPath != nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         dimmingLayer.frame = bounds
         dimmingLayer.path = maskPath
-        dimmingLayer.fillColor = NSColor.black.withAlphaComponent(recordingHighlight ? 0.58 : 0.42).cgColor
+        dimmingLayer.fillColor = NSColor.black.withAlphaComponent(
+            recordingHighlight
+                ? CaptureSelectionStyle.recordingDimmingAlpha
+                : CaptureSelectionStyle.dimmingAlpha
+        ).cgColor
         outlineLayer.frame = bounds
         outlineLayer.path = borderPath
+        outlineLayer.strokeColor = strokeColor
         outlineLayer.lineWidth = lineWidth
         CATransaction.commit()
         guard !reducesMotion, !recordingHighlight else { return }
@@ -952,5 +999,75 @@ private final class WindowSelectionOverlayView: NSView {
         else if above + size.height <= bounds.maxY - 20 { y = above }
         else { y = min(max(target.maxY - size.height - 22, bounds.minY + 20), bounds.maxY - size.height - 20) }
         return CGRect(x: centerX - size.width / 2, y: y, width: size.width, height: size.height)
+    }
+}
+
+@MainActor
+private final class WindowSpotlightHintState: ObservableObject {
+    @Published var visible = false
+    @Published var appIcon: NSImage?
+    @Published var title = ""
+    @Published var detail: String?
+    @Published var hasWindow = false
+
+    func update(
+        visible: Bool,
+        appIcon: NSImage?,
+        appName: String?,
+        windowTitle: String?,
+        windowSize: CGSize?
+    ) {
+        let nextHasWindow = appName != nil
+        let nextTitle: String
+        let nextDetail: String?
+        if let appName {
+            nextTitle = appName
+            if let windowSize, windowSize.width > 0, windowSize.height > 0 {
+                nextDetail = "\(Int(windowSize.width.rounded())) × \(Int(windowSize.height.rounded()))"
+            } else if let windowTitle, !windowTitle.isEmpty, windowTitle != appName {
+                nextDetail = windowTitle
+            } else {
+                nextDetail = nil
+            }
+        } else {
+            nextTitle = appLocalized("移动鼠标选择窗口")
+            nextDetail = nil
+        }
+
+        if self.visible != visible { self.visible = visible }
+        if self.hasWindow != nextHasWindow { self.hasWindow = nextHasWindow }
+        if self.title != nextTitle { self.title = nextTitle }
+        if self.detail != nextDetail { self.detail = nextDetail }
+        if self.appIcon !== appIcon { self.appIcon = appIcon }
+    }
+}
+
+private final class NonInteractiveWindowHintHostingView<Content: View>: NSHostingView<Content> {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+private struct WindowSpotlightHintOverlay: View {
+    @ObservedObject var state: WindowSpotlightHintState
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.clear
+            if state.visible {
+                CaptureSpotlightHintCapsule(
+                    icon: state.hasWindow
+                        ? (state.appIcon.map { .appIcon($0) } ?? .mode(.window))
+                        : .mode(.window),
+                    title: state.title,
+                    detail: state.detail,
+                    actionText: state.hasWindow ? "单击录制" : nil
+                )
+                .padding(.bottom, CaptureSelectionStyle.hintBottomPadding)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .animation(RecorderMotion.fade, value: state.visible)
     }
 }

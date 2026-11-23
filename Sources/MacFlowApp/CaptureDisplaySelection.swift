@@ -12,9 +12,12 @@ final class CaptureDisplaySelector {
 
     private var panels: [DisplaySelectionPanel] = []
     private var displays: [CaptureDisplay] = []
+    private var hoveredDisplayID: UInt32?
     private var selectedDisplayID: UInt32?
     private var localKeyMonitor: Any?
     private var globalKeyMonitor: Any?
+    private var localPointerMonitor: Any?
+    private var globalPointerMonitor: Any?
     private var screenParametersObserver: NSObjectProtocol?
     private var activeToken: CaptureSelectionToken?
     private let transition = CaptureSelectionTransition()
@@ -23,6 +26,7 @@ final class CaptureDisplaySelector {
         stop()
         activeToken = token
         self.displays = displays
+        hoveredDisplayID = nil
         selectedDisplayID = nil
 
         reconcilePanels(screens: NSScreen.screens, token: token)
@@ -36,7 +40,8 @@ final class CaptureDisplaySelector {
             }
         }
         installKeyMonitor()
-        makePointerScreenKey()
+        installPointerMonitors()
+        updateHoveredDisplay(forceKey: true)
     }
 
     private func reconcilePanels(screens: [NSScreen], token: CaptureSelectionToken) {
@@ -55,7 +60,6 @@ final class CaptureDisplaySelector {
             }
             let panel = DisplaySelectionPanel(screen: screen, display: display)
             panel.onSelect = { [weak self] in self?.select(display, token: token) }
-            panel.onStart = { [weak self] in self?.startSelectedDisplay(token: token) }
             panel.onCancel = { [weak self] in self?.cancelSelection(token: token) }
             transition.present(panel)
             return panel
@@ -77,18 +81,25 @@ final class CaptureDisplaySelector {
             return
         }
         reconcilePanels(screens: screens, token: token)
-        makePointerScreenKey()
+        updateHoveredDisplay(forceKey: true)
     }
 
-    private func makePointerScreenKey() {
-        // A selector belongs over the currently visible desktop, including
-        // another app's full-screen Space. Taking key input must not activate
-        // MacFlow and move the user back to the editor's Space.
+    private func updateHoveredDisplay(forceKey: Bool = false) {
+        guard activeToken != nil else { return }
         let pointer = NSEvent.mouseLocation
-        (panels.first(where: { $0.frame.contains(pointer) }) ?? panels.first)?
-            .makeKeyAndOrderFront(nil)
-        DispatchQueue.main.async { [weak self] in
-            self?.panels.forEach { $0.makeFirstResponder(nil) }
+        let targetPanel = panels.first(where: { $0.frame.contains(pointer) }) ?? panels.first
+        let nextID = targetPanel?.display.id
+        let changed = nextID != hoveredDisplayID
+        hoveredDisplayID = nextID
+        if changed || forceKey {
+            updateSelection()
+            // A selector belongs over the currently visible desktop, including
+            // another app's full-screen Space. Taking key input must not activate
+            // MacFlow and move the user back to the editor's Space.
+            targetPanel?.makeKeyAndOrderFront(nil)
+            DispatchQueue.main.async { [weak self] in
+                self?.panels.forEach { $0.makeFirstResponder(nil) }
+            }
         }
     }
 
@@ -104,9 +115,11 @@ final class CaptureDisplaySelector {
             self.screenParametersObserver = nil
         }
         removeKeyMonitor()
+        removePointerMonitors()
         let retiringPanels = panels
         panels = []
         displays = []
+        hoveredDisplayID = nil
         selectedDisplayID = nil
         retiringPanels.forEach { $0.prepareForRetirement() }
         transition.retire(retiringPanels, animated: animated)
@@ -114,6 +127,7 @@ final class CaptureDisplaySelector {
 
     private func select(_ display: CaptureDisplay, token: CaptureSelectionToken) {
         guard activeToken == token, displays.contains(display) else { return }
+        hoveredDisplayID = display.id
         selectedDisplayID = display.id
         updateSelection()
         onSelect?(display, token)
@@ -122,7 +136,9 @@ final class CaptureDisplaySelector {
 
     func confirmCurrentSelection() {
         guard let token = activeToken,
-              let panel = panels.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) else { return }
+              let panel = panels.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+                ?? panels.first(where: { $0.display.id == hoveredDisplayID })
+                ?? panels.first else { return }
         select(panel.display, token: token)
     }
 
@@ -150,10 +166,9 @@ final class CaptureDisplaySelector {
                 return nil
             }
             let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            if modifiers.contains(.command),
-               event.charactersIgnoringModifiers?.lowercased() == "r" {
-                guard let token = self?.activeToken else { return nil }
-                self?.startSelectedDisplay(token: token)
+            if event.keyCode == 36 || (modifiers.contains(.command)
+                && event.charactersIgnoringModifiers?.lowercased() == "r") {
+                self?.confirmCurrentSelection()
                 return nil
             }
             return event
@@ -179,9 +194,38 @@ final class CaptureDisplaySelector {
         }
     }
 
+    private func installPointerMonitors() {
+        removePointerMonitors()
+        localPointerMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) {
+            [weak self] event in
+            self?.updateHoveredDisplay()
+            return event
+        }
+        globalPointerMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) {
+            [weak self] _ in
+            Task { @MainActor in
+                self?.updateHoveredDisplay()
+            }
+        }
+    }
+
+    private func removePointerMonitors() {
+        if let localPointerMonitor {
+            NSEvent.removeMonitor(localPointerMonitor)
+            self.localPointerMonitor = nil
+        }
+        if let globalPointerMonitor {
+            NSEvent.removeMonitor(globalPointerMonitor)
+            self.globalPointerMonitor = nil
+        }
+    }
+
     private func updateSelection() {
         panels.forEach { panel in
-            panel.update(selected: panel.display.id == selectedDisplayID)
+            panel.update(
+                hovered: panel.display.id == hoveredDisplayID,
+                selected: panel.display.id == selectedDisplayID
+            )
         }
     }
 }
@@ -189,7 +233,6 @@ final class CaptureDisplaySelector {
 private final class DisplaySelectionPanel: NSPanel {
     let display: CaptureDisplay
     var onSelect: (() -> Void)?
-    var onStart: (() -> Void)?
     var onCancel: (() -> Void)?
 
     private var hostingView: NSHostingView<DisplaySelectionOverlay>!
@@ -210,11 +253,15 @@ private final class DisplaySelectionPanel: NSPanel {
         backgroundColor = .clear
         hasShadow = false
         hidesOnDeactivate = false
+        acceptsMouseMovedEvents = true
         level = CaptureWindowLevelPolicy.level(for: .selectionOverlay)
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .canJoinAllApplications, .ignoresCycle]
         sharingType = .readOnly
         hostingView = NSHostingView(
-            rootView: makeRoot(selected: false)
+            rootView: DisplaySelectionOverlay(
+                presentation: presentation,
+                display: display
+            )
         )
         contentView = hostingView
     }
@@ -222,108 +269,92 @@ private final class DisplaySelectionPanel: NSPanel {
     override var canBecomeKey: Bool { !retiring }
     override var canBecomeMain: Bool { false }
 
-    func update(selected: Bool) {
+    override func sendEvent(_ event: NSEvent) {
+        if !retiring {
+            if event.type == .rightMouseDown {
+                onCancel?()
+                return
+            }
+            if event.type == .leftMouseDown {
+                onSelect?()
+                return
+            }
+        }
+        super.sendEvent(event)
+    }
+
+    func update(hovered: Bool, selected: Bool) {
         guard !retiring else { return }
-        hostingView.rootView = makeRoot(selected: selected)
-        DispatchQueue.main.async { [weak self] in
-            self?.makeFirstResponder(nil)
+        if presentation.isHovered != hovered {
+            presentation.isHovered = hovered
+        }
+        if presentation.isSelected != selected {
+            presentation.isSelected = selected
         }
     }
 
     func prepareForRetirement() {
         retiring = true
         onSelect = nil
-        onStart = nil
         onCancel = nil
         presentation.retiring = true
-    }
-
-    private func makeRoot(selected: Bool) -> DisplaySelectionOverlay {
-        DisplaySelectionOverlay(
-            presentation: presentation,
-            display: display,
-            selected: selected,
-            onSelect: { [weak self] in self?.onSelect?() },
-            onStart: { [weak self] in self?.onStart?() },
-            onCancel: { [weak self] in self?.onCancel?() }
-        )
     }
 }
 
 private final class DisplaySelectionPresentation: ObservableObject {
+    @Published var isHovered = false
+    @Published var isSelected = false
     @Published var retiring = false
 }
 
-/// Choosing a display is framing it: a viewfinder closes in from beyond the
-/// screen's edges, and a small island at the foot names the display and starts
-/// the take. Clicking anywhere on a display also chooses it.
+/// Choosing a display mirrors choosing a window: the pointer spotlights one
+/// display with a clear frame and a minimal glass cue, while other displays dim.
+/// Left-click anywhere starts immediately; Esc or right-click cancels.
 private struct DisplaySelectionOverlay: View {
     @ObservedObject var presentation: DisplaySelectionPresentation
     @State private var arrived = false
     let display: CaptureDisplay
-    let selected: Bool
-    let onSelect: () -> Void
-    let onStart: () -> Void
-    let onCancel: () -> Void
 
     var body: some View {
-        // Entry belongs to this view. Retirement belongs to the panel's
-        // single opacity transition: reversing this spring used to move the
-        // capsule while the red button was still releasing its own press.
         let shown = arrived
+        let focused = presentation.isHovered || presentation.isSelected
         ZStack(alignment: .bottom) {
-            Color.black.opacity(shown ? (selected ? 0.08 : 0.26) : 0)
-                .contentShape(Rectangle())
-                .onTapGesture { if !selected { onSelect() } }
-            CaptureViewfinder(inset: shown ? (selected ? 20 : 34) : -80, arm: selected ? 54 : 38)
-                .stroke(.white.opacity(selected ? 1 : 0.62),
-                        style: StrokeStyle(lineWidth: selected ? 3 : 2, lineCap: .round, lineJoin: .round))
-                .shadow(color: .black.opacity(0.4), radius: 8)
-                .allowsHitTesting(false)
-            island
+            // 保留极低透明度命中面，防止 WindowServer 把点击透传给下层窗口。
+            Color.black.opacity(shown ? (focused ? 0.01 : CaptureSelectionStyle.dimmingAlpha) : 0)
+            if focused {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .inset(by: CaptureSelectionStyle.selectionBorderWidth / 2)
+                    .stroke(
+                        Color(nsColor: CaptureSelectionStyle.selectionBorderNSColor),
+                        lineWidth: CaptureSelectionStyle.selectionBorderWidth
+                    )
+                    .shadow(
+                        color: Color(nsColor: CaptureSelectionStyle.borderShadowNSColor),
+                        radius: CaptureSelectionStyle.borderShadowRadius
+                    )
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+            if focused {
+                CaptureSpotlightHintCapsule(
+                    icon: .mode(.display),
+                    title: display.name,
+                    detail: "\(display.width) × \(display.height)"
+                )
                 .compositingGroup()
                 .opacity(shown ? 1 : 0)
-                .offset(y: shown || RecorderMotion.reduces ? 0 : 36)
-                .blur(radius: shown ? 0 : 8)
-                .scaleEffect(shown || RecorderMotion.reduces ? 1 : 0.94)
-                .padding(.bottom, 132)
+                .offset(y: shown || RecorderMotion.reduces ? 0 : 18)
+                .scaleEffect(shown || RecorderMotion.reduces ? 1 : 0.96)
+                .padding(.bottom, CaptureSelectionStyle.hintBottomPadding)
+                .allowsHitTesting(false)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
-        .animation(RecorderMotion.morph, value: shown)
-        .animation(RecorderMotion.settle, value: selected)
-        .appControlFocusAppearance()
+        .animation(RecorderMotion.fade, value: shown)
+        .animation(RecorderMotion.fade, value: focused)
         .allowsHitTesting(!presentation.retiring)
         .onAppear { arrived = true }
-    }
-
-    private var island: some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(display.name).font(.appUI(size: 14, weight: .semibold)).lineLimit(1)
-                Text(verbatim: "\(display.width) × \(display.height) · \(display.refreshRate) Hz")
-                    .font(.system(size: 11, weight: .medium, design: .rounded)).monospacedDigit()
-                    .foregroundStyle(RecorderStyle.muted)
-            }
-            .padding(.leading, 22).padding(.trailing, 14)
-            Button(action: onCancel) {
-                HStack(spacing: 7) { Text("取消"); RecorderKeyHint(key: "esc") }
-            }
-            .buttonStyle(RecorderPillButtonStyle(kind: .soft)).help("按 Esc 取消")
-            Button(action: selected ? onStart : onSelect) {
-                HStack(spacing: 8) {
-                    Circle().fill(.white).frame(width: 8, height: 8)
-                    Text(appLocalized("开始录制"))
-                }
-            }
-            .buttonStyle(RecorderPillButtonStyle(kind: .record))
-            .help(appLocalized("单击此屏幕任意位置也可直接开始录制"))
-            .accessibilityLabel(appLocalized("开始录制"))
-        }
-        .padding(8)
-        .foregroundStyle(RecorderStyle.ink)
-        .focusEffectDisabled()
-        .fixedSize()
-        .recorderSurface(radius: 30, castsShadow: true)
     }
 }

@@ -6,10 +6,89 @@ import RecorderCore
 import ScreenCaptureKit
 import SwiftUI
 
+/// 三场景（显示器 / 窗口 / 区域）共享的唯一视觉 Token 来源，确保遮罩、
+/// 细腻实线边框、外影和底部提示胶囊位置像素级统一。
+enum CaptureSelectionStyle {
+    static let dimmingAlpha: CGFloat = 0.36
+    static let recordingDimmingAlpha: CGFloat = 0.42
+    static let selectionBorderWidth: CGFloat = 2
+    static let recordingBorderWidth: CGFloat = 1.5
+    static let selectionBorderNSColor = NSColor(calibratedWhite: 1, alpha: 0.92)
+    static let recordingBorderNSColor = NSColor(calibratedWhite: 1, alpha: 0.85)
+    static let borderShadowNSColor = NSColor(calibratedWhite: 0, alpha: 0.28)
+    static let borderShadowRadius: CGFloat = 3
+    static let hintBottomPadding: CGFloat = 72
+}
+
+enum CaptureSpotlightHintIcon {
+    case mode(CaptureSource)
+    case appIcon(NSImage)
+}
+
+/// 显示器与窗口选择态共用的底部极简毛玻璃提示胶囊。
+struct CaptureSpotlightHintCapsule: View {
+    let icon: CaptureSpotlightHintIcon
+    let title: String
+    var detail: String? = nil
+    var actionText: String? = "单击录制"
+
+    var body: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 7) {
+                switch icon {
+                case let .mode(source):
+                    RecorderModeGlyph(mode: source, size: 15)
+                        .foregroundStyle(RecorderStyle.ink)
+                case let .appIcon(image):
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 17, height: 17)
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                }
+                Text(title)
+                    .font(.appUI(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: 260, alignment: .leading)
+                    .fixedSize(horizontal: true, vertical: false)
+                if let detail, !detail.isEmpty {
+                    Text(verbatim: detail)
+                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(RecorderStyle.muted)
+                }
+            }
+            Rectangle()
+                .fill(RecorderStyle.line)
+                .frame(width: 1, height: 14)
+            HStack(spacing: 8) {
+                if let actionText, !actionText.isEmpty {
+                    Text(appLocalized(actionText))
+                        .font(.appUI(size: 12, weight: .semibold))
+                    Text("·")
+                        .foregroundStyle(RecorderStyle.faint)
+                }
+                HStack(spacing: 4) {
+                    RecorderKeyHint(key: "esc")
+                    Text(appLocalized("取消"))
+                        .font(.appUI(size: 12, weight: .medium))
+                        .foregroundStyle(RecorderStyle.muted)
+                }
+            }
+        }
+        .padding(.horizontal, 18)
+        .frame(height: 42)
+        .foregroundStyle(RecorderStyle.ink)
+        .fixedSize()
+        .recorderSurface(radius: 21, castsShadow: true)
+    }
+}
+
 // Whatever is being framed for capture is outlined in plain white: it reads on
 // any content and leaves colour to the take itself.
 let captureSelectionAccent = RecorderStyle.ink
-let captureSelectionAccentNSColor = NSColor(calibratedWhite: 1, alpha: 1)
+let captureSelectionAccentNSColor = CaptureSelectionStyle.selectionBorderNSColor
 
 // AppKit-drawn capture controls match the recorder's night glass. Their cards
 // are nearly opaque so arbitrary desktop content cannot reduce label contrast;

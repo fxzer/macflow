@@ -1959,6 +1959,15 @@
 "正在准备录制…" = "Preparing to record…";
 "再次点击退出当前选择" = "Click again to exit selection";
 "单击窗口开始录制" = "Click a window to start recording";
+"单击录制" = "Click to record";
+"移动鼠标选择窗口" = "Move pointer to choose a window";
+"收起控制条" = "Hide recorder bar";
+"收起控制条（可从菜单栏重新打开）" = "Hide recorder bar (reopen from the menu bar)";
+"系统声" = "Audio";
+"项目" = "Projects";
+"更多" = "More";
+"最近项目" = "Recent Projects";
+"暂无最近项目" = "No recent projects";
 "单击此屏幕任意位置也可直接开始录制" = "Click anywhere on this display to start recording";
 "单击此屏幕开始录制" = "Click this display to start recording";
 "在任意屏幕拖动选择区域" = "Drag on any display to select an area";
