@@ -14,6 +14,7 @@ final class CaptureDisplaySelector {
     private var displays: [CaptureDisplay] = []
     private var selectedDisplayID: UInt32?
     private var localKeyMonitor: Any?
+    private var globalKeyMonitor: Any?
     private var screenParametersObserver: NSObjectProtocol?
     private var activeToken: CaptureSelectionToken?
     private let transition = CaptureSelectionTransition()
@@ -157,12 +158,24 @@ final class CaptureDisplaySelector {
             }
             return event
         }
+        globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) {
+            [weak self] event in
+            guard event.keyCode == 53 else { return }
+            Task { @MainActor in
+                guard let self, let token = self.activeToken else { return }
+                self.cancelSelection(token: token)
+            }
+        }
     }
 
     private func removeKeyMonitor() {
         if let localKeyMonitor {
             NSEvent.removeMonitor(localKeyMonitor)
             self.localKeyMonitor = nil
+        }
+        if let globalKeyMonitor {
+            NSEvent.removeMonitor(globalKeyMonitor)
+            self.globalKeyMonitor = nil
         }
     }
 
@@ -285,37 +298,27 @@ private struct DisplaySelectionOverlay: View {
     }
 
     private var island: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(display.name).font(.appUI(size: 14, weight: .semibold)).lineLimit(1)
                 Text(verbatim: "\(display.width) × \(display.height) · \(display.refreshRate) Hz")
                     .font(.system(size: 11, weight: .medium, design: .rounded)).monospacedDigit()
                     .foregroundStyle(RecorderStyle.muted)
             }
-            .padding(.leading, 24).padding(.trailing, 18)
+            .padding(.leading, 22).padding(.trailing, 14)
             Button(action: onCancel) {
                 HStack(spacing: 7) { Text("取消"); RecorderKeyHint(key: "esc") }
             }
-            .buttonStyle(RecorderPillButtonStyle(kind: .quiet)).help("按 Esc 取消")
+            .buttonStyle(RecorderPillButtonStyle(kind: .soft)).help("按 Esc 取消")
             Button(action: selected ? onStart : onSelect) {
-                // Both labels participate in sizing, including localization.
-                // Selection changes the action in place, never pushes the
-                // outer island wider while the inner pill is releasing.
-                ZStack {
-                    Text(appLocalized("单击此屏幕开始录制"))
-                        .opacity(selected ? 0 : 1)
-                    HStack(spacing: 8) {
-                        Circle().fill(.white).frame(width: 8, height: 8)
-                        Text(appLocalized("开始录制"))
-                        RecorderKeyHint(key: "⌘R")
-                    }
-                    .opacity(selected ? 1 : 0)
+                HStack(spacing: 8) {
+                    Circle().fill(.white).frame(width: 8, height: 8)
+                    Text(appLocalized("开始录制"))
                 }
-                .accessibilityHidden(true)
             }
-            .buttonStyle(RecorderPillButtonStyle(kind: selected ? .record : .primary))
-            .animation(RecorderMotion.fade, value: selected)
-            .accessibilityLabel(appLocalized(selected ? "开始录制" : "单击此屏幕开始录制"))
+            .buttonStyle(RecorderPillButtonStyle(kind: .record))
+            .help(appLocalized("单击此屏幕任意位置也可直接开始录制"))
+            .accessibilityLabel(appLocalized("开始录制"))
         }
         .padding(8)
         .foregroundStyle(RecorderStyle.ink)

@@ -80,6 +80,7 @@ final class CaptureWindowSelector {
     private var overlayPanels: [WindowSelectionPanel] = []
     private var pollingTask: Task<Void, Never>?
     private var localKeyMonitor: Any?
+    private var globalKeyMonitor: Any?
     private var windows: [CaptureWindowInfo] = []
     // Hover is presentation only; selectedWindowID owns the confirmed identity.
     private var hoveredWindow: CaptureWindowInfo?
@@ -250,12 +251,24 @@ final class CaptureWindowSelector {
             }
             return event
         }
+        // 悬浮主条和选择遮罩均为 nonactivatingPanel，未激活 MacFlow 时本地监听收不到 Esc。
+        globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) {
+            [weak self] event in
+            guard event.keyCode == 53 else { return }
+            Task { @MainActor in
+                self?.cancelSelection(token: token)
+            }
+        }
     }
 
     private func removeSelectionKeyMonitor() {
         if let localKeyMonitor {
             NSEvent.removeMonitor(localKeyMonitor)
             self.localKeyMonitor = nil
+        }
+        if let globalKeyMonitor {
+            NSEvent.removeMonitor(globalKeyMonitor)
+            self.globalKeyMonitor = nil
         }
     }
 
@@ -823,6 +836,11 @@ private final class WindowSelectionOverlayView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         guard !showsControls || !cardTransition.visibleFrame(of: card).contains(point) else { return }
         onCanvasClick?(point)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        guard acceptsSelectionInput, !recordingHighlight else { return }
+        onCancel?()
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 

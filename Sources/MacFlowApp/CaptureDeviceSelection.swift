@@ -120,6 +120,7 @@ final class IOSDeviceCaptureSelector {
         removeKeyMonitor()
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
             [weak self] event in
+            guard !RecorderPopoverPresenter.shared.isPresented else { return event }
             if event.keyCode == 53 {
                 guard let token = self?.activeToken else { return nil }
                 self?.cancelSelection(token: token)
@@ -327,11 +328,11 @@ private struct IOSDeviceSelectionOverlay: View {
                     .padding(.top, 4)
                 }
 
-                HStack(spacing: 4) {
+                HStack(spacing: 8) {
                     Button(action: onCancel) {
                         HStack(spacing: 7) { Text("取消"); RecorderKeyHint(key: "esc") }
                     }
-                    .buttonStyle(RecorderPillButtonStyle(kind: .quiet))
+                    .buttonStyle(RecorderPillButtonStyle(kind: .soft))
                     .focusEffectDisabled()
                     .help("按 Esc 取消")
 
