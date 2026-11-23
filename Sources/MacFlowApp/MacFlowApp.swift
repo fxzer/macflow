@@ -133,7 +133,11 @@ struct RecorderMainWindowRoot: View {
             ZStack {
                 switch phase {
                 case .setup:
-                    island { SetupView(model: model) }
+                    if model.isQuickRecordingPending {
+                        island { RecorderCountdownBar(model: model) }
+                    } else {
+                        island { SetupView(model: model) }
+                    }
                 case .preparing:
                     island {
                         RecorderPhaseProgressView(
@@ -176,6 +180,7 @@ struct RecorderMainWindowRoot: View {
         .modifier(RecorderSystemWindowDragModifier())
         .animation(RecorderMotion.morph, value: islandSize)
         .animation(RecorderMotion.morph, value: phase)
+        .animation(RecorderMotion.morph, value: model.isQuickRecordingPending)
         .frame(width: windowLayout.canvasSize.width, height: windowLayout.canvasSize.height)
         .animation(nil, value: windowLayout)
         .font(.appUI(.body))

@@ -8,6 +8,7 @@ final class RecorderPopoverPresenter {
     static let shared = RecorderPopoverPresenter()
     private var panel: RecorderConfigurationPanel?
     private var identifier: String?
+    var isPresented: Bool { panel != nil }
     private var localMonitor: Any?
     private var globalMonitor: Any?
     private var observers: [NSObjectProtocol] = []

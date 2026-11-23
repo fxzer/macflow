@@ -2,22 +2,21 @@ import AppKit
 import RecorderCore
 import SwiftUI
 
-/// The idle island. One sliding choice picks what to record, three glyphs say which
-/// inputs are live, and the red button records the prepared target. Everything else
-/// lives behind the ellipsis.
+/// The idle island. Four action triggers launch each capture mode on demand
+/// without a hidden pre-selected target; three glyphs control live inputs, and
+/// everything else lives behind the ellipsis.
 struct RecorderSetupSurface: View {
     @ObservedObject var model: AppModel
-    @AppStorage("recorder.capture-mode") private var storedMode = CaptureSource.display.rawValue
     private static let segmentWidth: CGFloat = 70
     @ObservedObject private var dragGripHover = RecorderDragGripHoverState.shared
 
-    private var mode: CaptureSource {
-        CaptureSource(rawValue: storedMode) ?? .display
+    private var activeSource: CaptureSource? {
+        model.activeCaptureSelectionSource
     }
 
     var body: some View {
         HStack(spacing: 0) {
-            sourceSlider
+            sourceTriggers
                 .firstUseTourTarget("recorder.source", in: .recorder, highlight: .rounded(20))
 
             Color.clear
@@ -52,141 +51,40 @@ struct RecorderSetupSurface: View {
                     .frame(width: 44, height: 44)
             } panel: { RecorderSavePopover(model: model) }
             .firstUseTourTarget("recorder.save", in: .recorder, highlight: .rounded(22))
-
-            recordButton.padding(.leading, 6)
-
         }
         .padding(.horizontal, 8)
         .frame(height: 56)
         .foregroundStyle(RecorderStyle.ink)
         .firstUseTour(.recorder, enabled: model.phase == .setup && !model.showsRequiredPermissionGate
-            && model.quickRecordingCountdown == nil && !model.recordingTargetIsResolving)
-        .onAppear { syncConfirmedSource(model.selectedCaptureSource) }
-        .task { await model.prepareRecorderTarget() }
-        .onChange(of: model.selectedCaptureSource) { _, source in syncConfirmedSource(source) }
+            && !model.isQuickRecordingPending && activeSource == nil)
     }
 
-    /// 拖动结束后才打开选择器，避免滑块经过中间选项时打断手势。
-    private var sourceSlider: some View {
-        HStack(spacing: 0) {
+    private var sourceTriggers: some View {
+        HStack(spacing: 2) {
             ForEach(CaptureSource.allCases) { source in
-                Button {
-                    choose(source)
-                } label: {
-                    HStack(spacing: 4) {
-                        RecorderModeGlyph(mode: source, size: 15)
-                        Text(appLocalized(Self.label(for: source)))
-                            .font(.appUI(size: 11, weight: source == mode ? .semibold : .medium))
-                            .fixedSize()
-                    }
-                    .foregroundStyle(source == mode ? RecorderStyle.ink : RecorderStyle.muted)
-                    .frame(width: Self.segmentWidth, height: 36)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(source == mode
-                    ? model.recorderTargetDescription(for: source) + "\n" + appLocalized("再次点击可重新选择目标")
-                    : appLocalized(Self.label(for: source)))
-                .accessibilityLabel(appLocalized(Self.label(for: source)))
-                .accessibilityValue(source == mode ? model.recorderTargetDescription(for: source) : "")
-                .accessibilityAddTraits(source == mode ? .isSelected : [])
-                .accessibilityIdentifier("recorder.mode.\(Self.index(of: source))")
+                RecorderSourceTriggerButton(
+                    source: source,
+                    title: Self.label(for: source),
+                    width: Self.segmentWidth,
+                    isActive: activeSource == source,
+                    action: { trigger(source) }
+                )
             }
-        }
-        .background(alignment: .leading) {
-            Capsule()
-                .fill(RecorderStyle.selection)
-                .frame(width: Self.segmentWidth, height: 36)
-                .offset(x: CGFloat(Self.index(of: mode)) * Self.segmentWidth)
-                .animation(RecorderMotion.quick, value: mode)
         }
         .padding(4)
         .background(RecorderStyle.well, in: Capsule())
-        .simultaneousGesture(DragGesture(minimumDistance: 4).onChanged { value in
-            let index = min(max(Int((value.location.x - 4) / Self.segmentWidth), 0), CaptureSource.allCases.count - 1)
-            model.cancelQuickRecordingCountdown()
-            storedMode = CaptureSource.allCases[index].rawValue
-        }.onEnded { _ in
-            model.selectCaptureSource(mode)
-        })
-        .onMoveCommand { direction in
-            switch direction {
-            case .left: step(-1)
-            case .right: step(1)
-            default: break
-            }
-        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(appLocalized("录制范围"))
     }
 
-    private var recordButton: some View {
-        let isCountingDown = model.quickRecordingCountdown != nil
-        let isResolving = model.recordingTargetIsResolving
-        let title = appLocalized(isCountingDown
-            ? "取消录制倒计时" : isResolving ? "取消准备录制" : model.recorderStartTitle(for: mode))
-        return RecorderNativeActionButton(
-            accessibilityLabel: title,
-            accessibilityIdentifier: RecorderCaptureSourceAccessibilityID.value(for: mode),
-            isEnabled: true,
-            width: 44,
-            height: 44,
-            cornerRadius: 22,
-            highlightOpacity: 0,
-            action: {
-                if isCountingDown {
-                    model.cancelQuickRecordingCountdown()
-                } else {
-                    RecorderPopoverPresenter.shared.dismiss()
-                    model.requestRecording(for: mode)
-                }
-            }
-        ) {
-            ZStack {
-                Circle().fill(RecorderStyle.recording).frame(width: 44, height: 44)
-                if let countdown = model.quickRecordingCountdown {
-                    Text("\(countdown)")
-                        .font(.system(size: 17, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
-                        .contentTransition(.numericText())
-                } else if isResolving {
-                    ProgressView().controlSize(.small).tint(.white)
-                } else if model.hasRecorderTarget(for: mode) {
-                    Circle().fill(.white).frame(width: 12, height: 12)
-                } else {
-                    Image(systemName: "viewfinder").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
-                }
-            }
-            .frame(width: 44, height: 44)
-            .animation(RecorderMotion.quick, value: model.quickRecordingCountdown)
-        }
-        .help(title + "\n" + model.recorderTargetDescription(for: mode))
-    }
-
-    private func choose(_ source: CaptureSource) {
-        let reselecting = source == mode
+    private func trigger(_ source: CaptureSource) {
         model.cancelQuickRecordingCountdown()
         RecorderPopoverPresenter.shared.dismiss()
-        storedMode = source.rawValue
-        if source == .display && !reselecting {
-            Task { await model.prepareRecorderTarget() }
+        if activeSource == source {
+            model.cancelCurrentCaptureSelection()
         } else {
             model.selectCaptureSource(source)
         }
-    }
-
-    private func step(_ distance: Int) {
-        let index = min(max(Self.index(of: mode) + distance, 0), CaptureSource.allCases.count - 1)
-        choose(CaptureSource.allCases[index])
-    }
-
-    private func syncConfirmedSource(_ source: CaptureSource?) {
-        if let source { storedMode = source.rawValue }
-    }
-
-    private static func index(of mode: CaptureSource) -> Int {
-        CaptureSource.allCases.firstIndex(of: mode) ?? 0
     }
 
     private static func label(for mode: CaptureSource) -> String {
@@ -195,6 +93,55 @@ struct RecorderSetupSurface: View {
         case .window: "窗口"
         case .area: "区域"
         case .device: "设备"
+        }
+    }
+}
+
+private struct RecorderSourceTriggerButton: View {
+    let source: CaptureSource
+    let title: String
+    let width: CGFloat
+    let isActive: Bool
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                RecorderModeGlyph(mode: source, size: 15)
+                Text(appLocalized(title))
+                    .font(.appUI(size: 11, weight: isActive ? .semibold : .medium))
+                    .fixedSize()
+            }
+            .foregroundStyle(isActive || hovered ? RecorderStyle.ink : RecorderStyle.muted)
+            .frame(width: width, height: 36)
+            .background {
+                if isActive {
+                    Capsule().fill(RecorderStyle.selection)
+                } else if hovered {
+                    Capsule().fill(RecorderStyle.selection.opacity(0.55))
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(RecorderPlainPressButtonStyle(cornerRadius: 18))
+        .appButtonKeyboardFocus(in: Capsule())
+        .onHover { value in
+            withAnimation(RecorderMotion.fade) { hovered = value }
+        }
+        .animation(RecorderMotion.quick, value: isActive)
+        .help(appLocalized(isActive ? "再次点击退出当前选择" : Self.helpText(for: source)))
+        .accessibilityLabel(appLocalized(title))
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+        .accessibilityIdentifier(RecorderCaptureSourceAccessibilityID.value(for: source))
+    }
+
+    private static func helpText(for source: CaptureSource) -> String {
+        switch source {
+        case .display: "选择显示器并录制"
+        case .window: "选择窗口并录制"
+        case .area: "框选区域并录制"
+        case .device: "选择设备并录制"
         }
     }
 }

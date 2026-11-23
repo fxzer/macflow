@@ -4,6 +4,11 @@ import CoreGraphics
 import Foundation
 import RecorderCore
 
+struct CaptureAreaInitialSelection: Equatable, Sendable {
+    let displayID: UInt32
+    let rect: NormalizedRect
+}
+
 /// The presentation-only surface used by `CaptureSetupController`.
 ///
 /// Concrete AppKit selectors remain behind this surface. Capture target
@@ -28,6 +33,7 @@ protocol CaptureSetupSelectorPresenting: AnyObject {
     func startArea(
         displayID: UInt32?,
         displays: [CaptureDisplay],
+        initialSelection: CaptureAreaInitialSelection?,
         token: CaptureSelectionToken,
         completion: @escaping (CaptureSelectionToken, CaptureAreaSelectionOutcome) -> Void
     )
@@ -118,12 +124,14 @@ final class CaptureSetupSelectorPresenter: CaptureSetupSelectorPresenting {
     func startArea(
         displayID: UInt32?,
         displays: [CaptureDisplay],
+        initialSelection: CaptureAreaInitialSelection?,
         token: CaptureSelectionToken,
         completion: @escaping (CaptureSelectionToken, CaptureAreaSelectionOutcome) -> Void
     ) {
         areaSelector.start(
             on: displayID,
             displays: displays,
+            initialSelection: initialSelection,
             token: token,
             completion: completion,
             onSelectionChanged: onAreaSelectionChanged
@@ -236,6 +244,7 @@ final class CaptureSetupController: ObservableObject {
     var selectionToken: CaptureSelectionToken? { selection.state.session?.token }
     var canStartRecording: Bool { selection.state.canStartRecording }
     var hasActiveSelection: Bool { presentationSource != nil }
+    var activePresentationSource: CaptureSource? { presentationSource }
 
     private let presenter: any CaptureSetupSelectorPresenting
     private let providers: CaptureSetupProviders
@@ -245,7 +254,13 @@ final class CaptureSetupController: ObservableObject {
     private var windowsRefreshToken: CaptureSelectionToken?
     private var focusRestorationGeneration: UInt64 = 0
     private var startRequestedToken: CaptureSelectionToken?
-    private var presentationSource: CaptureSource?
+    private var presentationSource: CaptureSource? {
+        didSet {
+            if presentationSource != oldValue {
+                objectWillChange.send()
+            }
+        }
+    }
     private var selectionBaselineToken: CaptureSelectionToken?
     private var selectionBaselineConfiguration: CaptureConfiguration?
     private var selectionBaselineTarget: CaptureSelectionTarget?
@@ -322,9 +337,11 @@ final class CaptureSetupController: ObservableObject {
             presenter.startWindow(token: session.token)
         case .area:
             availableDisplays = providers.displays()
+            let initialSelection = preferredAreaInitialSelection(in: availableDisplays)
             presenter.startArea(
                 displayID: requestedDisplayID,
                 displays: availableDisplays,
+                initialSelection: initialSelection,
                 token: session.token
             ) { [weak self] token, outcome in
                 self?.completeAreaSelection(
@@ -840,6 +857,20 @@ final class CaptureSetupController: ObservableObject {
         var normalized = configuration
         normalized.captureFrameRate = OutputFrameRate.captureEncodingQualityTarget
         return normalized
+    }
+
+    private func preferredAreaInitialSelection(
+        in displays: [CaptureDisplay]
+    ) -> CaptureAreaInitialSelection? {
+        guard case let .area(displayID?, _, rect) = RecordingTargetPreferences.target(for: .area),
+              rect == rect.constrained(),
+              rect.x.isFinite, rect.y.isFinite,
+              rect.width.isFinite, rect.height.isFinite,
+              rect.width > 0, rect.height > 0,
+              displays.contains(where: { $0.id == displayID }) else {
+            return nil
+        }
+        return CaptureAreaInitialSelection(displayID: displayID, rect: rect)
     }
 
     private func clearTarget(

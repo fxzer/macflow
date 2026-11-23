@@ -44,6 +44,21 @@ final class RecordingTargetPreferencesTests: XCTestCase {
         defaults.set(-1, forKey: RecordingTargetPreferences.countdownKey)
         XCTAssertEqual(RecordingTargetPreferences.countdownSeconds(defaults: defaults), 0)
     }
+
+    func testLastRecordedSourceTracksMostRecentRememberedTarget() throws {
+        let suite = "MacFlowTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        XCTAssertEqual(RecordingTargetPreferences.lastRecordedSource(defaults: defaults), .display)
+        RecordingTargetPreferences.remember(
+            .area(displayID: 1, displayName: "Screen", rect: NormalizedRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5)),
+            defaults: defaults
+        )
+        XCTAssertEqual(RecordingTargetPreferences.lastRecordedSource(defaults: defaults), .area)
+        RecordingTargetPreferences.remember(.device(id: "phone", name: "Phone"), defaults: defaults)
+        XCTAssertEqual(RecordingTargetPreferences.lastRecordedSource(defaults: defaults), .device)
+    }
 }
 
 @MainActor
@@ -173,6 +188,44 @@ final class CaptureSetupFlowTests: XCTestCase {
         XCTAssertEqual(setup.target, .display(id: 1, name: "Screen"))
         XCTAssertEqual(spy.countdownPresentations, 1)
     }
+
+    func testActivePresentationSourceTracksSelectionLifecycle() throws {
+        let spy = SelectorSpy()
+        let setup = controller(spy)
+        XCTAssertNil(setup.activePresentationSource)
+
+        setup.selectSource(.area)
+        XCTAssertEqual(setup.activePresentationSource, .area)
+
+        setup.cancelCurrentSelection()
+        XCTAssertNil(setup.activePresentationSource)
+
+        setup.selectSource(.display)
+        XCTAssertEqual(setup.activePresentationSource, .display)
+        let token = try XCTUnwrap(setup.selectionToken)
+        let display = try XCTUnwrap(setup.availableDisplays.first)
+        spy.onDisplayStart?(display, token)
+        setup.presentCountdown()
+        XCTAssertNil(setup.activePresentationSource)
+    }
+
+    func testAreaSelectionViewSeedsDefaultAndRestoredSelections() throws {
+        let view = CaptureAreaSelectionView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800))
+        XCTAssertFalse(view.hasValidSelection)
+
+        let seeded = try XCTUnwrap(view.setDefaultSelection())
+        XCTAssertTrue(view.hasValidSelection)
+        XCTAssertGreaterThan(seeded.width, 0.3)
+        XCTAssertGreaterThan(seeded.height, 0.3)
+
+        let target = NormalizedRect(x: 0.2, y: 0.15, width: 0.5, height: 0.4)
+        let restored = try XCTUnwrap(view.setInitialSelection(normalizedRect: target))
+        XCTAssertTrue(view.hasValidSelection)
+        XCTAssertEqual(restored.x, target.x, accuracy: 0.01)
+        XCTAssertEqual(restored.y, target.y, accuracy: 0.01)
+        XCTAssertEqual(restored.width, target.width, accuracy: 0.01)
+        XCTAssertEqual(restored.height, target.height, accuracy: 0.01)
+    }
 }
 
 @MainActor
@@ -190,11 +243,15 @@ private final class SelectorSpy: CaptureSetupSelectorPresenting {
     var onDeviceRefresh: (() -> Void)?
     var onAreaSelectionChanged: ((NormalizedRect?) -> Void)?
     var areaCompletion: ((CaptureSelectionToken, CaptureAreaSelectionOutcome) -> Void)?
+    var lastAreaInitialSelection: CaptureAreaInitialSelection?
     var countdownPresentations = 0
     func startDisplay(displays: [CaptureDisplay], token: CaptureSelectionToken) {}
     func startWindow(token: CaptureSelectionToken) {}
-    func startArea(displayID: UInt32?, displays: [CaptureDisplay], token: CaptureSelectionToken,
+    func startArea(displayID: UInt32?, displays: [CaptureDisplay],
+                   initialSelection: CaptureAreaInitialSelection?,
+                   token: CaptureSelectionToken,
                    completion: @escaping (CaptureSelectionToken, CaptureAreaSelectionOutcome) -> Void) {
+        lastAreaInitialSelection = initialSelection
         areaCompletion = completion
     }
     func startDevice(devices: [CaptureDeviceInfo], displayID: UInt32?, token: CaptureSelectionToken) {}

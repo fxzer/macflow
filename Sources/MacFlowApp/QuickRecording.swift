@@ -16,31 +16,10 @@ extension RecordingPlanError {
 }
 
 extension AppModel {
-    static var lastRecorderMode: CaptureSource {
-        let raw = UserDefaults.standard.string(forKey: "recorder.capture-mode") ?? ""
-        return CaptureSource(rawValue: raw) ?? .display
-    }
-
     func handleQuickRecordingHotKey() {
         guard purpose == .recording else { return }
         if phase == .recording { stopRecording(); return }
-        requestRecording(for: Self.lastRecorderMode)
-    }
-
-    /// 初始化只恢复目标，绝不自动开始录制。
-    func prepareRecorderTarget() async {
-        guard phase == .setup, !captureSetup.hasActiveSelection,
-              quickRecordingTask == nil, !showsRequiredPermissionGate else { return }
-        let source = Self.lastRecorderMode
-        if captureSetup.target?.source == source { return }
-        let generation = quickRecordingGeneration
-        if let target = defaultRecordingTarget(for: source) {
-            let restored = await captureSetup.restoreQuickRecordingTarget(target, isCurrent: {
-                self.quickRecordingGeneration == generation && self.phase == .setup
-            })
-            guard generation == quickRecordingGeneration, phase == .setup else { return }
-            recordingTargetNotice = restored ? nil : unavailableTargetMessage(for: source)
-        }
+        requestRecording(for: RecordingTargetPreferences.lastRecordedSource())
     }
 
     func requestRecording(for source: CaptureSource) {
@@ -107,20 +86,25 @@ extension AppModel {
         quickRecordingGeneration &+= 1
         let generation = quickRecordingGeneration
         let seconds = RecordingTargetPreferences.countdownSeconds()
-        quickRecordingCountdown = seconds > 0 ? seconds : nil
+        guard seconds > 0 else {
+            // 关闭倒计时时直接进入录制准备，绝不重新唤起宽设置条造成二次闪现。
+            quickRecordingCountdown = nil
+            captureSetup.presentCountdown()
+            startRecording()
+            return
+        }
+        quickRecordingCountdown = seconds
         captureSetup.presentCountdown()
         WindowCoordinator.bringCurrentWindowFront(activatingRecorder: false)
         installQuickRecordingEscapeMonitors()
         quickRecordingTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            if seconds > 0 {
-                for remaining in stride(from: seconds, through: 1, by: -1) {
-                    guard !Task.isCancelled, generation == quickRecordingGeneration,
-                          phase == .setup else { return }
-                    quickRecordingCountdown = remaining
-                    do { try await Task.sleep(for: .seconds(1)) }
-                    catch { return }
-                }
+            for remaining in stride(from: seconds, through: 1, by: -1) {
+                guard !Task.isCancelled, generation == quickRecordingGeneration,
+                      phase == .setup else { return }
+                quickRecordingCountdown = remaining
+                do { try await Task.sleep(for: .seconds(1)) }
+                catch { return }
             }
             guard !Task.isCancelled, generation == quickRecordingGeneration,
                   phase == .setup else { return }

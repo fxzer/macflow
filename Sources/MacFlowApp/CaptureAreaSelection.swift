@@ -31,6 +31,60 @@ final class CaptureAreaSelectionView: NSView {
         confirmSelection(nil)
     }
 
+    @discardableResult
+    func setInitialSelection(normalizedRect: NormalizedRect) -> NormalizedRect? {
+        let clamped = normalizedRect.constrained()
+        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        let rawRect = CGRect(
+            x: bounds.width * clamped.x,
+            y: bounds.height * (1 - clamped.y - clamped.height),
+            width: bounds.width * clamped.width,
+            height: bounds.height * clamped.height
+        ).integral.intersection(bounds)
+        guard rawRect.width >= 24, rawRect.height >= 24 else { return nil }
+        return applySeededSelection(rawRect)
+    }
+
+    @discardableResult
+    func setDefaultSelection() -> NormalizedRect? {
+        guard bounds.width >= 48, bounds.height >= 48 else { return nil }
+        let usable = usableSelectionBounds
+        let aspect: CGFloat = 16 / 9
+        var width = usable.width * 0.62
+        var height = width / aspect
+        if height > usable.height * 0.68 {
+            height = usable.height * 0.68
+            width = height * aspect
+        }
+        let rect = CGRect(
+            x: usable.midX - width / 2,
+            y: usable.midY - height / 2,
+            width: width,
+            height: height
+        ).integral.intersection(bounds)
+        guard rect.width >= 24, rect.height >= 24 else { return nil }
+        return applySeededSelection(rect)
+    }
+
+    private func applySeededSelection(_ rect: CGRect) -> NormalizedRect? {
+        stopSizeTransition()
+        dragOperation = nil
+        selectedPreset = .free
+        dimensionLinkEnabled = false
+        selectionRect = rect
+        updatePresetButtons()
+        updateDimensionLink()
+        updateSelectionUI()
+        layoutSubtreeIfNeeded()
+        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        return NormalizedRect(
+            x: rect.minX / bounds.width,
+            y: 1 - rect.maxY / bounds.height,
+            width: rect.width / bounds.width,
+            height: rect.height / bounds.height
+        ).constrained()
+    }
+
     private enum AspectPreset: Int, CaseIterable {
         case free
         case landscape16x9
@@ -540,22 +594,18 @@ final class CaptureAreaSelectionView: NSView {
     private func layoutEscapeHint(scale: CGFloat) {
         let ready = hasValidSelection && dragOperation == nil
         escapeHintContent.showsStartShortcut = ready
-        escapeHintCard.isHidden = dragOperation != nil || !pointerHintVisible
+        // 已有选框且控制条可见时不再叠放中央/顶部引导条，保持画面干净。
+        escapeHintCard.isHidden = dragOperation != nil || !pointerHintVisible || (ready && !controlCard.isHidden)
+        guard !escapeHintCard.isHidden else { return }
         let escapeHintWidth = escapeHintContent.preferredWidth(for: scale)
         let hintHeight: CGFloat = 44 * scale
         let available = controlsAvailableBounds
-        var hintFrame = CGRect(
+        let hintFrame = CGRect(
             x: available.midX - min(escapeHintWidth, available.width) / 2,
             y: available.midY - hintHeight / 2,
             width: min(escapeHintWidth, available.width),
             height: hintHeight
         )
-        if ready, !controlCard.isHidden,
-           hintFrame.intersects(controlCard.frame.insetBy(dx: -12 * scale, dy: -12 * scale)) {
-            // Keep the keyboard hint off the toolbar's native hit targets.
-            hintFrame.origin.y = available.maxY - hintHeight - 12 * scale
-            escapeHintCard.isHidden = hintFrame.intersects(controlCard.frame)
-        }
         escapeHintCard.frame = hintFrame
         escapeHintCard.layer?.cornerRadius = hintHeight / 2
         escapeHintCard.layer?.cornerCurve = .continuous

@@ -14,7 +14,7 @@ enum FirstUseTourKind: String, CaseIterable {
             ]
         case .recorder:
             [
-                .init("recorder.source", "选择录制范围", "默认录制鼠标所在屏幕。单击窗口即可开始；区域可在任意屏幕拖框，按 Enter 开始。下次可一键复用目标。", "viewfinder"),
+                .init("recorder.source", "选择录制范围", "点击显示器、窗口、区域或设备即可直接开始对应流程。区域模式会直接出现可调选框，同时保持控制条可用。", "viewfinder"),
                 .init("recorder.inputs", "按需开启声音与摄像头", "在这里选择麦克风、摄像头和系统声音。只开启这次录制需要的输入。", "mic"),
                 .init("recorder.save", "设置保存位置", "选择项目位置、格式和画质。已有项目也可以从这里打开，继续编辑。", "folder")
             ]

@@ -9,6 +9,7 @@ final class CaptureAreaSelector {
     private var activeToken: CaptureSelectionToken?
     private var completion: ((CaptureSelectionToken, CaptureAreaSelectionOutcome) -> Void)?
     private var escapeKeyMonitor: Any?
+    private var globalEscapeKeyMonitor: Any?
     private var screenParametersObserver: NSObjectProtocol?
     private var pointerMonitor: Any?
     private var activeDisplay: CaptureDisplayIdentity?
@@ -20,6 +21,7 @@ final class CaptureAreaSelector {
     func start(
         on displayID: UInt32?,
         displays: [CaptureDisplay],
+        initialSelection: CaptureAreaInitialSelection? = nil,
         token: CaptureSelectionToken,
         completion: @escaping (CaptureSelectionToken, CaptureAreaSelectionOutcome) -> Void,
         onSelectionChanged: ((NormalizedRect?) -> Void)? = nil
@@ -35,9 +37,26 @@ final class CaptureAreaSelector {
         activeSelectionChanged = onSelectionChanged ?? self.onSelectionChanged
         for screen in NSScreen.screens { addWindow(on: screen, token: token) }
         escapeKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard event.keyCode == 53 else { return event }
-            self?.complete(with: nil, token: token)
-            return nil
+            guard let self, !RecorderPopoverPresenter.shared.isPresented else { return event }
+            if event.keyCode == 53 {
+                self.complete(with: nil, token: token)
+                return nil
+            }
+            if event.keyCode == 36,
+               self.hasDraft,
+               event.window?.identifier == recorderMainWindowIdentifier,
+               !(event.window?.firstResponder is NSTextView) {
+                self.confirmCurrentSelection()
+                return nil
+            }
+            return event
+        }
+        globalEscapeKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.keyCode == 53 else { return }
+            Task { @MainActor in
+                guard let self, !RecorderPopoverPresenter.shared.isPresented else { return }
+                self.complete(with: nil, token: token)
+            }
         }
         pointerMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
             self?.followPointer()
@@ -48,7 +67,50 @@ final class CaptureAreaSelector {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.reconcileScreens() }
         }
-        followPointer()
+        if !applyInitialOrDefaultSelection(initialSelection, preferredDisplayID: displayID) {
+            followPointer()
+        }
+    }
+
+    private func applyInitialOrDefaultSelection(
+        _ initialSelection: CaptureAreaInitialSelection?,
+        preferredDisplayID: UInt32?
+    ) -> Bool {
+        if let initialSelection,
+           let window = selectionWindows[initialSelection.displayID],
+           let screen = NSScreen.screens.first(where: { $0.frame == window.frame }),
+           let display = AppKitCaptureDisplayResolver.identity(for: screen),
+           let view = window.contentView as? CaptureAreaSelectionView,
+           let applied = view.setInitialSelection(normalizedRect: initialSelection.rect) {
+            activateInitialSelection(on: display, window: window, rect: applied)
+            return true
+        }
+        let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+            ?? preferredDisplayID.flatMap { AppKitCaptureDisplayResolver.resolveScreen(requestedID: $0) }
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+        guard let targetScreen,
+              let display = AppKitCaptureDisplayResolver.identity(for: targetScreen),
+              let window = selectionWindows[display.id],
+              let view = window.contentView as? CaptureAreaSelectionView,
+              let applied = view.setDefaultSelection() else {
+            return false
+        }
+        activateInitialSelection(on: display, window: window, rect: applied)
+        return true
+    }
+
+    private func activateInitialSelection(
+        on display: CaptureDisplayIdentity,
+        window: CaptureAreaSelectionWindow,
+        rect: NormalizedRect
+    ) {
+        activeDisplay = display
+        hasDraft = true
+        updateHints()
+        activeSelectionChanged?(rect)
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(window.contentView)
     }
 
     private func addWindow(on screen: NSScreen, token: CaptureSelectionToken) {
@@ -167,9 +229,11 @@ final class CaptureAreaSelector {
     private func clearSession(keeping retainedID: UInt32? = nil) {
         activeToken = nil
         if let escapeKeyMonitor { NSEvent.removeMonitor(escapeKeyMonitor) }
+        if let globalEscapeKeyMonitor { NSEvent.removeMonitor(globalEscapeKeyMonitor) }
         if let pointerMonitor { NSEvent.removeMonitor(pointerMonitor) }
         if let screenParametersObserver { NotificationCenter.default.removeObserver(screenParametersObserver) }
         escapeKeyMonitor = nil
+        globalEscapeKeyMonitor = nil
         pointerMonitor = nil
         screenParametersObserver = nil
         let windows = selectionWindows

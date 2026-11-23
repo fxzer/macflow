@@ -4,6 +4,7 @@ import RecorderCore
 /// 每种范围保存独立目标；旧版的单个目标只在首次读取时迁移。
 enum RecordingTargetPreferences {
     static let countdownKey = "recording.countdown-seconds"
+    private static let lastSourceKey = "recording.last-source.v2"
 
     static func target(for source: CaptureSource, defaults: UserDefaults = .standard) -> CaptureSelectionTarget? {
         migrate(defaults)
@@ -13,10 +14,20 @@ enum RecordingTargetPreferences {
         return target
     }
 
+    static func lastRecordedSource(defaults: UserDefaults = .standard) -> CaptureSource {
+        migrate(defaults)
+        if let raw = defaults.string(forKey: lastSourceKey),
+           let source = CaptureSource(rawValue: raw) {
+            return source
+        }
+        return .display
+    }
+
     static func remember(_ target: CaptureSelectionTarget, defaults: UserDefaults = .standard) {
         migrate(defaults)
         guard let data = try? JSONEncoder().encode(target) else { return }
         defaults.set(data, forKey: key(for: target.source))
+        defaults.set(target.source.rawValue, forKey: lastSourceKey)
     }
 
     static func countdownSeconds(defaults: UserDefaults = .standard) -> Int {

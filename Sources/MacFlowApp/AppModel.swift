@@ -367,6 +367,14 @@ final class AppModel: ObservableObject {
         captureSetup.selectedSource
     }
 
+    var activeCaptureSelectionSource: CaptureSource? {
+        captureSetup.activePresentationSource
+    }
+
+    var isQuickRecordingPending: Bool {
+        quickRecordingCountdown != nil || recordingTargetIsResolving
+    }
+
     /// A source button can be active while its full-screen selector is still
     /// waiting for a concrete display/window/area/device. Do not present that
     /// transient mode as a confirmed recording target.

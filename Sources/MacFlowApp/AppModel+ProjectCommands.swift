@@ -873,6 +873,12 @@ extension AppModel {
         captureSetup.selectSource(source)
     }
 
+    func cancelCurrentCaptureSelection() {
+        guard phase == .setup else { return }
+        RecorderPopoverPresenter.shared.dismiss()
+        captureSetup.cancelCurrentSelection()
+    }
+
     func refreshCaptureReadiness() {
         refreshRequiredRecordingPermissions()
     }

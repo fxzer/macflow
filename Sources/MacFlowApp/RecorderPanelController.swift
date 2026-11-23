@@ -584,17 +584,18 @@ enum RecorderPanelPolicy {
     static let styleMask: NSWindow.StyleMask = [.borderless]
     /// Bootstrap sizes only. The localized content reports its intrinsic size;
     /// shadow drawing is owned by AppKit and needs no transparent canvas.
-    static let setupSize = NSSize(width: 374, height: 56)
+    static let setupSize = NSSize(width: 516, height: 56)
     static let progressSize = NSSize(width: 240, height: 48)
     static let savedFrameKey = "recorder.panel.last-frame"
 
     static func contentSize(
         for phase: AppPhase,
-        recordsMicrophone: Bool
+        recordsMicrophone: Bool,
+        isCountdownPending: Bool = false
     ) -> NSSize? {
         switch phase {
         case .setup:
-            setupSize
+            isCountdownPending ? progressSize : setupSize
         case .preparing, .finishing:
             progressSize
         case .recording:
@@ -715,7 +716,8 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
     var window: NSPanel { panel }
 
     private var hidesSetupForSelection: Bool {
-        currentPhase == .setup && selectionIsActive && selectionSource != .device
+        currentPhase == .setup && selectionIsActive
+            && selectionSource != .device && selectionSource != .area
     }
 
     private func makeRoot(for phase: AppPhase) -> RecorderMainWindowRoot {
@@ -903,12 +905,41 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
 
     func bringToFront(activating: Bool = true) {
         guard currentPhase != .editor, !hidesSetupForSelection else { return }
+        if !activating, !panel.isVisible, currentPhase == .setup, model.isQuickRecordingPending {
+            // 从隐藏态直接进入倒计时：重建紧凑尺寸画布，避免第一帧闪出宽设置条。
+            measuredWindowLayout = nil
+            contentPresentationRevision &+= 1
+            let compactSize = RecorderPanelPolicy.contentSize(
+                for: .setup,
+                recordsMicrophone: model.configuration.recordsMicrophone,
+                isCountdownPending: true
+            ) ?? RecorderPanelPolicy.progressSize
+            let destination = RecorderPanelPolicy.frame(
+                centeredOn: panel.frame,
+                layout: .compact(compactSize),
+                visibleFrame: panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
+            )
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            panel.contentMinSize = compactSize
+            panel.contentMaxSize = compactSize
+            panel.setFrame(destination, display: false, animate: false)
+            hostingView.rootView = makeRoot(for: .setup)
+            panel.contentView?.layoutSubtreeIfNeeded()
+            panel.contentView?.needsDisplay = true
+            panel.invalidateShadow()
+            CATransaction.commit()
+            transition.show(panel, animated: true)
+            panel.orderFrontRegardless()
+            return
+        }
         if activating,
            let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
                 ?? NSScreen.main ?? NSScreen.screens.first {
             let layout = measuredWindowLayout ?? .compact(
                 RecorderPanelPolicy.contentSize(for: currentPhase,
-                    recordsMicrophone: model.configuration.recordsMicrophone)
+                    recordsMicrophone: model.configuration.recordsMicrophone,
+                    isCountdownPending: model.isQuickRecordingPending)
                     ?? RecorderPanelPolicy.setupSize
             )
             // 菜单栏、Dock 的显式找回跟随触发屏幕，不再只置前另一块屏幕上的窗口。
