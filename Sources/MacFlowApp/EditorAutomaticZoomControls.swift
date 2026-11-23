@@ -15,6 +15,8 @@ struct EditorAutomaticZoomControls: View {
         EditorInspectorSection("自动缩放") {
             Toggle(appLocalized("新录制自动添加缩放"), isOn: $automaticallyCreatesZooms)
                 .toggleStyle(.switch)
+                .controlSize(.small)
+                .tint(RecorderStyle.switchTint)
                 .font(.appUI(size: 12))
                 .accessibilityIdentifier("editor.zoom.automatic-recording")
             Text(appLocalized("只影响之后的新录制；当前项目的动画可单独移除。"))

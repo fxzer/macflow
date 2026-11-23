@@ -116,7 +116,7 @@ struct AppSettingsView: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .background(SettingsTheme.canvasBackground)
         .ignoresSafeArea(.container, edges: .top)
-        .tint(SettingsTheme.mint)
+        .tint(RecorderStyle.switchTint)
         .appControlFocusAppearance()
         .onChange(of: appearancePreference) { _, _ in
             AppPreferences.applyAppearancePreferenceToOpenWindows()

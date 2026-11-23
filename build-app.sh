@@ -29,7 +29,9 @@ if [[ -e "$app_output" ]] && pgrep -x MacFlow >/dev/null; then
   exit 1
 fi
 
-swift build -c release --product MacFlow
+sdk_version="$(xcrun --show-sdk-version)"
+swift build -c release --product MacFlow \
+  -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$sdk_version"
 binary_dir="$(swift build -c release --show-bin-path)"
 sparkle_source="$project_root/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
 [[ -f "$binary_dir/MacFlow" && -d "$sparkle_source" ]]

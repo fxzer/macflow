@@ -671,7 +671,9 @@ struct SettingsRecordingPage: View {
 
             SettingsControlLine(title: "自动添加缩放") {
                 Toggle(appLocalized("自动添加缩放"), isOn: $automaticallyCreatesZooms)
-                    .labelsHidden().toggleStyle(.switch)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(RecorderStyle.switchTint)
                     .accessibilityIdentifier("settings.recording.automatic-zoom")
             }
 

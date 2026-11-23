@@ -420,109 +420,32 @@ struct EditorPairedParameterReadouts: View {
 
 // MARK: - Toggle
 
-/// 编辑器与设置共享语义：绿色表示开启，白色滑块跟随状态。
+/// 全站原生开关：清爽绿表示开启，自动适配 macOS 26+ Liquid Glass 液态玻璃样式。
 struct EditorToggle: View {
-    @FocusState private var hasFocus: Bool
     @Binding var isOn: Bool
     var title: String? = nil
 
     @ViewBuilder
     var body: some View {
         if let title {
-            Button {
-                withAnimation(SpringMotion.snappy) {
-                    isOn.toggle()
-                }
-            } label: {
+            Toggle(isOn: $isOn) {
                 Text(appLocalized(title))
                     .font(.appUI(size: 13))
                     .foregroundStyle(EditorTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(EditorToggleButtonStyle(isOn: isOn, showsTitle: true, isFocused: hasFocus))
-            .focused($hasFocus)
-            .accessibilityLabel(appLocalized(title))
-            .accessibilityValue(appLocalized(isOn ? "开关状态 · 开启" : "开关状态 · 关闭"))
-            .accessibilityAddTraits(.isToggle)
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .tint(RecorderStyle.switchTint)
         } else {
-            Button {
-                withAnimation(SpringMotion.snappy) {
-                    isOn.toggle()
-                }
-            } label: {
+            Toggle(isOn: $isOn) {
                 EmptyView()
             }
-            .buttonStyle(EditorToggleButtonStyle(isOn: isOn, showsTitle: false, isFocused: hasFocus))
-            .focused($hasFocus)
-            .accessibilityAddTraits(.isToggle)
-            .accessibilityValue(appLocalized(isOn ? "开关状态 · 开启" : "开关状态 · 关闭"))
-        }
-    }
-}
-
-/// The row owns activation, but only the capsule owns visual feedback.
-/// Do not reuse toolbar press styling here: it transforms the entire label.
-private struct EditorToggleButtonStyle: ButtonStyle {
-    let isOn: Bool
-    let showsTitle: Bool
-    let isFocused: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        Surface(configuration: configuration, isOn: isOn, showsTitle: showsTitle, isFocused: isFocused)
-    }
-
-    private struct Surface: View {
-        @Environment(\.isEnabled) private var isEnabled
-        @Environment(\.consolePalette) private var palette
-        @State private var isHovered = false
-        let configuration: Configuration
-        let isOn: Bool
-        let showsTitle: Bool
-        let isFocused: Bool
-
-        private var isPressed: Bool { isEnabled && configuration.isPressed }
-        private var showsHover: Bool { isEnabled && isHovered }
-
-        var body: some View {
-            HStack {
-                if showsTitle {
-                    configuration.label
-                    Spacer(minLength: 8)
-                }
-                toggleIndicator
-            }
-            .contentShape(RoundedRectangle(cornerRadius: showsTitle ? 0 : 11, style: .continuous))
-            .opacity(isEnabled ? 1 : 0.48)
-            .onHover { isHovered = $0 }
-        }
-
-        private var toggleIndicator: some View {
-            let activeFill = EditorTheme.platinumAccent
-            let knobFill = isOn ? EditorTheme.onAccent : Color.white
-            return ZStack(alignment: isOn ? .trailing : .leading) {
-                Capsule(style: .continuous)
-                    .fill(isOn ? activeFill : EditorTheme.chrome(showsHover ? 0.16 : 0.11))
-                    .overlay {
-                        Capsule(style: .continuous)
-                            .strokeBorder(isOn ? Color.black.opacity(0.08) : EditorTheme.chrome(0.06), lineWidth: 0.5)
-                    }
-                // The knob stretches toward its destination while held.
-                Capsule(style: .continuous)
-                    .fill(knobFill)
-                    .overlay {
-                        Capsule(style: .continuous)
-                            .strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5)
-                    }
-                    .shadow(color: .black.opacity(0.10), radius: 0.5, y: 0.5)
-                    .shadow(color: .black.opacity(0.16), radius: 2.5, y: 1.5)
-                    .frame(width: isPressed && !RecorderMotion.reduces ? 22 : 18, height: 18)
-                    .padding(2)
-            }
-            .frame(width: 38, height: 22)
-            .appKeyboardFocus(in: Capsule(), color: EditorTheme.chrome(0.40), isFocused: isFocused)
-            .animation(SpringMotion.settle, value: isOn)
-            .animation(SpringMotion.hover, value: showsHover)
-            .animation(SpringMotion.snappy, value: isPressed)
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .tint(RecorderStyle.switchTint)
         }
     }
 }

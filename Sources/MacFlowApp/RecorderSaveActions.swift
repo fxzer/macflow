@@ -55,7 +55,7 @@ struct RecorderSaveToggleRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .toggleStyle(.switch).controlSize(.small).tint(RecorderStyle.mint)
+        .toggleStyle(.switch).controlSize(.small).tint(RecorderStyle.switchTint)
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, minHeight: 34)
     }

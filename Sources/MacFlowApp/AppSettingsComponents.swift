@@ -293,53 +293,12 @@ struct SettingsToggle: View {
     var accessibilityHint: String = ""
 
     var body: some View {
-        Button {
-            withAnimation(RecorderMotion.settle) { isOn.toggle() }
-        } label: {
-            Color.clear.frame(width: 42, height: 24)
-        }
-        .buttonStyle(SwitchStyle(isOn: isOn))
-        .appButtonKeyboardFocus(in: Capsule(style: .continuous))
-        .accessibilityLabel(appLocalized(accessibilityLabel))
-        .accessibilityValue(appLocalized(isOn ? "开关状态 · 开启" : "开关状态 · 关闭"))
-        .accessibilityHint(appLocalized(accessibilityHint))
-    }
-
-    private struct SwitchStyle: ButtonStyle {
-        let isOn: Bool
-        func makeBody(configuration: Configuration) -> some View {
-            SettingsSwitchTrack(isOn: isOn, pressed: configuration.isPressed)
-        }
-    }
-}
-
-/// The switch artwork, shared by the standalone toggle and input tiles.
-struct SettingsSwitchTrack: View {
-    let isOn: Bool
-    let pressed: Bool
-    var compact = false
-    @Environment(\.isEnabled) private var isEnabled
-    @State private var hovered = false
-
-    var body: some View {
-        let held = pressed && isEnabled && !RecorderMotion.reduces
-        let knob: CGFloat = compact ? 16 : 20
-        ZStack(alignment: isOn ? .trailing : .leading) {
-            Capsule(style: .continuous)
-                .fill(isOn ? RecorderStyle.positiveInk : RecorderStyle.chrome.opacity(hovered && isEnabled ? 0.17 : 0.12))
-            Capsule(style: .continuous)
-                .fill(Color.white)
-                .shadow(color: Color.black.opacity(0.22), radius: 2.5, y: 1)
-                .frame(width: held ? knob + knob / 4 : knob, height: knob)
-                .padding(2)
-        }
-        .frame(width: compact ? 34 : 42, height: knob + 4)
-        .contentShape(Capsule(style: .continuous))
-        .opacity(isEnabled ? 1 : 0.4)
-        .onHover { hovered = $0 }
-        .animation(RecorderMotion.settle, value: isOn)
-        .animation(held ? .easeOut(duration: 0.1) : RecorderMotion.quick, value: held)
-        .animation(RecorderMotion.fade, value: hovered)
+        Toggle(appLocalized(accessibilityLabel), isOn: $isOn)
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .tint(RecorderStyle.switchTint)
+            .accessibilityLabel(appLocalized(accessibilityLabel))
+            .accessibilityHint(appLocalized(accessibilityHint))
     }
 }
 
