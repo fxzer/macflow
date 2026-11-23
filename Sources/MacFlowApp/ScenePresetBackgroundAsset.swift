@@ -19,9 +19,7 @@ struct ScenePresetBackgroundAsset: Codable, Equatable, Sendable {
         guard !FileManager.default.fileExists(atPath: currentURL.path) else {
             return currentURL
         }
-        let legacyURL = LegacyProjectCompatibility.scenePresetAssetsFolder
-            .appendingPathComponent(filename)
-        return FileManager.default.fileExists(atPath: legacyURL.path) ? legacyURL : currentURL
+        return currentURL
     }
 
     var isAvailable: Bool { url.map { FileManager.default.fileExists(atPath: $0.path) } ?? false }

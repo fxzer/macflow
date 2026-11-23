@@ -665,8 +665,7 @@ enum ProjectStore {
 
     static func isWorkingProject(_ packageURL: URL) -> Bool {
         let path = packageURL.standardizedFileURL.path
-        return [workingProjectsFolder, LegacyProjectCompatibility.workingProjectsFolder]
-            .contains { path.hasPrefix($0.standardizedFileURL.path + "/") }
+        return path.hasPrefix(workingProjectsFolder.standardizedFileURL.path + "/")
     }
 
     static func saveProject(_ project: RecorderProject, session: RecordingSession) throws {
@@ -1249,12 +1248,13 @@ enum ProjectStore {
         let remembered = (defaults.stringArray(forKey: recentProjectsDefaultsKey) ?? [])
             .map { URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL }
             .filter {
+                ProjectPackageFormat.recognizes($0) &&
                 FileManager.default.fileExists(
                     atPath: $0.appendingPathComponent("project.json").path
                 )
             }
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isDirectoryKey]
-        let discovered = [savedProjectsFolder, LegacyProjectCompatibility.savedProjectsFolder]
+        let discovered = [savedProjectsFolder]
             .flatMap { projectsFolder in
                 (try? FileManager.default.contentsOfDirectory(
                     at: projectsFolder,
@@ -1385,7 +1385,7 @@ enum ProjectStore {
 
     private static func workingProjectURLs() -> [URL] {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isDirectoryKey]
-        let urls = [workingProjectsFolder, LegacyProjectCompatibility.workingProjectsFolder]
+        let urls = [workingProjectsFolder]
             .flatMap { folder in
                 (try? FileManager.default.contentsOfDirectory(
                     at: folder,

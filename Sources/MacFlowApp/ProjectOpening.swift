@@ -20,9 +20,10 @@ struct ProjectOpenSnapshot: Sendable {
 
     static func load(at packageURL: URL) throws -> ProjectOpenSnapshot {
         try Task.checkCancellation()
-        let normalizedURL = packageURL.lastPathComponent == "project.json"
-            ? packageURL.deletingLastPathComponent()
-            : packageURL
+        guard ProjectPackageFormat.recognizes(packageURL) else {
+            throw CocoaError(.fileReadUnsupportedScheme)
+        }
+        let normalizedURL = packageURL.standardizedFileURL
         let wasInterrupted = ProjectStore.isRecoverableProject(at: normalizedURL)
         let loaded = try ProjectStore.loadProject(at: normalizedURL)
         var project = loaded.project

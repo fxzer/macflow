@@ -1388,6 +1388,7 @@
 "后续录制的项目会自动保存到所选文件夹。" = "Recorded projects will be saved automatically to the selected folder.";
 "打开 %@ 项目" = "Open %@ Project";
 "打开" = "Open";
+"只能打开 MacFlow 项目。" = "Only MacFlow projects can be opened.";
 "选择要继续编辑的项目" = "Choose a project to continue editing";
 
 /* Project operations and editor notices */

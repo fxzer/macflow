@@ -20,7 +20,6 @@ private final class EditorFirstMouseHostingView<Content: View>: NSHostingView<Co
 enum MacFlowApplication {
     @MainActor
     static func main() {
-        LegacyProjectCompatibility.migratePreferencesIfNeeded()
         _ = AppLanguageSettings.shared
         // SceneBuilder cannot conditionally apply newer scene modifiers.
         // Choose the host before creating the one application delegate.

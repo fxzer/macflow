@@ -637,17 +637,9 @@ extension AppModel {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
-        let projectContentTypes = [
-            ProjectPackageFormat.typeIdentifier,
-            LegacyProjectCompatibility.projectTypeIdentifier
-        ].compactMap { UTType($0) }
-        panel.allowedContentTypes = projectContentTypes
+        panel.allowedFileTypes = [ProjectPackageFormat.fileExtension]
         guard panel.runModal() == .OK, let selectedURL = panel.url else { return }
-        let packageURL = ProjectPackageFormat.recognizes(selectedURL)
-            ? selectedURL
-            : (selectedURL.lastPathComponent == "project.json"
-                ? selectedURL.deletingLastPathComponent()
-                : selectedURL)
+        let packageURL = selectedURL.standardizedFileURL
         requestOpenProject(at: packageURL)
     }
 
@@ -681,6 +673,10 @@ extension AppModel {
     }
 
     func requestOpenProject(at packageURL: URL) {
+        guard ProjectPackageFormat.recognizes(packageURL) else {
+            errorMessage = appLocalized("只能打开 MacFlow 项目。")
+            return
+        }
         if WindowCoordinator.routeProjectOpen(at: packageURL, from: self) { return }
         if purpose == .editing, exporter.isExporting || isMediaExchangeRunning {
             errorMessage = "请先完成当前项目的打开、保存或导出操作。"

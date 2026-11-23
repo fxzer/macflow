@@ -51,7 +51,6 @@
             <key>LSItemContentTypes</key>
             <array>
                 <string>cn.laogou.macflow-project</string>
-                <string>cn.laogou.dogsc-project</string>
             </array>
         </dict>
     </array>
@@ -85,27 +84,6 @@
                 <key>public.filename-extension</key>
                 <array>
                     <string>macflowproject</string>
-                </array>
-            </dict>
-        </dict>
-    </array>
-    <key>UTImportedTypeDeclarations</key>
-    <array>
-        <dict>
-            <key>UTTypeConformsTo</key>
-            <array>
-                <string>com.apple.package</string>
-            </array>
-            <key>UTTypeDescription</key>
-            <string>MacFlow 项目</string>
-            <key>UTTypeIdentifier</key>
-            <string>cn.laogou.dogsc-project</string>
-            <key>UTTypeTagSpecification</key>
-            <dict>
-                <key>public.filename-extension</key>
-                <array>
-                    <string>dogscproject</string>
-                    <string>silkyproject</string>
                 </array>
             </dict>
         </dict>
