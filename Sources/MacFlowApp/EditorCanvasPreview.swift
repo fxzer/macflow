@@ -473,11 +473,13 @@ struct CanvasPreview: View {
             isPlaying: playbackController.isPlaying
         )
 
-        screenSelectionTarget(
-            scene: layout.frameScene.screen,
-            canvasSize: canvasSize
-        )
-        .accessibilityHidden(isScreenSelectionActive)
+        if showsEditingOverlays {
+            screenSelectionTarget(
+                scene: layout.frameScene.screen,
+                canvasSize: canvasSize
+            )
+            .accessibilityHidden(isScreenSelectionActive)
+        }
 
         if showsEditingOverlays,
            case .screen = editScope,

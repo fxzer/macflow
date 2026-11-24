@@ -162,6 +162,12 @@ extension CanvasPreview {
     }
 
     func updateCanvasHover(_ selection: EditorSelection, hovering: Bool) {
+        if playbackController.isPlaying {
+            if hoveredCanvasSelection != nil {
+                hoveredCanvasSelection = nil
+            }
+            return
+        }
         withAnimation(SpringMotion.interactive) {
             if hovering {
                 hoveredCanvasSelection = selection
