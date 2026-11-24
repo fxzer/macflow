@@ -8,9 +8,9 @@ import SwiftUI
 
 // MARK: - General
 
-/// Where takes and exports land, drawn as a two-step flow, then the three
-/// app-wide preferences as equal tiles.
+/// App-wide appearance, storage locations, default naming, and global preferences.
 struct SettingsGeneralPage: View {
+    @Binding var appearance: AppAppearancePreference
     let projectsFolder: URL
     let exportFolder: URL
     let fileLocationError: String?
@@ -24,10 +24,19 @@ struct SettingsGeneralPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            SettingsCaption("外观")
+            SettingsSegmented(
+                options: AppAppearancePreference.allCases,
+                selection: $appearance,
+                label: { $0.label },
+                icon: \.icon
+            )
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(appLocalized("外观偏好"))
+
             SettingsCaption("存储位置")
-            HStack(spacing: 0) {
+            VStack(spacing: 8) {
                 SettingsFolderTile(kind: .project, title: "项目目录", url: projectsFolder, change: chooseProjectsFolder)
-                SettingsFlowConnector()
                 SettingsFolderTile(kind: .export, title: "导出目录", url: exportFolder, change: chooseExportFolder)
             }
 
@@ -214,7 +223,7 @@ private struct SettingsPreferenceTile<Artwork: View, Control: View>: View {
             control()
         }
         .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 140, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 118, alignment: .leading)
         .settingsTile()
     }
 }
@@ -226,40 +235,43 @@ private struct SettingsFolderTile: View {
     let change: () -> Void
     @State private var hovered = false
 
+    private var compactPath: String {
+        let raw = url.path(percentEncoded: false)
+        let home = NSHomeDirectory()
+        if raw == home { return "~" }
+        if raw.hasPrefix(home + "/") {
+            return "~" + String(raw.dropFirst(home.count))
+        }
+        return raw
+    }
+
     var body: some View {
-        ZStack(alignment: .topTrailing) {
+        HStack(spacing: 12) {
             Button {
                 NSWorkspace.shared.activateFileViewerSelecting([url])
             } label: {
-                VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 12) {
                     SettingsFolderArtwork(kind: kind, open: hovered)
-                    Spacer(minLength: 14)
-                    Text(appLocalized(title))
-                        .font(.appUI(size: 11, weight: .medium))
-                        .foregroundStyle(SettingsTheme.textSecondary)
-                    Text(FileManager.default.displayName(atPath: url.path(percentEncoded: false)))
-                        .font(.appUI(size: 15, weight: .semibold))
-                        .foregroundStyle(SettingsTheme.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .padding(.top, 2)
-                        .id(url)
-                        .transition(.opacity.combined(with: .offset(y: 4)))
-                    Text(url.deletingLastPathComponent().path(percentEncoded: false)
-                        .replacingOccurrences(of: NSHomeDirectory(), with: "~"))
-                        .font(.appUI(size: 10.5))
-                        .foregroundStyle(SettingsTheme.textFaint)
-                        .lineLimit(1)
-                        .truncationMode(.head)
-                        .padding(.top, 2)
+                        .scaleEffect(0.88)
+                        .frame(width: 38, height: 32)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(appLocalized(title))
+                            .font(.appUI(size: 13, weight: .semibold))
+                            .foregroundStyle(SettingsTheme.textPrimary)
+                        Text(compactPath)
+                            .font(.appUI(size: 11.5))
+                            .foregroundStyle(SettingsTheme.textSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .id(url)
+                            .transition(.opacity)
+                    }
+                    Spacer(minLength: 4)
                 }
-                .padding(14)
-                .frame(maxWidth: .infinity, minHeight: 140, alignment: .leading)
-                .settingsTile(hovered: hovered)
-                .contentShape(RoundedRectangle(cornerRadius: SettingsLayout.tileRadius, style: .continuous))
+                .contentShape(Rectangle())
             }
-            .buttonStyle(SettingsPressStyle(scale: 0.98))
-            .appButtonKeyboardFocus(in: RoundedRectangle(cornerRadius: SettingsLayout.tileRadius, style: .continuous))
+            .buttonStyle(SettingsPressStyle(scale: 0.99))
+            .appButtonKeyboardFocus(in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .help(appLocalized("在访达中显示"))
             .accessibilityLabel(String(format: appLocalized("在访达中显示%@"), appLocalized(title)))
             .accessibilityValue(url.path(percentEncoded: false))
@@ -268,9 +280,12 @@ private struct SettingsFolderTile: View {
                 Text(appLocalized("更改…"))
             }
             .buttonStyle(SettingsPillButtonStyle(compact: true))
-            .padding(10)
             .accessibilityLabel(String(format: appLocalized("更改%@"), appLocalized(title)))
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .settingsTile(hovered: hovered)
         .onHover { inside in withAnimation(RecorderMotion.settle ?? RecorderMotion.fade) { hovered = inside } }
         .animation(RecorderMotion.settle, value: url)
     }
@@ -338,19 +353,6 @@ struct SettingsFolderArtwork: View {
                                   anchor: .bottom, perspective: 0.6)
         }
         .frame(width: 42, height: 36)
-        .accessibilityHidden(true)
-    }
-}
-
-/// Takes are saved to the project folder; finished videos go to exports.
-private struct SettingsFlowConnector: View {
-    var body: some View {
-        HStack(spacing: 0) {
-            Capsule().frame(width: 5, height: 1.5)
-            AppLineIcon(kind: .chevron, size: 10)
-        }
-        .foregroundStyle(SettingsTheme.textFaint)
-        .frame(width: 22)
         .accessibilityHidden(true)
     }
 }
@@ -448,25 +450,16 @@ private struct SettingsControlLine<Control: View>: View {
 /// appearance repaints its chrome; preview quality changes how sharply the
 /// canvas draws the picture. Controls sit underneath as plain lines.
 struct SettingsEditorPage: View {
-    @Binding var appearance: AppAppearancePreference
     @Binding var previewMode: EditorPreviewResolutionMode
     let didResetWindowState: Bool
     let resetWindowState: () -> Void
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var desktop = SettingsDesktopPicture.shared
 
-    private var showsDark: Bool {
-        switch appearance {
-        case .dark: true
-        case .light: false
-        case .system: colorScheme == .dark
-        }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsEditorMiniature(
-                dark: showsDark,
+                dark: colorScheme == .dark,
                 sharp: previewMode == .full,
                 qualityNote: previewMode.detail,
                 resetPulse: didResetWindowState,
@@ -474,17 +467,6 @@ struct SettingsEditorPage: View {
             )
             .padding(.top, 6)
             .padding(.bottom, 8)
-
-            SettingsControlLine(title: "外观") {
-                SettingsSegmented(
-                    options: AppAppearancePreference.allCases,
-                    selection: $appearance,
-                    label: { $0.label },
-                    icon: \.icon
-                )
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(appLocalized("外观偏好"))
-            }
 
             SettingsControlLine(title: "预览画质") {
                 SettingsSegmented(

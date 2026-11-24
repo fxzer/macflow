@@ -226,6 +226,7 @@ struct AppSettingsView: View {
         switch section {
         case .general:
             SettingsGeneralPage(
+                appearance: $appearancePreference,
                 projectsFolder: projectsFolder,
                 exportFolder: exportFolder,
                 fileLocationError: fileLocationError,
@@ -237,7 +238,6 @@ struct AppSettingsView: View {
             )
         case .editor:
             SettingsEditorPage(
-                appearance: $appearancePreference,
                 previewMode: $previewResolutionMode,
                 didResetWindowState: didResetWindowState
             ) {
