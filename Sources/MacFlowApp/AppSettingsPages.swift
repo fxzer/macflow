@@ -190,7 +190,7 @@ private struct SettingsRecordingNamingRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
-                Text(appLocalized("新录制默认命名规则"))
+                Text(appLocalized("录制命名"))
                     .font(.appUI(size: 13, weight: .semibold))
                     .foregroundStyle(SettingsTheme.textPrimary)
                 Spacer(minLength: 8)

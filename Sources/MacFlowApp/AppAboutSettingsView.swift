@@ -35,7 +35,7 @@ struct AppAboutSettingsView: View {
                     .background(SettingsTheme.track, in: Capsule(style: .continuous))
             }
             .frame(maxWidth: .infinity)
-            .padding(.top, 96)
+            .padding(.top, 84)
             .padding(.bottom, 36)
 
             SettingsGroup {

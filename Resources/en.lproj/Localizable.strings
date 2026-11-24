@@ -2004,8 +2004,7 @@
 "画面、开场、运镜、光标、摄像头与声音，都从右侧面板顶部进入。" = "Choose Frame, Opening, Motion, Cursor, Camera, or Audio at the top of the right panel.";
 
 "隐藏录制结果" = "Hide Recording Result";
-"录制命名" = "Recording Naming";
-"新录制默认命名规则" = "Default Name for New Recordings";
+"录制命名" = "Recording Name";
 "来源 + 时间" = "Source + Time";
 "日期时间" = "Date & Time";
 "自定义前缀" = "Custom Prefix";

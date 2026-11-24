@@ -26,7 +26,10 @@ enum SettingsTheme {
     /// A recessed channel for navigation tabs, choices, and menus.
     static let navTrack = Color(nsColor: RecorderStyle.adaptive(
         .black.withAlphaComponent(0.055),
-        .white.withAlphaComponent(0.075)))
+        .white.withAlphaComponent(0.042)))
+    static let navTrackBorder = Color(nsColor: RecorderStyle.adaptive(
+        .black.withAlphaComponent(0.055),
+        .white.withAlphaComponent(0.055)))
     static let track = RecorderStyle.chrome.opacity(0.065)
     /// The raised thumb inside a track: paper on Aqua, a lit slab on Dark Aqua.
     static let thumb = Color(nsColor: RecorderStyle.adaptive(.white, .white.withAlphaComponent(0.15)))

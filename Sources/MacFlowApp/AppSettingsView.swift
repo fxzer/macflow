@@ -86,7 +86,7 @@ struct AppSettingsView: View {
         hasScreenRecordingPermission && hasAccessibilityPermission
     }
 
-    private var topInset: CGFloat { contentHeight < 520 ? 32 : 36 }
+    private var topInset: CGFloat { contentHeight < 520 ? 38 : 44 }
     private var navigationHeight: CGFloat { 42 }
     private var navigationBottomGap: CGFloat { 14 }
     /// Space occupied above the page container: top traffic-light clearance,
@@ -157,7 +157,7 @@ struct AppSettingsView: View {
         .background(SettingsTheme.navTrack, in: Capsule(style: .continuous))
         .overlay {
             Capsule(style: .continuous)
-                .strokeBorder(SettingsTheme.cardBorder, lineWidth: 0.5)
+                .strokeBorder(SettingsTheme.navTrackBorder, lineWidth: 0.5)
                 .allowsHitTesting(false)
         }
         .animation(RecorderMotion.fade, value: hoveredSection)
