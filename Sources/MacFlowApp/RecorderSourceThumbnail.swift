@@ -24,6 +24,10 @@ enum RecorderSourceThumbnail {
             config.height = max(2, Int(256 * size.height / max(size.width, 1)))
             config.showsCursor = false
             config.scalesToFit = true
+            if windowID != nil {
+                config.ignoreShadowsSingleWindow = true
+                config.ignoreGlobalClipSingleWindow = true
+            }
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
             try Task.checkCancellation()
             return NSImage(cgImage: image, size: CGSize(width: image.width, height: image.height))

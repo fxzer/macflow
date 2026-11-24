@@ -224,6 +224,13 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
         }
         streamConfiguration.scalesToFit = true
         streamConfiguration.preservesAspectRatio = true
+        if configuration.source == .window {
+            // 单窗口采集剥离系统原生阴影与全局显示裁切：避免 SCK 在窗口焦点、
+            // 重绘或子层变化时动态扩张阴影外框，将窗口等比缩进 IOSurface 左上角
+            // 留下右下纯黑间隙（MacFlow 画布已统一渲染圆角与投影）。
+            streamConfiguration.ignoreShadowsSingleWindow = true
+            streamConfiguration.ignoreGlobalClipSingleWindow = true
+        }
         if let sourceRect {
             streamConfiguration.sourceRect = sourceRect
         }
@@ -319,6 +326,7 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
                 frameRate: configuration.captureFrameRate,
                 codec: configuration.captureCodec,
                 recordsSystemAudio: needsScreenCaptureKitAudioFallback,
+                normalizesWindowContentRect: configuration.source == .window,
                 onTerminalFailure: { [weak self] event in
                     Task { @MainActor [weak self] in
                         self?.handleCaptureOutputTerminal(event)

@@ -148,6 +148,8 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
     private let audioIngress = PendingSampleGate(limit: 16)
     private let targetFrameRate: OutputFrameRate
     private let run: ScreenRecorderRunToken
+    private let normalizesWindowContentRect: Bool
+    private let windowFrameNormalizer = ScreenCaptureWindowFrameNormalizer()
     private let onTerminalFailure: (CaptureOutputTerminalEvent) -> Void
     private var hasStartedSession = false
     private var isFinishing = false
@@ -251,11 +253,13 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
         frameRate: OutputFrameRate,
         codec: CaptureCodec,
         recordsSystemAudio: Bool,
+        normalizesWindowContentRect: Bool = false,
         onTerminalFailure: @escaping (CaptureOutputTerminalEvent) -> Void
     ) throws {
         self.run = run
         self.outputURL = outputURL
         self.targetFrameRate = frameRate
+        self.normalizesWindowContentRect = normalizesWindowContentRect
         self.onTerminalFailure = onTerminalFailure
         // ProRes 需要 .mov 容器；H.264 保持 .mp4。
         writer = try AVAssetWriter(
@@ -475,10 +479,16 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
             publishMarkerTimeOffset()
         }
         let totalOffset = accumulatedPauseDuration + sessionStart
-        guard let adjustedBuffer = SampleBufferTimeRetimer.retimed(
+        guard let retimedBuffer = SampleBufferTimeRetimer.retimed(
             sampleBuffer,
             subtracting: totalOffset
         ) else { return }
+        let adjustedBuffer = normalizesWindowContentRect
+            ? windowFrameNormalizer.normalizedSampleBuffer(
+                from: retimedBuffer,
+                pixelContentRect: ScreenCaptureFrameMetadata.pixelContentRect(of: sampleBuffer)
+            )
+            : retimedBuffer
         let presentationTime = adjustedBuffer.presentationTimeStamp
         if let lastReceivedVideoTime, presentationTime < lastReceivedVideoTime {
             // SCK 在系统事件（显示器切换、时钟重同步、应用切换）后可能短暂
