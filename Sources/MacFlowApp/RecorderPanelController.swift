@@ -53,6 +53,7 @@ final class MacFlowApplicationDelegate: NSObject,
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppPreferences.applyAppearancePreferenceToOpenWindows()
         NSApplication.shared.setActivationPolicy(.regular)
+        RecordingFocusHandback.shared.startObserving()
         // APP-001 / UX-024 / APP-004: 应用图标为单一品牌资产（Info.plist
         // CFBundleIconFile -> AppIcon.icns），Dock、切换器与编辑器工具栏
         // 统一使用打包图标，不再在运行时更换。
@@ -174,6 +175,7 @@ final class MacFlowApplicationDelegate: NSObject,
         // Tear down UI first so editor display links/players receive
         // onDisappear, then synchronously release idle capture device graphs.
         WindowCoordinator.shutdown()
+        RecordingFocusHandback.shared.stopObserving()
         model?.shutdownForApplicationTermination()
         model = nil
         statusMenuController?.invalidate()

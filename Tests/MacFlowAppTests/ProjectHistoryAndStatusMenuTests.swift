@@ -224,6 +224,97 @@ final class ProjectHistoryAndStatusMenuTests: XCTestCase {
         XCTAssertEqual(keyEquiv?.modifiers, [.control])
     }
 
+    func testRecordingFocusHandbackPolicyAcrossAllCaptureSources() {
+        let selfPID: pid_t = 100
+        let browserPID: pid_t = 200
+        let terminalPID: pid_t = 300
+        let windows = [
+            RecordingFocusWindowCandidate(windowID: 10, ownerPID: selfPID, bounds: CGRect(x: 0, y: 0, width: 1440, height: 900)),
+            RecordingFocusWindowCandidate(windowID: 20, ownerPID: browserPID, bounds: CGRect(x: 100, y: 100, width: 800, height: 600)),
+            RecordingFocusWindowCandidate(windowID: 30, ownerPID: terminalPID, bounds: CGRect(x: 950, y: 100, width: 400, height: 600)),
+        ]
+
+        // 窗口录制：精准激活目标窗口所属应用；录本应用编辑器窗口时保留焦点。
+        XCTAssertEqual(
+            RecordingFocusHandbackPolicy.resolve(
+                source: .window,
+                targetWindowID: 30,
+                targetRegion: nil,
+                visibleWindows: windows,
+                currentPID: selfPID,
+                selfEditorWindowIDs: [],
+                lastExternalPID: browserPID
+            ),
+            .activateApplication(terminalPID)
+        )
+        XCTAssertEqual(
+            RecordingFocusHandbackPolicy.resolve(
+                source: .window,
+                targetWindowID: 10,
+                targetRegion: nil,
+                visibleWindows: windows,
+                currentPID: selfPID,
+                selfEditorWindowIDs: [10],
+                lastExternalPID: browserPID
+            ),
+            .keepCurrentApplication
+        )
+
+        // 区域录制：优先命中覆盖选区中心的最顶层外部窗口。
+        XCTAssertEqual(
+            RecordingFocusHandbackPolicy.resolve(
+                source: .area,
+                targetWindowID: nil,
+                targetRegion: CGRect(x: 1000, y: 200, width: 300, height: 300),
+                visibleWindows: windows,
+                currentPID: selfPID,
+                selfEditorWindowIDs: [],
+                lastExternalPID: browserPID
+            ),
+            .activateApplication(terminalPID)
+        )
+
+        // 显示器录制：命中屏幕内最顶层外部窗口。
+        XCTAssertEqual(
+            RecordingFocusHandbackPolicy.resolve(
+                source: .display,
+                targetWindowID: nil,
+                targetRegion: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                visibleWindows: windows,
+                currentPID: selfPID,
+                selfEditorWindowIDs: [],
+                lastExternalPID: terminalPID
+            ),
+            .activateApplication(browserPID)
+        )
+
+        // 设备录制或空区域：回退到最近活跃的外部应用；无外部应用时主动让出焦点。
+        XCTAssertEqual(
+            RecordingFocusHandbackPolicy.resolve(
+                source: .device,
+                targetWindowID: nil,
+                targetRegion: nil,
+                visibleWindows: windows,
+                currentPID: selfPID,
+                selfEditorWindowIDs: [],
+                lastExternalPID: terminalPID
+            ),
+            .activateApplication(terminalPID)
+        )
+        XCTAssertEqual(
+            RecordingFocusHandbackPolicy.resolve(
+                source: .device,
+                targetWindowID: nil,
+                targetRegion: nil,
+                visibleWindows: [],
+                currentPID: selfPID,
+                selfEditorWindowIDs: [],
+                lastExternalPID: nil
+            ),
+            .deactivateCurrentApplication
+        )
+    }
+
     private func makeProjectPackage(
         in parent: URL,
         name: String,

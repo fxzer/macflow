@@ -96,6 +96,7 @@ extension AppModel {
         quickRecordingCountdown = seconds
         captureSetup.presentCountdown()
         WindowCoordinator.bringCurrentWindowFront(activatingRecorder: false)
+        RecordingFocusHandback.shared.yieldFocusForRecording(target: target, configuration: configuration)
         installQuickRecordingEscapeMonitors()
         quickRecordingTask = Task { @MainActor [weak self] in
             guard let self else { return }

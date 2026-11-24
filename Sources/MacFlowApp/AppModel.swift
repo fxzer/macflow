@@ -282,6 +282,7 @@ final class AppModel: ObservableObject {
         )
         project = EditorStylePresetStore.applyingLastUsedStyle(to: project)
         if EditorStylePresetStore.defaultPresetID == nil,
+           !EditorStylePresetStore.hasLastUsedStyle,
            let currentDesktop = SystemWallpaperLibrary.currentBackgroundSource() {
             project.canvas.backgroundSource = currentDesktop
         }
@@ -475,6 +476,10 @@ final class AppModel: ObservableObject {
         captureSetup.beginRecordingPresentation(for: plan)
         recorderTransitionStage = .checkingPermissions
         phase = .preparing
+        RecordingFocusHandback.shared.yieldFocusForRecording(
+            target: plan.target,
+            configuration: plan.configuration
+        )
         errorMessage = nil
         isRecordingPaused = false
         pauseStartedAt = nil
@@ -745,6 +750,12 @@ final class AppModel: ObservableObject {
                 RecordingTargetPreferences.remember(plan.target)
                 phase = .recording
                 preparationTask = nil
+                if NSApp.isActive {
+                    RecordingFocusHandback.shared.yieldFocusForRecording(
+                        target: plan.target,
+                        configuration: plan.configuration
+                    )
+                }
                 startRecoveryHeartbeat(session: session, runID: run.id, plan: plan)
             } catch {
                 guard recordingRuns.isCurrent(run.id) else { return }

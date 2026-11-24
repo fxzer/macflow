@@ -384,7 +384,7 @@ struct RecordingBar: View {
     /// 高频录控组：暂停/继续、重新录制（二次点击防误触）、丢弃录制（二次点击防误触）。
     private var recordingTransportGroup: some View {
         HStack(spacing: 2) {
-            recordingActionButton(icon: model.isRecordingPaused ? "play.fill" : "pause.fill",
+            recordingActionButton(icon: model.isRecordingPaused ? "play" : "pause",
                 accessibilityLabel: model.isRecordingPaused ? "继续录制" : "暂停录制",
                 accessibilityIdentifier: RecorderAccessibilityID.recordingPauseResume,
                 isEnabled: !model.isPauseTransitioning, action: {
