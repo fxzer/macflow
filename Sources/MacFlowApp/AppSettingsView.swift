@@ -43,11 +43,9 @@ struct AppSettingsView: View {
     @ObservedObject private var languageSettings = AppLanguageSettings.shared
     @ObservedObject private var updateController = AppUpdateController.shared
     @ObservedObject private var guideAccess = FirstLaunchGuideAccess.shared
-    /// The tallest the window may become on this screen.
-    var contentHeight: CGFloat = 640
+    /// Fixed window content height resolved for the active display.
+    var contentHeight: CGFloat = AppSettingsWindowController.preferredContentHeight
     @ObservedObject var navigation = AppSettingsNavigation()
-    /// The window follows the island; it reports the content height it needs.
-    var onPreferredHeightChange: (CGFloat) -> Void = { _ in }
 
     @AppStorage(AppPreferences.exportCompletionSoundEnabledKey)
     private var exportCompletionSoundEnabled = true
@@ -103,17 +101,13 @@ struct AppSettingsView: View {
 
             SettingsPageContainer(
                 pageID: navigation.selectedSection,
-                maxHeight: max(160, contentHeight - chromeHeight),
-                onHeightChange: { onPreferredHeightChange($0 + chromeHeight) }
+                viewportHeight: max(160, contentHeight - chromeHeight)
             ) {
                 pageContent(for: navigation.selectedSection)
             }
             .frame(width: SettingsLayout.windowWidth)
-
-            Spacer(minLength: 0)
         }
-        .frame(width: SettingsLayout.windowWidth)
-        .frame(maxHeight: .infinity, alignment: .top)
+        .frame(width: SettingsLayout.windowWidth, height: contentHeight, alignment: .top)
         .background(SettingsTheme.canvasBackground)
         .ignoresSafeArea(.container, edges: .top)
         .tint(RecorderStyle.switchTint)
@@ -167,6 +161,7 @@ struct AppSettingsView: View {
                 .allowsHitTesting(false)
         }
         .animation(RecorderMotion.fade, value: hoveredSection)
+        .animation(RecorderMotion.settle, value: navigation.selectedSection)
     }
 
     private func navigationItem(_ section: AppSettingsSection) -> some View {
@@ -220,9 +215,7 @@ struct AppSettingsView: View {
 
     private func switchTab(to section: AppSettingsSection) {
         guard navigation.selectedSection != section else { return }
-        withAnimation(RecorderMotion.settle) {
-            navigation.selectedSection = section
-        }
+        navigation.selectedSection = section
     }
 
     // MARK: - Pages

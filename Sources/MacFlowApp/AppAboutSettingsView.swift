@@ -1,10 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// Identity in the centre of the island and update controls in one bar.
+/// Identity centered cleanly in the fixed settings viewport with update controls below.
 struct AppAboutSettingsView: View {
     @ObservedObject private var updateController = AppUpdateController.shared
-    @State private var heroArrived = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -12,10 +11,8 @@ struct AppAboutSettingsView: View {
                 Image(nsImage: NSApp.applicationIconImage)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 76, height: 76)
+                    .frame(width: 78, height: 78)
                     .shadow(color: RecorderStyle.lift, radius: 12, y: 6)
-                    .scaleEffect(heroArrived || RecorderMotion.reduces ? 1 : 0.84)
-                    .offset(y: heroArrived || RecorderMotion.reduces ? 0 : 6)
                     .accessibilityHidden(true)
 
                 VStack(spacing: 5) {
@@ -38,11 +35,8 @@ struct AppAboutSettingsView: View {
                     .background(SettingsTheme.track, in: Capsule(style: .continuous))
             }
             .frame(maxWidth: .infinity)
-            .padding(.top, 24)
-            .padding(.bottom, 22)
-            .onAppear {
-                withAnimation((RecorderMotion.morph ?? .easeOut(duration: 0.2)).delay(0.14)) { heroArrived = true }
-            }
+            .padding(.top, 96)
+            .padding(.bottom, 36)
 
             SettingsGroup {
                 HStack(spacing: 12) {
@@ -74,7 +68,6 @@ struct AppAboutSettingsView: View {
                 .padding(.horizontal, SettingsLayout.rowPaddingHorizontal)
                 .frame(minHeight: 52)
             }
-            .padding(.top, 4)
         }
     }
 }

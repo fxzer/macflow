@@ -72,7 +72,6 @@ struct SettingsCaption: View {
             .padding(.bottom, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
-            .consoleReveal()
     }
 }
 
@@ -98,7 +97,6 @@ struct SettingsGroup<Content: View>: View {
                 .strokeBorder(tint.map { $0.opacity(0.24) } ?? SettingsTheme.cardBorder, lineWidth: 0.5)
                 .allowsHitTesting(false)
         }
-        .consoleReveal()
     }
 }
 
@@ -117,19 +115,16 @@ struct SettingsDivider: View {
 
 // MARK: - Page container
 
-/// Hosts each settings page directly on the window canvas without a nested
-/// glass island shell, reports exact content height to the window spring, and
-/// keeps scroll indicators hidden so legacy macOS scrollbars never appear.
+/// Hosts each settings page inside a fixed-height viewport directly on the
+/// window canvas. Switching tabs never resizes the window, never shifts
+/// content vertically, and only scrolls on unusually short displays.
 struct SettingsPageContainer<Content: View>: View {
     let pageID: AppSettingsSection
-    let maxHeight: CGFloat
-    var onHeightChange: (CGFloat) -> Void = { _ in }
+    let viewportHeight: CGFloat
     @ViewBuilder let content: () -> Content
-    @State private var contentHeight: CGFloat = 0
     private static var topAnchor: String { "settings.page.top" }
 
     var body: some View {
-        let height = min(contentHeight, maxHeight)
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 VStack(spacing: 0) {
@@ -140,32 +135,19 @@ struct SettingsPageContainer<Content: View>: View {
                             .padding(.top, 2)
                             .padding(.bottom, 18)
                             .frame(maxWidth: .infinity, alignment: .top)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { measured in
-                                guard measured > 0 else { return }
-                                if contentHeight == 0 {
-                                    var initial = Transaction(animation: nil)
-                                    initial.disablesAnimations = true
-                                    withTransaction(initial) { contentHeight = measured }
-                                } else {
-                                    contentHeight = measured
-                                }
-                            }
-                            .coordinateSpace(name: EditorConsole.scrollSpace)
-                            .environment(\.consoleReveal, true)
-                            .consolePageArrival()
                             .id(pageID)
-                            .transition(.consolePage)
+                            .transition(.opacity)
                     }
+                    .frame(maxWidth: .infinity, minHeight: viewportHeight, alignment: .top)
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.hidden)
-            .frame(height: max(height, 1))
-            .opacity(contentHeight == 0 ? 0 : 1)
-            .onChange(of: pageID) { _, _ in proxy.scrollTo(Self.topAnchor, anchor: .top) }
-            .onChange(of: height, initial: true) { _, value in
-                if value > 0 { onHeightChange(value) }
+            .frame(height: viewportHeight)
+            .clipped()
+            .animation(RecorderMotion.reduces ? nil : .easeOut(duration: 0.12), value: pageID)
+            .onChange(of: pageID) { _, _ in
+                proxy.scrollTo(Self.topAnchor, anchor: .top)
             }
         }
     }
