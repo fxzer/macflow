@@ -237,20 +237,11 @@ struct RecorderSavePopover: View {
                 RecorderSaveToggleRow(title: "自动添加缩放", symbol: "viewfinder", isOn: $automaticallyCreatesZooms)
                     .accessibilityIdentifier("recorder.automatic-zoom")
 
-                rule
-
-                // 2. 画质与保存位置
+                // 2. 画质与编码
                 if model.configuration.source != .device {
+                    rule
                     resolutionControl
                     codecControl
-                }
-                RecorderSaveActionRow(
-                    title: "保存位置",
-                    symbol: "folder",
-                    detail: model.recordingDestinationName,
-                    showsChevron: true
-                ) { [model] in
-                    RecorderPopoverPresenter.shared.dismissAndPerform { model.chooseProjectsFolder() }
                 }
 
                 rule
