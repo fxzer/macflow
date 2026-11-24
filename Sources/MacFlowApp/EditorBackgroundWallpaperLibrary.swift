@@ -3,6 +3,44 @@ import RecorderCore
 import SwiftUI
 
 extension EditorBackgroundInspector {
+    var noBackgroundIconButton: some View {
+        let isNoBackground = editorStore.project.canvas.usesNoBackground
+        return Button {
+            var canvas = editorStore.project.canvas
+            if isNoBackground {
+                let fallback = lastStyledBackgroundSource
+                    ?? SystemWallpaperLibrary.currentBackgroundSource()
+                    ?? .safeFallback
+                canvas.backgroundSource = fallback
+                performEditorCommand {
+                    try editorStore.replaceCanvas(with: canvas, actionName: "恢复画布背景")
+                }
+            } else {
+                lastStyledBackgroundSource = canvas.backgroundSource
+                canvas.backgroundSource = .none
+                performEditorCommand {
+                    try editorStore.replaceCanvas(with: canvas, actionName: "切换无背景直出")
+                }
+            }
+        } label: {
+            EditorSymbol("rectangle.dashed", size: 12)
+                .font(.appUI(size: 11, weight: .medium))
+                .foregroundStyle(isNoBackground ? EditorTheme.onAccent : EditorTheme.tertiaryText)
+                .frame(width: 22, height: 22)
+                .background(
+                    isNoBackground ? EditorTheme.platinumAccent : Color.clear,
+                    in: Circle()
+                )
+        }
+        .buttonStyle(EditorToolbarPressButtonStyle(cornerRadius: 999))
+        .animation(SpringMotion.interactive, value: isNoBackground)
+        .help(appLocalized(isNoBackground ? "关闭无背景，恢复画布背景" : "无背景 · 原画直出（不套背景、边距与样机）"))
+        .accessibilityLabel(appLocalized("无背景 · 视频直出"))
+        .accessibilityValue(appLocalized(isNoBackground ? "已开启" : "未开启"))
+        .accessibilityAddTraits(isNoBackground ? .isSelected : [])
+        .accessibilityIdentifier("editor.background.none")
+    }
+
     var wallpaperReloadButton: some View {
         Button {
             Task { await systemWallpaperCatalog.refresh() }
@@ -188,7 +226,12 @@ extension EditorBackgroundInspector {
     }
 
     func synchronizeBackgroundNavigation(with source: BackgroundSource) {
+        if !source.isNone {
+            lastStyledBackgroundSource = source
+        }
         switch source {
+        case .none:
+            selectedSystemAssetID = nil
         case .pattern:
             selectedSystemAssetID = nil
             selectedBackgroundTab = .pattern

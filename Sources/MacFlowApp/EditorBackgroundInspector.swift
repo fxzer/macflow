@@ -19,11 +19,16 @@ struct EditorBackgroundInspector: View {
     @State var systemImageGroupLimit = 12
     @State var showsWallpaperBrowser = false
     @State var systemVideoGroupLimit = 12
+    @State var lastStyledBackgroundSource: BackgroundSource?
 
     var body: some View {
             // The frame subnavigation already names this task. In a short
             // browser, spend that repeated heading's space on actual media.
-            EditorInspectorSection("背景素材", showsTitle: !usesCompactLayout) {
+            EditorInspectorSection(
+                "背景素材",
+                showsTitle: !usesCompactLayout,
+                headerAccessory: AnyView(noBackgroundIconButton)
+            ) {
                 // 页签切换只浏览候选；真正选择资源或调整颜色时才写入项目。
                 backgroundSourceNavigation
 
@@ -54,6 +59,9 @@ struct EditorBackgroundInspector: View {
                 .transition(.editorSubpage(edge: backgroundSwapEdge))
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
+                .clipped()
+                .opacity(editorStore.project.canvas.usesNoBackground ? 0.55 : 1)
+                .animation(SpringMotion.interactive, value: editorStore.project.canvas.usesNoBackground)
             }
             .onAppear {
                 synchronizeBackgroundNavigation(
@@ -95,15 +103,18 @@ struct EditorBackgroundInspector: View {
                     }
                 )
             )
-            if usesCompactLayout, selectedBackgroundTab == .wallpaper {
-                wallpaperReloadButton
+            if usesCompactLayout {
+                noBackgroundIconButton
+                if selectedBackgroundTab == .wallpaper {
+                    wallpaperReloadButton
+                }
             }
         }
     }
 
     var patternGrid: some View {
         VStack(alignment: .leading, spacing: 12) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 80, maximum: 110), spacing: 10)], spacing: 10) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
                 ForEach(BackgroundPatternPreset.allCases) { preset in
                     let isSelected = editorStore.project.canvas.backgroundSource == .pattern(preset)
                     Button {
@@ -113,8 +124,8 @@ struct EditorBackgroundInspector: View {
                             try editorStore.replaceCanvas(with: canvas, actionName: "选择纹理网格")
                         }
                     } label: {
-                        PatternMiniatureView(preset: preset)
-                            .aspectRatio(1, contentMode: .fit)
+                        Color.clear.aspectRatio(1, contentMode: .fit)
+                            .overlay { PatternMiniatureView(preset: preset) }
                             .clipShape(RoundedRectangle(cornerRadius: 9))
                             .overlay(alignment: .bottomLeading) {
                                 Text(appLocalized(preset.rawValue))
@@ -128,7 +139,7 @@ struct EditorBackgroundInspector: View {
                             }
                             .overlay(
                                 RoundedRectangle(cornerRadius: 9)
-                                    .stroke(
+                                    .strokeBorder(
                                         isSelected ? EditorTheme.selectionTint : EditorTheme.chrome(0.12),
                                         lineWidth: isSelected ? 2 : 1
                                     )
@@ -146,7 +157,7 @@ struct EditorBackgroundInspector: View {
 
     var dynamicFlowGrid: some View {
         VStack(alignment: .leading, spacing: 12) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 80, maximum: 110), spacing: 10)], spacing: 10) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
                 ForEach(DynamicBackgroundPreset.allCases) { preset in
                     let isSelected = editorStore.project.canvas.backgroundSource == .dynamicFlow(preset)
                     Button {
@@ -156,8 +167,8 @@ struct EditorBackgroundInspector: View {
                             try editorStore.replaceCanvas(with: canvas, actionName: "选择动态背景")
                         }
                     } label: {
-                        DynamicFlowMiniatureView(preset: preset)
-                            .aspectRatio(1, contentMode: .fit)
+                        Color.clear.aspectRatio(1, contentMode: .fit)
+                            .overlay { DynamicFlowMiniatureView(preset: preset) }
                             .clipShape(RoundedRectangle(cornerRadius: 9))
                             .overlay(alignment: .bottomLeading) {
                                 HStack(spacing: 4) {
@@ -175,7 +186,7 @@ struct EditorBackgroundInspector: View {
                             }
                             .overlay(
                                 RoundedRectangle(cornerRadius: 9)
-                                    .stroke(
+                                    .strokeBorder(
                                         isSelected ? EditorTheme.selectionTint : EditorTheme.chrome(0.12),
                                         lineWidth: isSelected ? 2 : 1
                                     )

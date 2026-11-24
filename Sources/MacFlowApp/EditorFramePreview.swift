@@ -14,7 +14,7 @@ struct EditorFramePreview: View {
     var body: some View {
         EditorInspectorStage(height: height) {
             ZStack {
-                if let wallpaper {
+                if !canvas.usesNoBackground, let wallpaper {
                     Color.clear
                         .overlay { SystemWallpaperThumbnail(asset: wallpaper) }
                         .clipped()
@@ -29,6 +29,7 @@ struct EditorFramePreview: View {
             }
             .animation(SpringMotion.fluid, value: wallpaper?.id)
         }
+        .animation(SpringMotion.settle, value: canvas.usesNoBackground)
         .animation(SpringMotion.settle, value: canvas.padding)
         .animation(SpringMotion.settle, value: canvas.cornerRadius)
         .animation(SpringMotion.settle, value: canvas.borderWidth)
@@ -38,11 +39,12 @@ struct EditorFramePreview: View {
         .animation(SpringMotion.settle, value: canvas.contentPosition)
     }
 
-    private var frame: ScreenFrameStyle { canvas.screenFrame }
+    private var frame: ScreenFrameStyle { canvas.usesNoBackground ? .none : canvas.screenFrame }
     private var isDark: Bool { frame == .windowDark || frame == .browserDark }
 
     private func screen(in stage: CGSize) -> some View {
-        let margin = min(
+        let usesNoBackground = canvas.usesNoBackground
+        let margin = usesNoBackground ? CGFloat(0) : min(
             14 + (min(max(canvas.padding, 0), 360) / 360) * (stage.height * 0.26),
             min(stage.width, stage.height) * 0.42
         )
@@ -58,7 +60,7 @@ struct EditorFramePreview: View {
             width: min(base.width * scale, available.width),
             height: min(base.height * scale, available.height)
         )
-        let contentRadius = 3 + (min(max(radius, 0), 160) / 160) * 9
+        let contentRadius = usesNoBackground ? CGFloat(0) : 3 + (min(max(radius, 0), 160) / 160) * 9
         let total = CGSize(width: content.width + bezel * 2, height: content.height + bar + bezel * 2)
         let free = CGSize(
             width: max(stage.width - total.width, 0), height: max(stage.height - total.height, 0)
@@ -83,9 +85,15 @@ struct EditorFramePreview: View {
         }
         .clipShape(shape)
         .overlay {
-            shape.strokeBorder(.white.opacity(0.92), lineWidth: min(max(canvas.borderWidth, 0), 40) * 0.3)
+            if !usesNoBackground {
+                shape.strokeBorder(.white.opacity(0.92), lineWidth: min(max(canvas.borderWidth, 0), 40) * 0.3)
+            }
         }
-        .shadow(color: .black.opacity(0.18 + 0.4 * min(max(canvas.shadowStrength, 0), 1)), radius: 9, y: 5)
+        .shadow(
+            color: usesNoBackground ? .clear : .black.opacity(0.18 + 0.4 * min(max(canvas.shadowStrength, 0), 1)),
+            radius: usesNoBackground ? 0 : 9,
+            y: usesNoBackground ? 0 : 5
+        )
         .position(
             x: total.width / 2 + free.width * CGFloat(min(max(position.x, 0), 1)),
             y: total.height / 2 + free.height * CGFloat(min(max(position.y, 0), 1))

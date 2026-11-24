@@ -278,7 +278,7 @@ struct EditorInspectorView: View {
                         .coordinateSpace(name: EditorConsole.scrollSpace)
                         .consolePageArrival()
                 }
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.never)
                 .id(inspectorScrollContext)
                 .transition(.consolePage)
             }
@@ -468,16 +468,46 @@ struct EditorInspectorView: View {
                 }
             case .layout:
                 VStack(alignment: .leading, spacing: EditorInterfaceSpacing.sectionGap) {
-                    if editorStore.project.canvas.aspectRatio != .adaptive {
+                    if editorStore.previewProject.canvas.usesNoBackground {
+                        noBackgroundModeNotice
+                    } else if editorStore.project.canvas.aspectRatio != .adaptive {
                         Text(appLocalized("固定画布比例可能产生额外留白；选择“适应”可让四边边距相等。"))
                             .font(.appUI(size: 11)).foregroundStyle(.secondary)
                     }
                     screenSurfaceAppearanceSection
+                        .disabled(editorStore.previewProject.canvas.usesNoBackground)
+                        .opacity(editorStore.previewProject.canvas.usesNoBackground ? 0.5 : 1)
                     screenMaterialLayoutSection
                 }
             case .mockup:
-                screenMockupSection
+                VStack(alignment: .leading, spacing: EditorInterfaceSpacing.sectionGap) {
+                    if editorStore.previewProject.canvas.usesNoBackground {
+                        noBackgroundModeNotice
+                    }
+                    screenMockupSection
+                        .disabled(editorStore.previewProject.canvas.usesNoBackground)
+                        .opacity(editorStore.previewProject.canvas.usesNoBackground ? 0.5 : 1)
+                }
             }
+        }
+    }
+
+    private var noBackgroundModeNotice: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            EditorInfoNote(
+                systemImage: "rectangle.dashed",
+                title: "无背景直出模式",
+                lines: [appLocalized("边距、圆角、阴影与样机已暂停生效；切换回背景即可恢复原有设置。")]
+            )
+            Button(appLocalized("恢复背景")) {
+                var canvas = editorStore.project.canvas
+                canvas.backgroundSource = SystemWallpaperLibrary.currentBackgroundSource() ?? .safeFallback
+                performEditorCommand {
+                    try editorStore.replaceCanvas(with: canvas, actionName: "恢复画布背景")
+                }
+            }
+            .buttonStyle(.editorQuiet)
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -1435,7 +1465,13 @@ struct EditorInspectorView: View {
     var motionInspector: some View {
         VStack(alignment: .leading, spacing: 14) {
             if motionInspectorMode == .zoom {
-                EditorAutomaticZoomControls(store: editorStore, onAdd: addZoomAtPlayhead, onError: onError)
+                EditorAutomaticZoomControls(
+                    store: editorStore,
+                    hasPointerClicks: hasRecordedPointerClicks,
+                    onAdd: addZoomAtPlayhead,
+                    onGenerateAutomatic: generateAutomaticZoomsFromPointerEvents,
+                    onError: onError
+                )
             }
             if motionInspectorMode == .zoom, let index = selectedZoomAnimationIndex {
                 EditorSegmentedControl(

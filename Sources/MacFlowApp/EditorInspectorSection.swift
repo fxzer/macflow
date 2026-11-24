@@ -251,49 +251,48 @@ struct EditorSegmentedControl<Option: Hashable>: View {
                         selection = option
                     }
                 } label: {
-                    ZStack {
+                    Group {
+                        if let systemName = icon(option) {
+                            HStack(spacing: 6) {
+                                Group {
+                                    if let kind = EditorToolbarIconSurface.lineIcon(for: systemName) {
+                                        AppLineIcon(kind: kind, size: 15)
+                                    } else {
+                                        EditorSymbol(systemName, size: 14)
+                                    }
+                                }
+                                .modifier(AppChoiceIconFeedback())
+                                Text(localizedTitle)
+                            }
+                        } else {
+                            Text(localizedTitle)
+                                .modifier(AppChoiceIconFeedback())
+                        }
+                    }
+                    .modifier(AppChoiceContentFeedback())
+                    .font(.appUI(size: 13, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(
+                        isSelected
+                            ? (palette?.ink ?? EditorTheme.primaryText)
+                            : hoveredOption == option ? EditorTheme.primaryText : EditorTheme.secondaryText
+                    )
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: EditorInterfaceHeight.selection)
+                    .background {
                         if isSelected {
                             // The settings thumb: one raised slab travelling in a recessed track.
                             EditorRaisedThumb(shape: Capsule(style: .continuous))
                                 .matchedGeometryEffect(id: "segmentActiveIndicator", in: segmentNamespace)
                         }
-                        Group {
-                            if let systemName = icon(option) {
-                                HStack(spacing: 6) {
-                                    Group {
-                                        if let kind = EditorToolbarIconSurface.lineIcon(for: systemName) {
-                                            AppLineIcon(kind: kind, size: 15)
-                                        } else {
-                                            EditorSymbol(systemName, size: 14)
-                                        }
-                                    }
-                                    .modifier(AppChoiceIconFeedback())
-                                    Text(localizedTitle)
-                                }
-                            } else {
-                                Text(localizedTitle)
-                                    .modifier(AppChoiceIconFeedback())
-                            }
-                        }
-                        .modifier(AppChoiceContentFeedback())
-                        .font(.appUI(size: 13, weight: isSelected ? .semibold : .regular))
-                        .foregroundStyle(
-                            isSelected
-                                ? (palette?.ink ?? EditorTheme.primaryText)
-                                : hoveredOption == option ? EditorTheme.primaryText : EditorTheme.secondaryText
-                        )
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .multilineTextAlignment(.center)
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: EditorInterfaceHeight.selection)
                     // The whole segment is the target. Without an explicit
                     // shape only the glyphs hit-test, and the pressed glyph
                     // shrinks, so a release could land "outside" the button.
                     .contentShape(Capsule(style: .continuous))
                 }
-
                 .appButtonKeyboardFocus(in: Capsule(style: .continuous))
                 .frame(maxWidth: .infinity)
                 .frame(height: EditorInterfaceHeight.selection)
