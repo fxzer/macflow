@@ -2100,3 +2100,7 @@
 "追踪光标轨迹与点击，用于自动缩放" = "Track cursor movement and clicks for automatic zoom";
 "在录制画面中叠加人像画中画" = "Overlay a camera bubble while recording";
 "录制人声旁白与解说" = "Record voiceover and narration";
+"启用画布背景" = "Enable Canvas Background";
+"关闭画布背景" = "Disable Canvas Background";
+"关闭后为无背景原画直出（不套背景、边距与样机）" = "Turn off for direct video output without background, padding, or mockup";
+"开启后恢复画布背景与边距设置" = "Turn on to restore canvas background and padding";

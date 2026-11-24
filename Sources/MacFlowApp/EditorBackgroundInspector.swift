@@ -27,7 +27,7 @@ struct EditorBackgroundInspector: View {
             EditorInspectorSection(
                 "背景素材",
                 showsTitle: !usesCompactLayout,
-                headerAccessory: AnyView(noBackgroundIconButton)
+                headerAccessory: AnyView(backgroundEnabledToggle)
             ) {
                 // 页签切换只浏览候选；真正选择资源或调整颜色时才写入项目。
                 backgroundSourceNavigation
@@ -60,7 +60,7 @@ struct EditorBackgroundInspector: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
                 .clipped()
-                .opacity(editorStore.project.canvas.usesNoBackground ? 0.55 : 1)
+                .opacity(editorStore.project.canvas.usesNoBackground ? 0.45 : 1)
                 .animation(SpringMotion.interactive, value: editorStore.project.canvas.usesNoBackground)
             }
             .onAppear {
@@ -104,7 +104,7 @@ struct EditorBackgroundInspector: View {
                 )
             )
             if usesCompactLayout {
-                noBackgroundIconButton
+                backgroundEnabledToggle
                 if selectedBackgroundTab == .wallpaper {
                     wallpaperReloadButton
                 }
