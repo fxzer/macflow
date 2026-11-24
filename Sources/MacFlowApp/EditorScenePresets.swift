@@ -95,8 +95,10 @@ extension EditorView {
             } else {
                 ScrollView {
                     cardList
+                        .padding(.trailing, 2)
                 }
-                .frame(height: 274)
+                .background { PopoverOverlayScrollerBridge() }
+                .frame(height: 148)
             }
             if let active = activeScenePreset {
                 Button {
@@ -108,64 +110,72 @@ extension EditorView {
                 }.buttonStyle(EditorSoftRaisedButtonStyle())
                     .appButtonKeyboardFocus(in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous))
             }
-            Text(appLocalized(defaultStylePresetID == nil ? "新录制沿用上次外观" : "新录制将应用已选默认场景"))
-                .font(.appUI(size: 11)).foregroundStyle(EditorTheme.popoverSecondaryText)
         }
         .padding(18).frame(width: 320)
     }
 
     private func scenePresetCard(_ preset: EditorStylePreset) -> some View {
-        VStack(spacing: 0) {
+        let isSelected = preset.id == activeStylePresetID
+        return HStack(spacing: 8) {
             Button {
                 showsScenePresetPopover = false
-                requestScenePresetApplication(preset)
+                if isSelected {
+                    activeStylePresetID = nil
+                    setDefaultScenePreset(nil)
+                } else {
+                    requestScenePresetApplication(preset)
+                    setDefaultScenePreset(preset.id)
+                }
             } label: {
                 HStack(spacing: 10) {
                     EditorSymbol("rectangle.3.group", size: 14)
-                        .foregroundStyle(preset.id == activeStylePresetID ? EditorTheme.primaryText : EditorTheme.secondaryText)
+                        .foregroundStyle(isSelected ? EditorTheme.primaryText : EditorTheme.secondaryText)
                         .frame(width: 28, height: 28)
                         .background(
-                            preset.id == activeStylePresetID ? EditorTheme.selectionWash : EditorTheme.chrome(0.06),
+                            isSelected ? EditorTheme.selectionWash : EditorTheme.chrome(0.06),
                             in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.compact, style: .continuous)
                         )
                         .accessibilityHidden(true)
-                    Text(preset.name).lineLimit(1).truncationMode(.middle)
+                    Text(preset.name)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .font(.appUI(size: 13, weight: .medium))
+                        .foregroundStyle(EditorTheme.primaryText)
                     Spacer(minLength: 8)
-                    if preset.id == activeStylePresetID {
-                        EditorSymbol("checkmark", size: 14).foregroundStyle(EditorTheme.primaryText)
-                            .accessibilityHidden(true)
-                    }
-                }.font(.appUI(size: 13, weight: .medium))
-                    .padding(12).contentShape(Rectangle())
-            }.buttonStyle(EditorToolbarPressButtonStyle(cornerRadius: EditorInterfaceRadius.control))
-                .appButtonKeyboardFocus(in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .accessibilityLabel(preset.name)
-                .accessibilityAddTraits(preset.id == activeStylePresetID ? .isSelected : [])
-            HStack(spacing: 8) {
-                Button {
-                    setDefaultScenePreset(defaultStylePresetID == preset.id ? nil : preset.id)
-                } label: {
-                    EditorSymbolLabel(appLocalized(defaultStylePresetID == preset.id ? "新录制默认" : "设为新录制默认"),
-                          systemImage: defaultStylePresetID == preset.id ? "checkmark.circle.fill" : "circle")
-                    .padding(.horizontal, 4).frame(height: 26)
-                }.buttonStyle(.editorToolbarPress)
-                .appButtonKeyboardFocus(in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                Spacer(minLength: 4)
-                Button {
-                    deleteStylePreset(preset)
-                } label: { EditorSymbol("trash", size: 14).frame(width: 26, height: 24) }
-                .buttonStyle(.editorToolbarPress).help(String(format: appLocalized("删除预设：%@"), preset.name))
-                .appButtonKeyboardFocus(in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .accessibilityLabel(String(format: appLocalized("删除预设：%@"), preset.name))
+                }
+                .padding(.leading, 10)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
             }
-            .font(.appUI(size: 11)).foregroundStyle(EditorTheme.popoverSecondaryText)
-            .padding(.horizontal, 8).padding(.bottom, 8)
+            .buttonStyle(.plain)
+            .appButtonKeyboardFocus(in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous))
+            .accessibilityLabel(preset.name)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+
+            Button {
+                deleteStylePreset(preset)
+            } label: {
+                EditorSymbol("trash", size: 13)
+                    .foregroundStyle(EditorTheme.popoverSecondaryText)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.editorToolbarPress)
+            .help(String(format: appLocalized("删除预设：%@"), preset.name))
+            .appButtonKeyboardFocus(in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .accessibilityLabel(String(format: appLocalized("删除预设：%@"), preset.name))
+            .padding(.trailing, 8)
         }
-        .background(EditorTheme.cardFill,
-                    in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.group, style: .continuous))
+        .frame(height: 44)
+        .background(
+            EditorTheme.cardFill,
+            in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.group, style: .continuous)
+        )
         .overlay {
             RoundedRectangle(cornerRadius: EditorInterfaceRadius.group, style: .continuous)
-                .strokeBorder(EditorTheme.platinumAccent.opacity(preset.id == activeStylePresetID ? 1 : 0), lineWidth: 1.5)
+                .strokeBorder(
+                    EditorTheme.platinumAccent.opacity(isSelected ? 1 : 0),
+                    lineWidth: 1.5
+                )
                 .allowsHitTesting(false)
         }
     }
@@ -336,6 +346,37 @@ extension EditorView {
             }
         } catch {
             hostActions.reportError(error.localizedDescription)
+        }
+    }
+}
+
+private struct PopoverOverlayScrollerBridge: NSViewRepresentable {
+    func makeNSView(context: Context) -> ScrollerObserverView {
+        ScrollerObserverView()
+    }
+
+    func updateNSView(_ nsView: ScrollerObserverView, context: Context) {
+        nsView.applyOverlayStyle()
+    }
+
+    final class ScrollerObserverView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToSuperview() {
+            super.viewDidMoveToSuperview()
+            applyOverlayStyle()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            applyOverlayStyle()
+        }
+
+        func applyOverlayStyle() {
+            guard let scrollView = enclosingScrollView else { return }
+            scrollView.scrollerStyle = .overlay
+            scrollView.verticalScroller?.controlSize = .mini
+            scrollView.scrollerKnobStyle = .light
         }
     }
 }
