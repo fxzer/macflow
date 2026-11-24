@@ -43,29 +43,8 @@ extension CanvasPreview {
             motion: evaluatedProject.motion,
             style: evaluatedProject.cursorStyle
         ) ?? PointerTrackEvaluation(position: nil, cursor: nil)
-        let activeZoomClip = evaluatedProject.motion.isZoomEnabled
-            ? tracks.zoom.activeClip(at: playbackTime)
-            : nil
-        let activeAutomaticClip = activeZoomClip.flatMap {
-            $0.origin == .automatic ? $0 : nil
-        }
-        let automaticCameraPosition = activeAutomaticClip.map { clip in
-            mediaPlan?.pointer.automaticCameraFocus(
-                at: playbackTime,
-                clip: clip,
-                motion: evaluatedProject.motion
-            ) ?? clip.focus
-        }
-        let inheritedAutomaticCameraPosition: NormalizedPoint? = activeZoomClip
-            .flatMap { tracks.zoom.adjacentPreviousClip(to: $0) }
-            .flatMap { previous in
-                guard previous.origin == .automatic else { return nil }
-                return mediaPlan?.pointer.automaticCameraFocus(
-                    at: previous.endTime,
-                    clip: previous,
-                    motion: evaluatedProject.motion
-                ) ?? previous.focus
-            }
+        let zoomFocus = tracks.zoom.focusEvaluation(at: playbackTime, pointer: mediaPlan?.pointer,
+            motion: evaluatedProject.motion, crop: evaluatedProject.canvas.crop)
         // This evaluation is interaction-only: it supplies drag normalization
         // and selection-overlay transforms. Visible project pixels are lowered
         // exclusively from `frameScene` by `SharedRenderedPreviewView`.
@@ -77,11 +56,10 @@ extension CanvasPreview {
             sourceAspectRatio: Double(sourceAspect),
             cameraAspectRatio: Double(cameraSourceAspectRatio),
             styleScale: Double(renderScale),
-            automaticZoomFocus: automaticCameraPosition,
-            inheritedAutomaticZoomFocus: inheritedAutomaticCameraPosition,
-            reanchorAutomaticEntry: activeAutomaticClip.map {
-                mediaPlan?.pointer.automaticEntryStartsAfterCut($0) ?? false
-            } ?? false,
+            automaticZoomFocus: zoomFocus.automaticFocus,
+            inheritedAutomaticZoomFocus: zoomFocus.inheritedFocus,
+            inheritedAutomaticZoomFocuses: zoomFocus.inheritedFocuses,
+            reanchorAutomaticEntry: zoomFocus.reanchorsAtCut,
             zoomTrack: tracks.zoom,
             screenMotionTrack: tracks.screenMotion,
             cameraMotionTrack: tracks.cameraMotion

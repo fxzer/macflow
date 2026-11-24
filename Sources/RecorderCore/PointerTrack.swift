@@ -385,6 +385,9 @@ public struct PointerTrack: Equatable, Sendable {
         let mass = max(motion.cursorSpringMass, 0.01)
         let stiffness = max(motion.cursorSpringStiffness, 0.01)
         let damping = max(motion.cursorSpringDamping, 0.01)
+        let spring = CameraSpringStep(
+            mass: mass, stiffness: stiffness, damping: damping, interval: interval
+        )
         let settleDuration = max(0.65, 6 * sqrt(mass / stiffness))
         let endTime = max(last.time, first.time) + settleDuration
         let jitterThreshold = 0.000_35
@@ -435,18 +438,20 @@ public struct PointerTrack: Equatable, Sendable {
             }
 
             let deltaTime = max(nextTime - sampleTime, 0)
-            let accelerationX = (
-                stiffness * (stableTarget.x - position.x) - damping * velocityX
-            ) / mass
-            let accelerationY = (
-                stiffness * (stableTarget.y - position.y) - damping * velocityY
-            ) / mass
-            velocityX += accelerationX * deltaTime
-            velocityY += accelerationY * deltaTime
-            position = NormalizedPoint(
-                x: min(max(position.x + velocityX * deltaTime, 0), 1),
-                y: min(max(position.y + velocityY * deltaTime, 0), 1)
+            let step = abs(deltaTime - interval) <= 0.000_000_001
+                ? spring
+                : CameraSpringStep(
+                    mass: mass, stiffness: stiffness, damping: damping, interval: deltaTime
+                )
+            let (nextX, nextVelocityX) = step.advance(
+                position: position.x, velocity: velocityX, target: stableTarget.x
             )
+            let (nextY, nextVelocityY) = step.advance(
+                position: position.y, velocity: velocityY, target: stableTarget.y
+            )
+            velocityX = nextVelocityX
+            velocityY = nextVelocityY
+            position = NormalizedPoint(x: nextX, y: nextY)
             sampleTime = nextTime
             result.append(PointerSpringSample(time: sampleTime, location: position))
             iteration &+= 1

@@ -606,7 +606,7 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
                     coordinateSpace: .named(editorTimelineDocumentCoordinateSpace)
                     )
                     .onChanged { value in
-                EditorDragFrameCoalescer.shared.submit {
+                EditorDragFrameCoalescer.shared.submit(owner: dragFrameSession) {
                         let isRetime = edge == .right && (
                             primaryRetimeDraft?.segmentID == segment.id
                                 || (primaryTrimDraft == nil
@@ -702,7 +702,7 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
                     }
 }
                     .onEnded { _ in
-                EditorDragFrameCoalescer.shared.flush()
+                EditorDragFrameCoalescer.shared.flush(owner: dragFrameSession)
                         let activeIntent = gestureOwnership.activeIntent
                         guard activeIntent == intent
                             || activeIntent == .primaryRetime(segment.id) else { return }

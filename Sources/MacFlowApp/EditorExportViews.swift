@@ -104,14 +104,10 @@ struct ExportSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
                 Text(appLocalized(exportScope.outputRange == nil ? "导出作品" : "导出选区"))
                     .font(.appUI(size: 17, weight: .semibold))
                     .foregroundStyle(EditorTheme.primaryText)
-                Text(projectDisplayName)
-                    .font(.appUI(size: 12))
-                    .foregroundStyle(EditorTheme.tertiaryText)
-                    .lineLimit(1).truncationMode(.middle)
                 Spacer()
                 Button { dismiss() } label: { AppLineIcon(kind: .close, size: 12) }
                     .buttonStyle(.editorDismissIcon(size: 28))

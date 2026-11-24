@@ -561,41 +561,17 @@ public enum FrameSceneEvaluator {
         let resolvedZoomTrack = zoomTrack?.bounded(to: outputDuration)
             ?? ZoomAnimationTrack(project.zoomAnimations, outputDuration: outputDuration)
         let resolvedScreenTrack = screenMotionTrack ?? ScreenMotionTrack(project.timeline.screenMotionClips)
-        let activeZoomClip = project.motion.isZoomEnabled
-            ? resolvedZoomTrack.activeClip(at: sampleTime)
-            : nil
-        let activeAutomaticClip = activeZoomClip.flatMap {
-            $0.origin == .automatic ? $0 : nil
-        }
-        let reanchorsAtCut = activeAutomaticClip.map {
-            pointerTrack?.automaticEntryStartsAfterCut($0) ?? false
-        } ?? false
+        let zoomFocus = resolvedZoomTrack.focusEvaluation(at: sampleTime, pointer: pointerTrack,
+            motion: project.motion, crop: project.canvas.crop)
+        let activeZoomClip = zoomFocus.activeClip
+        let activeAutomaticClip = zoomFocus.automaticClip
+        let reanchorsAtCut = zoomFocus.reanchorsAtCut
         let pointer = (reanchorsAtCut ? nil : pointerEvaluation) ?? pointerTrack?.evaluation(
             at: sampleTime,
             motion: project.motion,
             style: project.cursorStyle,
             automaticEntry: activeAutomaticClip
         ) ?? PointerTrackEvaluation(position: nil, cursor: nil)
-        // CAM-001...CAM-004: the click group supplies stable initial framing.
-        // Pointer activity can move that framing only after its recent range
-        // crosses the safe zone, through a separate cached screen spring.
-        let automaticCameraPosition = activeAutomaticClip.map { clip in
-            pointerTrack?.automaticCameraFocus(
-                at: sampleTime,
-                clip: clip,
-                motion: project.motion
-            ) ?? clip.focus
-        }
-        let inheritedAutomaticCameraPosition: NormalizedPoint? = activeZoomClip
-            .flatMap { resolvedZoomTrack.adjacentPreviousClip(to: $0) }
-            .flatMap { previous in
-                guard previous.origin == .automatic else { return nil }
-                return pointerTrack?.automaticCameraFocus(
-                    at: previous.endTime,
-                    clip: previous,
-                    motion: project.motion
-                ) ?? previous.focus
-            }
         let cameraAspect = cameraSourceSize.map {
             max($0.width, 1) / max($0.height, 1)
         }
@@ -611,8 +587,9 @@ public enum FrameSceneEvaluator {
             sourceAspectRatio: sourceAspectRatio,
             cameraAspectRatio: cameraAspect,
             styleScale: styleScale,
-            automaticZoomFocus: automaticCameraPosition,
-            inheritedAutomaticZoomFocus: inheritedAutomaticCameraPosition,
+            automaticZoomFocus: zoomFocus.automaticFocus,
+            inheritedAutomaticZoomFocus: zoomFocus.inheritedFocus,
+            inheritedAutomaticZoomFocuses: zoomFocus.inheritedFocuses,
             reanchorAutomaticEntry: reanchorsAtCut,
             zoomTrack: resolvedZoomTrack,
             screenMotionTrack: resolvedScreenTrack,

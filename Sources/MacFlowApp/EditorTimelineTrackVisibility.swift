@@ -172,8 +172,9 @@ extension EditorTimelineView {
     }
 
     /// The track panel in the editor's own grammar: a title, then one tile
-    /// of rows, each with its lane colour, a count and a real switch. Space
-    /// separates the parts; there are no rules.
+    /// of rows, each with its lane colour, a count and a visibility checkbox
+    /// (distinct from an effect power switch). Space separates the parts;
+    /// there are no rules.
     private var timelineTrackVisibilityPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -276,18 +277,23 @@ extension EditorTimelineView {
                 }
                 .accessibilityHidden(true)
                 Spacer(minLength: 6)
-                HStack(spacing: 4) {
-                    EditorSymbol(isVisible ? "eye" : "eye.slash", size: 12.5)
-                    Text(appLocalized(isVisible ? "显示" : "隐藏"))
-                        .font(.appUI(size: 11, weight: .medium))
+                let checkShape = RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                ZStack {
+                    if isVisible {
+                        checkShape
+                            .fill(palette.fill)
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(palette.ink)
+                            .transition(.scale(scale: 0.65).combined(with: .opacity))
+                    } else {
+                        checkShape
+                            .strokeBorder(EditorTheme.chrome(0.24), lineWidth: 1.25)
+                    }
                 }
-                .foregroundStyle(isVisible ? EditorTheme.primaryText : EditorTheme.tertiaryText)
-                .padding(.horizontal, 9)
-                .frame(height: 26)
-                .background(
-                    isVisible ? EditorTheme.selectionWash : EditorTheme.chrome(0.04),
-                    in: Capsule(style: .continuous)
-                )
+                .frame(width: 18, height: 18)
+                .padding(.trailing, 4)
+                .accessibilityHidden(true)
             }
             .padding(.horizontal, 8)
             .frame(height: 48)

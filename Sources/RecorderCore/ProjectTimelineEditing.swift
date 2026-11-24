@@ -142,6 +142,36 @@ public enum ProjectTimelineEditing {
         return result
     }
 
+    /// 兼容旧版本拆分落盘的相接缩放：历史数据没有 `preferredEnterDuration`
+    /// 也没有 `entryContinuationID`，依赖采样器将 `enterDuration == 0` 视为默认接力。
+    /// 新版本显式设置 0 秒会写入 `preferredEnterDuration = 0`，不命中此迁移。
+    public static func repairingLegacyZoomTransitions(
+        _ timeline: ProjectTimeline,
+        defaultTransitionDuration: TimeInterval = 0.7
+    ) -> ProjectTimeline {
+        guard timeline.zoomClips.count > 1 else { return timeline }
+        let safeDefault = min(max(defaultTransitionDuration, 0), 5)
+        guard safeDefault > epsilon else { return timeline }
+        var result = timeline
+        result.zoomClips.sort(by: zoomOrder)
+        var changed = false
+        for index in result.zoomClips.indices where index > 0 {
+            let previous = result.zoomClips[index - 1]
+            let clip = result.zoomClips[index]
+            let touchesPrevious = abs(previous.endTime - clip.startTime)
+                <= ZoomInterpolator.adjacencyTolerance
+            guard touchesPrevious,
+                  clip.preferredEnterDuration == nil,
+                  clip.entryContinuationID == nil,
+                  clip.enterProgressOffset <= epsilon,
+                  clip.enterDuration <= 0.001 else { continue }
+            result.zoomClips[index].enterDuration = min(safeDefault, clip.duration)
+            result.zoomClips[index].preferredEnterDuration = safeDefault
+            changed = true
+        }
+        return changed ? result : timeline
+    }
+
     /// Repairs projects that were saved by the old ripple implementation with
     /// a consumed (`progressOffset == 1`) zero-length return at a real source
     /// gap. Those values encode a one-frame jump, so reopening the project must

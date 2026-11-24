@@ -827,6 +827,7 @@ struct EditorTimelineView: View {
 
     @State private var lastHeightReportLayout: EditorWorkspaceLayout?
     @State var derivedPresentationCache: EditorTimelineDerivedPresentationCache
+    @State var dragFrameSession = EditorDragFrameSession()
     @State var timelineZoom: Double
     @State var timelineZoomPersistenceTask: Task<Void, Never>?
     @State var timelineContentWidth: CGFloat = 1
@@ -1241,7 +1242,11 @@ struct EditorTimelineView: View {
             if isActive { cancelActiveTimelineGesture() }
         }
         .onChange(of: editorStore.interaction?.id) { _, id in
-            if let owned = timelineInteractionID, owned != id { cancelActiveTimelineGesture() }
+            if let owned = timelineInteractionID, owned != id {
+                cancelActiveTimelineGesture()
+            } else if id != nil, timelineInteractionID == nil {
+                dragFrameSession.cancelPendingUpdates()
+            }
         }
         .onChange(of: editorStore.selection) { _, selection in
             if selectedCameraSyncAnchorID != nil {

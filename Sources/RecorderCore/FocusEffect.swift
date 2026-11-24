@@ -60,6 +60,7 @@ public enum FocusEffectEvaluator {
         let anchor: NormalizedPoint
         let timing: TransitionTiming
         let holds: Bool
+        let leadInProgressEnd: Double
         // An explicitly enabled 3D focus owns the single effect when both
         // tracks overlap. Never stack two full-frame blurs accidentally.
         if let screen, let selected = screen.focusEffect {
@@ -74,6 +75,7 @@ public enum FocusEffectEvaluator {
                                      y: crop.y + screen.target.position.y * crop.height)
             timing = screen.timing
             holds = timing.returnDuration == 0
+            leadInProgressEnd = 1
         } else if let zoom, let selected = zoom.focusEffect {
             effect = selected
             anchor = zoomFocus
@@ -83,9 +85,13 @@ public enum FocusEffectEvaluator {
                                       leadInProgressOffset: zoom.enterProgressOffset,
                                       returnProgressOffset: zoom.exitProgressOffset)
             holds = false
+            leadInProgressEnd = zoom.enterProgressEnd
         } else { return nil }
         guard effect.isValid, effect.blur > 0 || effect.dimming > 0 else { return nil }
-        let amount = progress(timing: timing, at: time, holds: holds, motion: motion)
+        let amount = progress(
+            timing: timing, at: time, holds: holds,
+            leadInProgressEnd: leadInProgressEnd, motion: motion
+        )
         guard amount > 0 else { return nil }
         let center: NormalizedPoint = switch effect.target {
         case .animation: anchor
@@ -96,23 +102,33 @@ public enum FocusEffectEvaluator {
     }
 
     private static func progress(timing: TransitionTiming, at time: Double,
-                                 holds: Bool, motion: MotionStyle) -> Double {
+                                 holds: Bool, leadInProgressEnd: Double = 1,
+                                 motion: MotionStyle) -> Double {
         guard time >= timing.startTime else { return 0 }
+        let safeEnd = min(max(leadInProgressEnd, timing.leadInProgressOffset), 1)
+        let held = ZoomInterpolator.easedProgress(
+            safeEnd, preset: timing.easing, customCurve: timing.customCurve, motion: motion
+        )
         let enter = min(timing.leadInDuration, timing.duration)
-        let linear: Double
-        let exiting: Bool
-        if enter > 0, time < timing.startTime + enter {
-            linear = timing.leadInProgressOffset + (1 - timing.leadInProgressOffset)
-                * (time - timing.startTime) / enter
-            exiting = false
-        } else if time < timing.endTime { return 1 }
-        else if timing.returnDuration > 0 {
-            linear = timing.returnProgressOffset + (1 - timing.returnProgressOffset)
-                * (time - timing.endTime) / timing.returnDuration
-            exiting = true
-        } else { return holds ? 1 : 0 }
-        let eased = ZoomInterpolator.easedProgress(min(max(linear, 0), 1),
-            preset: timing.easing, customCurve: timing.customCurve, motion: motion)
-        return min(max(exiting ? 1 - eased : eased, 0), 1)
+        if enter > 0.001, time < timing.startTime + enter {
+            let linear = timing.leadInProgressOffset
+                + (safeEnd - timing.leadInProgressOffset) * (time - timing.startTime) / enter
+            let eased = ZoomInterpolator.easedProgress(
+                min(max(linear, 0), 1),
+                preset: timing.easing, customCurve: timing.customCurve, motion: motion
+            )
+            return min(max(eased, 0), 1)
+        }
+        if time <= timing.endTime { return min(max(held, 0), 1) }
+        if timing.returnDuration > 0.001 {
+            let linear = timing.returnProgressOffset
+                + (1 - timing.returnProgressOffset) * (time - timing.endTime) / timing.returnDuration
+            let eased = ZoomInterpolator.easedProgress(
+                min(max(linear, 0), 1),
+                preset: timing.easing, customCurve: timing.customCurve, motion: motion
+            )
+            return min(max(held * (1 - eased), 0), 1)
+        }
+        return holds ? min(max(held, 0), 1) : 0
     }
 }

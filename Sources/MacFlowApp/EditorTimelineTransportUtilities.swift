@@ -119,6 +119,7 @@ extension EditorTimelineView {
     }
 
     func cancelActiveTimelineGesture() {
+        dragFrameSession.cancelPendingUpdates()
         if gestureOwnership.activeIntent?.seeksDuringDrag == true {
             playbackController.endScrubbing()
         }

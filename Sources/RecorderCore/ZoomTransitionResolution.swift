@@ -1,6 +1,18 @@
 import Foundation
 
 public extension ZoomAnimationClip {
+    mutating func resetEntryPhase() {
+        enterProgressOffset = 0
+        enterProgressEnd = 1
+        entryContinuationID = nil
+    }
+
+    mutating func detachEntryContinuation() {
+        let requested = requestedEnterDuration
+        resetEntryPhase()
+        enterDuration = min(max(requested, 0), duration)
+    }
+
     var requestedEnterDuration: TimeInterval { preferredEnterDuration ?? enterDuration }
 
     func requestedExitDuration(defaultTransition: TimeInterval = 0.7) -> TimeInterval {
@@ -24,12 +36,18 @@ public enum ZoomTransitionResolution {
         outputDuration: TimeInterval
     ) -> [ZoomAnimationClip] {
         guard outputDuration.isFinite, outputDuration > 0 else { return [] }
+        return resolveContinuations(animations, outputDuration: outputDuration)
+    }
+
+    static func resolveWindows(_ animations: [ZoomAnimationClip], outputDuration: TimeInterval) -> [ZoomAnimationClip] {
+        guard outputDuration.isFinite, outputDuration > 0 else { return [] }
         let ordered = animations.filter { $0.startTime < outputDuration && $0.duration > 0.001 }
             .sorted { $0.startTime == $1.startTime ? $0.id.uuidString < $1.id.uuidString : $0.startTime < $1.startTime }
         return ordered.enumerated().map { index, authored in
             var clip = authored
             let next = ordered.indices.contains(index + 1) ? ordered[index + 1] : nil
-            let requestedEnter = max(clip.requestedEnterDuration, 0)
+            let requestedEnter = max(clip.enterProgressEnd < 1 || clip.entryContinuationID != nil
+                ? clip.enterDuration : clip.requestedEnterDuration, 0)
             let requestedExit = max(clip.requestedExitDuration(), 0)
             if let next {
                 let gap = max(next.startTime - clip.endTime, 0)

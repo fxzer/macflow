@@ -203,6 +203,10 @@ struct ProjectOpenSnapshot: Sendable {
             project.timeline,
             defaultTransitionDuration: project.motion.defaultZoomTransitionDuration
         )
+        project.timeline = ProjectTimelineEditing.repairingLegacyZoomTransitions(
+            project.timeline,
+            defaultTransitionDuration: project.motion.defaultZoomTransitionDuration
+        )
         try Task.checkCancellation()
 
         return ProjectOpenSnapshot(

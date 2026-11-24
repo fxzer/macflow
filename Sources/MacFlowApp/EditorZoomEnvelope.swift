@@ -10,6 +10,7 @@ struct EditorZoomEnvelope: View {
     @ObservedObject var editorStore: EditorStore
     let animation: ZoomAnimationClip
     let track: ZoomAnimationTrack
+    let trackRevision: UInt64
     let scale: Binding<Double>
     let enter: Binding<Double>
     let exit: Binding<Double>
@@ -39,12 +40,7 @@ struct EditorZoomEnvelope: View {
     }
 
     private var curveDuration: Double { animation.duration + animation.exitDuration }
-    private var effectiveEnter: Double {
-        if animation.enterDuration <= 0.001, track.adjacentPreviousClip(to: animation) != nil {
-            return min(editorStore.previewProject.motion.defaultZoomTransitionDuration, animation.duration)
-        }
-        return animation.enterDuration
-    }
+    private var effectiveEnter: Double { min(animation.enterDuration, animation.duration) }
     private var visibleNodes: [Node] {
         animation.exitDuration > 0.001 ? Node.allCases : [.enterEnd, .holdEnd]
     }
@@ -207,7 +203,7 @@ struct EditorZoomEnvelope: View {
     private func curvePoints(plot: CGRect) -> [CGPoint] {
         let steps = max(Int(plot.width / 3), 24)
         let key = EnvelopeCurveCache.Key(
-            track: track, animationID: animation.id, motion: editorStore.previewProject.motion,
+            trackRevision: trackRevision, animationID: animation.id, motion: editorStore.previewProject.motion,
             steps: steps, plot: plot, total: total
         )
         if curveCache.key == key { return curveCache.points }
@@ -268,7 +264,7 @@ struct EditorZoomEnvelope: View {
 /// plot are unchanged (sampling the resolved track is the costly part).
 private final class EnvelopeCurveCache {
     struct Key: Equatable {
-        let track: ZoomAnimationTrack
+        let trackRevision: UInt64
         let animationID: UUID
         let motion: MotionStyle
         let steps: Int

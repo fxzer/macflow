@@ -103,11 +103,11 @@ final class EditorClipClipboard {
             copy.id = target.id
             copy.startTime = target.startTime
             copy.endTime = target.endTime
-            copy.enterDuration = source.preferredEnterDuration ?? source.enterDuration
+            copy.enterDuration = min(source.requestedEnterDuration, copy.duration)
             copy.exitDuration = source.preferredExitDuration ?? source.exitDuration
-            copy.preferredEnterDuration = copy.enterDuration
+            copy.preferredEnterDuration = source.requestedEnterDuration
             copy.preferredExitDuration = copy.exitDuration
-            copy.enterProgressOffset = 0
+            copy.resetEntryPhase()
             copy.exitProgressOffset = 0
             timeline.zoomClips[index] = copy
         case let (.screen(source), .screenMotion(id)):
@@ -174,6 +174,9 @@ final class EditorClipClipboard {
                 clip.id = id
                 clip.startTime = time
                 clip.endTime = time + length
+                clip.preserveTransitionIntent()
+                clip.detachEntryContinuation()
+                clip.exitProgressOffset = 0
                 timeline.zoomClips.append(clip)
                 timeline.zoomClips.sort { $0.startTime < $1.startTime }
                 selection = .zoom(id)

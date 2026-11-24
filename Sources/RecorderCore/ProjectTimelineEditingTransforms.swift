@@ -404,6 +404,7 @@ extension ProjectTimelineEditing {
                     retainedDuration: result[index].duration,
                     deletion: deletion
                   ) else { continue }
+            result[index].resetEntryPhase()
             result[index].enterDuration = entry.duration
             result[index].enterProgressOffset = entry.progressOffset
         }
@@ -910,6 +911,9 @@ extension ProjectTimelineEditing {
                   clip.exitDuration.isFinite,
                   clip.enterProgressOffset.isFinite,
                   clip.exitProgressOffset.isFinite,
+                  clip.enterProgressEnd.isFinite,
+                  clip.enterProgressEnd >= clip.enterProgressOffset,
+                  clip.enterProgressEnd <= 1,
                   (0...5).contains(clip.enterDuration),
                   (0...5).contains(clip.exitDuration),
                   clip.preferredEnterDuration.map({ $0.isFinite && (0...5).contains($0) }) ?? true,

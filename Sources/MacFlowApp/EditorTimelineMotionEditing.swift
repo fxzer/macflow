@@ -283,7 +283,7 @@ var screenMotionTimelineClips: [EditorMotionTimelineClip] {
     ) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                EditorDragFrameCoalescer.shared.submit {
+                EditorDragFrameCoalescer.shared.submit(owner: dragFrameSession) {
                 if motionTrackDrag == nil {
                     beginMotionTrackDrag(
                         at: value.startLocation,
@@ -356,7 +356,7 @@ var screenMotionTimelineClips: [EditorMotionTimelineClip] {
             }
 }
             .onEnded { value in
-                EditorDragFrameCoalescer.shared.flush()
+                EditorDragFrameCoalescer.shared.flush(owner: dragFrameSession)
                 let drag = motionTrackDrag
                 let create = motionCreateDrag
                 let origin = motionGestureOrigin

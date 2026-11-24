@@ -706,7 +706,7 @@ extension EditorTimelineView {
         let intent = EditorTimelineGestureIntent.scrub
         return DragGesture(minimumDistance: 0)
             .onChanged { value in
-                EditorDragFrameCoalescer.shared.submit {
+                EditorDragFrameCoalescer.shared.submit(owner: dragFrameSession) {
                 guard beginTimelineGesture(intent) else { return }
                 let rawTime = EditorTimelineMath.clampedTime(
                     atX: Double(value.location.x),
@@ -721,7 +721,7 @@ extension EditorTimelineView {
             }
 }
             .onEnded { _ in
-                EditorDragFrameCoalescer.shared.flush()
+                EditorDragFrameCoalescer.shared.flush(owner: dragFrameSession)
                 playbackController.endScrubbing()
                 endTimelineGesture(intent)
             }
@@ -864,7 +864,7 @@ extension EditorTimelineView {
                             coordinateSpace: .named(editorTimelineDocumentCoordinateSpace)
                         )
                         .onChanged { value in
-                EditorDragFrameCoalescer.shared.submit {
+                EditorDragFrameCoalescer.shared.submit(owner: dragFrameSession) {
                             updatePrimarySegmentDrag(
                                 segmentID: segment.id,
                                 translation: value.translation.width,
@@ -873,7 +873,7 @@ extension EditorTimelineView {
                         }
 }
                         .onEnded { value in
-                EditorDragFrameCoalescer.shared.flush()
+                EditorDragFrameCoalescer.shared.flush(owner: dragFrameSession)
                             finishPrimarySegmentDrag(
                                 segmentID: segment.id,
                                 translation: value.translation.width,
@@ -1305,7 +1305,7 @@ extension EditorTimelineView {
             coordinateSpace: .named(editorTimelineDocumentCoordinateSpace)
         )
         .onChanged { value in
-                EditorDragFrameCoalescer.shared.submit {
+                EditorDragFrameCoalescer.shared.submit(owner: dragFrameSession) {
             selectedCameraSyncAnchorID = anchor.id
             let origin = cameraSyncAnchorDrag?.original.id == anchor.id
                 ? cameraSyncAnchorDrag?.original ?? anchor
@@ -1325,7 +1325,7 @@ extension EditorTimelineView {
         }
 }
         .onEnded { value in
-                EditorDragFrameCoalescer.shared.flush()
+                EditorDragFrameCoalescer.shared.flush(owner: dragFrameSession)
             defer { cameraSyncAnchorDrag = nil }
             guard hypot(value.translation.width, value.translation.height) >= 2,
                   let draft = cameraSyncAnchorDrag?.draft else {

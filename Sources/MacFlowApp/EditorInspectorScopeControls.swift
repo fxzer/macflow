@@ -12,10 +12,8 @@ extension EditorInspectorView {
     }
 
     @ViewBuilder
-    func zoomTransitionAvailability(_ animation: ZoomAnimationClip) -> some View {
-        if let resolved = ZoomTransitionResolution.resolve(
-            editorStore.previewProject.zoomAnimations, outputDuration: timelineDuration
-        ).first(where: { $0.id == animation.id }) {
+    func zoomTransitionAvailability(_ animation: ZoomAnimationClip, resolved: ZoomAnimationClip?) -> some View {
+        if let resolved {
             let constrained = abs(resolved.enterDuration - animation.requestedEnterDuration) > 0.001
                 || abs(resolved.exitDuration - animation.requestedExitDuration()) > 0.001
                 || abs(resolved.endTime - animation.endTime) > 0.001

@@ -375,7 +375,7 @@ extension EditorTimelineView {
     ) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                EditorDragFrameCoalescer.shared.submit {
+                EditorDragFrameCoalescer.shared.submit(owner: dragFrameSession) {
                 if overlayTimelineDrag == nil, overlayCreateRange == nil {
                     beginOverlayTimelineDrag(
                         at: value.startLocation.x,
@@ -415,7 +415,7 @@ extension EditorTimelineView {
             }
 }
             .onEnded { value in
-                EditorDragFrameCoalescer.shared.flush()
+                EditorDragFrameCoalescer.shared.flush(owner: dragFrameSession)
                 if gestureOwnership.activeIntent == .overlayCreate, let range = overlayCreateRange {
                     overlayCreateRange = nil
                     overlayCreateStart = nil

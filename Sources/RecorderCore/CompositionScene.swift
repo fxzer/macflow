@@ -167,6 +167,7 @@ public enum CompositionSceneEvaluator {
         styleScale: Double = 1,
         automaticZoomFocus: NormalizedPoint? = nil,
         inheritedAutomaticZoomFocus: NormalizedPoint? = nil,
+        inheritedAutomaticZoomFocuses: [UUID: NormalizedPoint] = [:],
         reanchorAutomaticEntry: Bool = false,
         zoomTrack: ZoomAnimationTrack? = nil,
         screenMotionTrack: ScreenMotionTrack? = nil,
@@ -277,6 +278,7 @@ public enum CompositionSceneEvaluator {
                 motion: project.motion,
                 automaticFocus: automaticZoomFocus,
                 inheritedAutomaticFocus: inheritedAutomaticZoomFocus,
+                inheritedAutomaticFocuses: inheritedAutomaticZoomFocuses,
                 reanchorAutomaticEntry: reanchorAutomaticEntry
             ) ?? ZoomInterpolator.sample(
                 animations: project.zoomAnimations,

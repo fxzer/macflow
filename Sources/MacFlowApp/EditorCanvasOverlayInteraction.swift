@@ -277,7 +277,7 @@ extension CanvasPreview {
     ) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { value in
-                EditorDragFrameCoalescer.shared.submit {
+                EditorDragFrameCoalescer.shared.submit(owner: dragFrameSession) {
                 if overlayDragSelection != selection {
                     onCanvasFocused()
                     overlayDragSelection = selection
@@ -321,7 +321,7 @@ extension CanvasPreview {
             }
 }
             .onEnded { _ in
-                EditorDragFrameCoalescer.shared.flush()
+                EditorDragFrameCoalescer.shared.flush(owner: dragFrameSession)
                 defer {
                     overlayDragOrigin = nil
                     overlayDragSelection = nil
@@ -358,7 +358,7 @@ extension CanvasPreview {
         let selection = EditorSelection.mosaic(clip.id)
         return DragGesture(minimumDistance: 1, coordinateSpace: .local)
             .onChanged { value in
-                EditorDragFrameCoalescer.shared.submit {
+                EditorDragFrameCoalescer.shared.submit(owner: dragFrameSession) {
                 if mosaicDragOrigin == nil && mosaicResizeOrigin == nil {
                     guard let origin = editorStore.project.timeline.mosaicClips
                         .first(where: { $0.id == clip.id })?.sourceRect else { return }
@@ -424,7 +424,7 @@ extension CanvasPreview {
             }
 }
             .onEnded { _ in
-                EditorDragFrameCoalescer.shared.flush()
+                EditorDragFrameCoalescer.shared.flush(owner: dragFrameSession)
                 let didResize = mosaicResizeOrigin != nil
                 let didMove = mosaicDragOrigin != nil
                 defer {
@@ -487,7 +487,7 @@ extension CanvasPreview {
         let selection = EditorSelection.sticker(id)
         return DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { value in
-                EditorDragFrameCoalescer.shared.submit {
+                EditorDragFrameCoalescer.shared.submit(owner: dragFrameSession) {
                 if stickerResizeOrigin == nil {
                     onCanvasFocused()
                     guard let width = editorStore.project.timeline.stickerClips
@@ -529,7 +529,7 @@ extension CanvasPreview {
             }
 }
             .onEnded { _ in
-                EditorDragFrameCoalescer.shared.flush()
+                EditorDragFrameCoalescer.shared.flush(owner: dragFrameSession)
                 defer {
                     stickerResizeOrigin = nil
                     overlayResizeSelection = nil
@@ -551,7 +551,7 @@ extension CanvasPreview {
         let selection = EditorSelection.sticker(id)
         return DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { value in
-                EditorDragFrameCoalescer.shared.submit {
+                EditorDragFrameCoalescer.shared.submit(owner: dragFrameSession) {
                 if stickerRotationOrigin == nil {
                     onCanvasFocused()
                     guard let degrees = editorStore.project.timeline.stickerClips
@@ -594,7 +594,7 @@ extension CanvasPreview {
             }
 }
             .onEnded { _ in
-                EditorDragFrameCoalescer.shared.flush()
+                EditorDragFrameCoalescer.shared.flush(owner: dragFrameSession)
                 defer { stickerRotationOrigin = nil }
                 do {
                     _ = try editorStore.commitInteraction(actionName: "旋转贴图")

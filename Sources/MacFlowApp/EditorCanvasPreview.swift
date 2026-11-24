@@ -68,6 +68,7 @@ struct CanvasPreview: View {
     @State var resolvedWallpaperImage: NSImage?
     @State var resolvedWallpaperVideoURL: URL?
     @State var resolvedStickerImages: [String: NSImage] = [:]
+    @State var dragFrameSession = EditorDragFrameSession()
     @State var playbackTrackCache: EditorCanvasPlaybackTrackCache
     @State var playbackPlanCache: EditorCanvasPlaybackPlanCache
     @State var effectPrewarmPlanCache: EditorCanvasEffectPrewarmPlanCache
@@ -350,9 +351,20 @@ struct CanvasPreview: View {
             }
         }
         .onChange(of: isEditorActive) { _, active in
-            if !active { playbackPlanCache.invalidate() }
+            if !active {
+                dragFrameSession.cancelPendingUpdates()
+                playbackPlanCache.invalidate()
+            }
+        }
+        .onChange(of: editorStore.interaction?.id) { oldID, newID in
+            if oldID != nil, oldID != newID {
+                dragFrameSession.cancelPendingUpdates()
+            } else if newID != nil, !isDirectCanvasManipulation {
+                dragFrameSession.cancelPendingUpdates()
+            }
         }
         .onDisappear {
+            dragFrameSession.cancelPendingUpdates()
             playbackPlanCache.invalidate()
             sleepPresentation.invalidate()
         }
@@ -785,7 +797,7 @@ struct CanvasPreview: View {
     func cropMoveGesture(sourceSize: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 1)
             .onChanged { value in
-                EditorDragFrameCoalescer.shared.submit {
+                EditorDragFrameCoalescer.shared.submit(owner: dragFrameSession) {
                 if cropDragOrigin == nil { cropDragOrigin = cropDraft.clamped() }
                 guard let origin = cropDragOrigin else { return }
                 let x = min(
@@ -800,13 +812,13 @@ struct CanvasPreview: View {
             }
 }
             .onEnded { _ in
-                EditorDragFrameCoalescer.shared.flush(); cropDragOrigin = nil }
+                EditorDragFrameCoalescer.shared.flush(owner: dragFrameSession); cropDragOrigin = nil }
     }
 
     func cropResizeGesture(handle: CropHandle, sourceSize: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                EditorDragFrameCoalescer.shared.submit {
+                EditorDragFrameCoalescer.shared.submit(owner: dragFrameSession) {
                 if cropDragOrigin == nil { cropDragOrigin = cropDraft.clamped() }
                 guard let origin = cropDragOrigin else { return }
                 let dx = Double(value.translation.width / max(sourceSize.width, 1))
@@ -815,7 +827,7 @@ struct CanvasPreview: View {
             }
 }
             .onEnded { _ in
-                EditorDragFrameCoalescer.shared.flush(); cropDragOrigin = nil }
+                EditorDragFrameCoalescer.shared.flush(owner: dragFrameSession); cropDragOrigin = nil }
     }
 
     func resizedCrop(
@@ -907,7 +919,7 @@ struct CanvasPreview: View {
                 .gesture(
                     DragGesture(minimumDistance: 1, coordinateSpace: .global)
                         .onChanged { value in
-                EditorDragFrameCoalescer.shared.submit {
+                EditorDragFrameCoalescer.shared.submit(owner: dragFrameSession) {
                             if screenDragOrigin == nil {
                                 guard editorStore.beginCanvasInteraction(
                                     scope: scope,
@@ -967,7 +979,7 @@ struct CanvasPreview: View {
                         }
 }
                         .onEnded { _ in
-                EditorDragFrameCoalescer.shared.flush()
+                EditorDragFrameCoalescer.shared.flush(owner: dragFrameSession)
                             if screenDragOrigin != nil {
                                 commitCanvasInteraction(
                                     actionName: scope == .screen(.base)
@@ -1012,7 +1024,7 @@ struct CanvasPreview: View {
                 .highPriorityGesture(
                     DragGesture(minimumDistance: 0, coordinateSpace: .global)
                         .onChanged { value in
-                EditorDragFrameCoalescer.shared.submit {
+                EditorDragFrameCoalescer.shared.submit(owner: dragFrameSession) {
                             if screenScaleOrigin == nil {
                                 guard editorStore.beginCanvasInteraction(
                                     scope: scope,
@@ -1055,7 +1067,7 @@ struct CanvasPreview: View {
                         }
 }
                         .onEnded { _ in
-                EditorDragFrameCoalescer.shared.flush()
+                EditorDragFrameCoalescer.shared.flush(owner: dragFrameSession)
                             if screenScaleOrigin != nil {
                                 commitCanvasInteraction(
                                     actionName: scope == .screen(.base)
@@ -1148,7 +1160,7 @@ struct CanvasPreview: View {
                 // 一起动，translation 被自身移动污染形成正反馈振荡（拖得越远越抖）。
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
                     .onChanged { value in
-                EditorDragFrameCoalescer.shared.submit {
+                EditorDragFrameCoalescer.shared.submit(owner: dragFrameSession) {
                         guard cameraSizeOrigin == nil else { return }
                         if cameraDragOrigin == nil {
                             guard editorStore.beginCanvasInteraction(
@@ -1203,7 +1215,7 @@ struct CanvasPreview: View {
                     }
 }
                     .onEnded { _ in
-                EditorDragFrameCoalescer.shared.flush()
+                EditorDragFrameCoalescer.shared.flush(owner: dragFrameSession)
                         if cameraDragOrigin != nil {
                             commitCanvasInteraction(
                                 actionName: scope == .camera(.base)
@@ -1252,7 +1264,7 @@ struct CanvasPreview: View {
                         // 同摄像头拖动：把手随视图移动，必须全局坐标系避免振荡。
                         DragGesture(minimumDistance: 0, coordinateSpace: .global)
                             .onChanged { value in
-                EditorDragFrameCoalescer.shared.submit {
+                EditorDragFrameCoalescer.shared.submit(owner: dragFrameSession) {
                                 cameraDragOrigin = nil
                                 cameraDragScope = nil
                                 if cameraSizeOrigin == nil {
@@ -1283,7 +1295,7 @@ struct CanvasPreview: View {
                             }
 }
                             .onEnded { _ in
-                EditorDragFrameCoalescer.shared.flush()
+                EditorDragFrameCoalescer.shared.flush(owner: dragFrameSession)
                                 if cameraSizeOrigin != nil {
                                     commitCanvasInteraction(
                                         actionName: scope == .camera(.base)

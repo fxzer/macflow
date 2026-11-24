@@ -56,6 +56,7 @@ struct EditorInspectorView: View {
     let onChooseWallpaper: () -> BackgroundSource?
     let onError: (String) -> Void
 
+    @State private var zoomTrackCache = EditorInspectorZoomTrackCache()
     @State var savedLayoutPresets: [SavedLayoutPreset] = []
     @State var isNamingLayoutPreset = false
     @State var layoutPresetName = ""
@@ -1553,9 +1554,10 @@ struct EditorInspectorView: View {
         VStack(alignment: .leading, spacing: 14) {
             if let index = selectedZoomAnimationIndex {
                 let animation = editorStore.previewProject.zoomAnimations[index]
-                let zoomTrack = ZoomAnimationTrack(
-                    editorStore.previewProject.zoomAnimations, outputDuration: timelineDuration
+                let resolvedZoom = zoomTrackCache.resolved(
+                    for: editorStore.previewProject.zoomAnimations, duration: timelineDuration
                 )
+                let zoomTrack = resolvedZoom.track
                 ZoomFocusMap(
                     mediaSession: mediaSession,
                     outputTime: animation.startTime,
@@ -1592,8 +1594,9 @@ struct EditorInspectorView: View {
                 EditorInspectorSection("缩放曲线") {
                     EditorZoomEnvelope(
                         editorStore: editorStore,
-                        animation: zoomTrack.animations.first(where: { $0.id == animation.id }) ?? animation,
+                        animation: zoomTrack.clip(id: animation.id) ?? animation,
                         track: zoomTrack,
+                        trackRevision: resolvedZoom.revision,
                         scale: zoomAnimationDoubleBinding(index, keyPath: \.scale),
                         enter: zoomAnimationTransitionDurationBinding(index, entering: true),
                         exit: zoomAnimationTransitionDurationBinding(index, entering: false),
@@ -1618,7 +1621,7 @@ struct EditorInspectorView: View {
                         )
                     }
                     .padding(.top, 4)
-                    zoomTransitionAvailability(animation)
+                    zoomTransitionAvailability(animation, resolved: zoomTrack.clip(id: animation.id))
                     Button {
                         applySelectedZoomScaleToAll(animation.scale)
                     } label: {

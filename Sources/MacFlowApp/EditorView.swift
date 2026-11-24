@@ -765,9 +765,7 @@ struct EditorView: View {
             .action("在访达中显示", systemImage: "macwindow") { hostActions.revealProjectInFinder() },
             .separator,
             .action("导出源文件…", systemImage: "arrow.down.doc", isEnabled: context.media.source != nil) { hostActions.exportProjectSourceMedia() },
-            .action("替换摄像头…", systemImage: "camera", isEnabled: editorStore.project.media?.camera != nil) { hostActions.importCameraReplacement() },
-            .separator,
-            .action("移到废纸篓…", systemImage: "trash", isDestructive: true) { hostActions.deleteProject() }
+            .action("替换摄像头…", systemImage: "camera", isEnabled: editorStore.project.media?.camera != nil) { hostActions.importCameraReplacement() }
         ]) {
             HStack(spacing: 3) {
                 AppLineIcon(kind: .folder, size: 15)

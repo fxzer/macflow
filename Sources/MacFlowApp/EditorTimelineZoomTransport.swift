@@ -229,7 +229,7 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
     func zoomTrackGesture(width: CGFloat, duration: TimeInterval) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                EditorDragFrameCoalescer.shared.submit {
+                EditorDragFrameCoalescer.shared.submit(owner: dragFrameSession) {
                 if zoomTrackDrag == nil {
                     beginZoomTrackDrag(at: value.startLocation, width: width, duration: duration)
                 }
@@ -291,7 +291,7 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
             }
 }
             .onEnded { value in
-                EditorDragFrameCoalescer.shared.flush()
+                EditorDragFrameCoalescer.shared.flush(owner: dragFrameSession)
                 let drag = zoomTrackDrag
                 let origin = zoomGestureOrigin
                 let createStart = manualZoomDragStart
@@ -432,25 +432,7 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
 
     func previewZoomAnimation(_ animation: ZoomAnimationClip) {
         guard editorStore.previewProject.timeline.zoomClips.first(where: { $0.id == animation.id }) != animation else { return }
-        editorStore.updateInteraction { project in
-            guard let index = project.zoomAnimations.firstIndex(where: { $0.id == animation.id }) else {
-                return
-            }
-            project.zoomAnimations[index] = animation
-            // 相接关系被这次拖动改变时，同步修复结尾片段的退出时长：
-            // 不再相接（成为结尾）且没有退出时长的片段补上默认过渡。
-            for patch in EditorTimelineMath.exitNormalizations(
-                afterEditing: animation.id,
-                among: project.zoomAnimations,
-                defaultExit: project.motion.defaultZoomTransitionDuration
-            ) {
-                guard let patchIndex = project.zoomAnimations.firstIndex(where: {
-                    $0.id == patch.id
-                }) else { continue }
-                project.zoomAnimations[patchIndex] = patch
-            }
-            EditorTimelineAuthoredOrder.normalize(&project.timeline.zoomClips)
-        }
+        editorStore.previewZoomEdit(animation)
     }
 
     func commitZoomInteraction() {
