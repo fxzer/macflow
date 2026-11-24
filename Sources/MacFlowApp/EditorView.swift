@@ -69,19 +69,44 @@ enum EditorInspectorSizing {
 }
 
 struct EditorToolbarIconSurface: View {
-    let systemName: String
+    private let resolvedKind: AppLineIcon.Kind?
+    private let fallbackSystemName: String
     var isActive = false
+    var tint: Color? = nil
+
+    init(systemName: String, isActive: Bool = false, tint: Color? = nil) {
+        self.resolvedKind = Self.lineIcon(for: systemName)
+        self.fallbackSystemName = systemName
+        self.isActive = isActive
+        self.tint = tint
+    }
+
+    init(kind: AppLineIcon.Kind, isActive: Bool = false, tint: Color? = nil) {
+        self.resolvedKind = kind
+        self.fallbackSystemName = ""
+        self.isActive = isActive
+        self.tint = tint
+    }
+
+    @ViewBuilder
+    private var iconView: some View {
+        if let kind = resolvedKind {
+            AppLineIcon(kind: kind, size: 16)
+        } else {
+            EditorSymbol(fallbackSystemName, size: 18).font(.appUI(size: 14, weight: .regular))
+        }
+    }
+
     var body: some View {
         Group {
-            // Toolbar actions share the recorder's hand-drawn stroke family;
-            // anything without a drawn counterpart keeps its system symbol.
-            if let kind = Self.lineIcon(for: systemName) {
-                AppLineIcon(kind: kind, size: 16)
+            if let tint {
+                iconView.foregroundStyle(tint)
+            } else if isActive {
+                iconView.foregroundStyle(EditorTheme.selectionTint)
             } else {
-                EditorSymbol(systemName, size: 18).font(.appUI(size: 14, weight: .regular))
+                iconView
             }
         }
-        .foregroundStyle(EditorTheme.secondaryText)
         .frame(width: 30, height: 30)
         .background(isActive ? EditorTheme.selectionWash : .clear,
                     in: Circle())
@@ -736,11 +761,13 @@ struct EditorView: View {
 
     private var projectMenu: some View {
         EditorActionMenu(title: "项目", items: [
-            .action("打开项目…") { hostActions.openProject() },
-            .action("在 Finder 中显示项目包") { hostActions.revealProjectInFinder() },
+            .action("打开…", systemImage: "folder") { hostActions.openProject() },
+            .action("在访达中显示", systemImage: "macwindow") { hostActions.revealProjectInFinder() },
             .separator,
-            .action("导出项目源文件…", isEnabled: context.media.source != nil) { hostActions.exportProjectSourceMedia() },
-            .action("替换当前项目摄像头…", isEnabled: editorStore.project.media?.camera != nil) { hostActions.importCameraReplacement() }
+            .action("导出源文件…", systemImage: "arrow.down.doc", isEnabled: context.media.source != nil) { hostActions.exportProjectSourceMedia() },
+            .action("替换摄像头…", systemImage: "camera", isEnabled: editorStore.project.media?.camera != nil) { hostActions.importCameraReplacement() },
+            .separator,
+            .action("移到废纸篓…", systemImage: "trash", isDestructive: true) { hostActions.deleteProject() }
         ]) {
             HStack(spacing: 3) {
                 AppLineIcon(kind: .folder, size: 15)
@@ -751,70 +778,78 @@ struct EditorView: View {
         .accessibilityIdentifier("editor.project.menu")
     }
 
-    /// The title bar: project identity and history on the left, scene and
-    /// app actions on the right, and the one solid action — Export — last.
+    /// The title bar: project identity centered, lifecycle actions on the left,
+    /// scene and output actions on the right (Screen Studio symmetrical layout).
     /// It leaves room for the native traffic lights and stays one flat band.
     private func editorToolbar(layout: EditorWorkspaceLayout) -> some View {
         ZStack {
             EditorWindowChromeInteraction().accessibilityHidden(true)
-            HStack(spacing: 4) {
-                HStack(spacing: 0) {
-                    projectMenu
-                    titleEditor
-                }
-                .frame(maxWidth: layout.value(regular: 420, compact: 260), alignment: .leading)
-                .fixedSize(horizontal: true, vertical: false)
+
+            // Center: Project identity & auto-save indicator
+            HStack(spacing: 6) {
+                titleEditor
                 persistenceIndicator
-                EditorToolbarDivider()
-                Button { undoManager?.undo() } label: {
-                    EditorToolbarIconSurface(systemName: "arrow.uturn.backward")
-                }
-                .buttonStyle(EditorToolbarPressButtonStyle())
-                .disabled(isCropping || undoManager?.canUndo != true)
-                .help("撤销（⌘Z）").accessibilityLabel("撤销")
-                Button { undoManager?.redo() } label: {
-                    EditorToolbarIconSurface(systemName: "arrow.uturn.forward")
-                }
-                .buttonStyle(EditorToolbarPressButtonStyle())
-                .disabled(isCropping || undoManager?.canRedo != true)
-                .help("重做（⌘⇧Z）").accessibilityLabel("重做")
-                Spacer(minLength: 16)
-                stylePresetControl(compact: layout.isCompact)
-                    .disabled(isCropping || isSavingStylePreset)
-                    .help("保存或复用完整场景配置")
-                EditorAppearanceToggleButton()
-                Button { AppSettingsWindowController.shared.show() } label: {
-                    EditorToolbarIconSurface(systemName: "gearshape")
-                }
-                .buttonStyle(EditorToolbarPressButtonStyle())
-                .help("设置（⌘,）").accessibilityLabel("设置")
-                .accessibilityIdentifier("editor.app-settings")
-                Button { hostActions.deleteProject() } label: {
-                    EditorToolbarIconSurface(systemName: "trash")
-                }
-                .buttonStyle(EditorToolbarPressButtonStyle())
-                .disabled(isCropping || isEditingTitle)
-                .help("删除当前项目…")
-                .accessibilityLabel("删除当前项目")
-                .accessibilityIdentifier("editor.project.delete")
-                EditorToolbarDivider()
-                Button { presentExport(scope: .fullProject) } label: {
-                    HStack(spacing: 6) {
-                        AppLineIcon(kind: .share, size: 14)
-                        Text("导出")
+            }
+            .frame(maxWidth: layout.value(regular: 420, compact: 260))
+
+            // Sides: Lifecycle actions on the left, production & export on the right
+            HStack(spacing: 4) {
+                // Left: Document lifecycle
+                HStack(spacing: 2) {
+                    projectMenu
+                    Button { hostActions.deleteProject() } label: {
+                        EditorToolbarIconSurface(systemName: "trash")
                     }
+                    .buttonStyle(EditorToolbarPressButtonStyle(isDestructive: true))
+                    .disabled(isCropping || isEditingTitle)
+                    .help("删除当前项目…")
+                    .accessibilityLabel("删除当前项目")
+                    .accessibilityIdentifier("editor.project.delete")
                 }
-                .buttonStyle(EditorPrimaryPillButtonStyle())
-                .disabled(isCropping)
-                .help(appLocalized(isCropping ? "请先完成或取消裁切" : "导出成片（⌘E）"))
-                .accessibilityLabel("导出")
-                .firstUseTourTarget("editor.export", in: .editor, highlight: .rounded(16))
+
+                Spacer(minLength: 16)
+
+                // Right: Production controls and export
+                HStack(spacing: 4) {
+                    Button { undoManager?.undo() } label: {
+                        EditorToolbarIconSurface(systemName: "arrow.uturn.backward")
+                    }
+                    .buttonStyle(EditorToolbarPressButtonStyle())
+                    .disabled(isCropping || undoManager?.canUndo != true)
+                    .help("撤销（⌘Z）").accessibilityLabel("撤销")
+
+                    Button { undoManager?.redo() } label: {
+                        EditorToolbarIconSurface(systemName: "arrow.uturn.forward")
+                    }
+                    .buttonStyle(EditorToolbarPressButtonStyle())
+                    .disabled(isCropping || undoManager?.canRedo != true)
+                    .help("重做（⌘⇧Z）").accessibilityLabel("重做")
+
+                    EditorToolbarDivider()
+
+                    stylePresetControl(compact: layout.isCompact)
+                        .disabled(isCropping || isSavingStylePreset)
+                        .help("保存或复用完整场景配置")
+
+                    Button { presentExport(scope: .fullProject) } label: {
+                        HStack(spacing: 6) {
+                            AppLineIcon(kind: .share, size: 14)
+                            Text("导出")
+                        }
+                    }
+                    .buttonStyle(EditorPrimaryPillButtonStyle())
+                    .disabled(isCropping)
+                    .help(appLocalized(isCropping ? "请先完成或取消裁切" : "导出成片（⌘E）"))
+                    .accessibilityLabel("导出")
+                    .firstUseTourTarget("editor.export", in: .editor, highlight: .rounded(16))
+                }
             }
             .padding(.leading, 78)
             .padding(.trailing, 12)
         }
         .frame(height: EditorChromeMetrics.titleBarHeight)
         .background(EditorTheme.chromeBar)
+        .zIndex(100)
     }
 
     /// Canvas tools and transport share one floating capsule under the

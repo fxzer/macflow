@@ -41,28 +41,21 @@ enum EditorPersistenceBadgeState: CaseIterable, Hashable {
     }
 }
 
-/// One 26 pt capsule beside the project title. Hidden labels reserve the
-/// same advance in either language, so saving/saved never shift history.
+/// Compact status capsule beside the centered project title.
 struct EditorPersistenceBadge: View {
     let state: EditorPersistenceBadgeState
     @ObservedObject private var languageSettings = AppLanguageSettings.shared
 
     var body: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 5) {
             marker.frame(width: 12, height: 12)
-            ZStack(alignment: .leading) {
-                ForEach(EditorPersistenceBadgeState.allCases, id: \.self) { item in
-                    Text(appLocalized(item.titleKey))
-                        .hidden().accessibilityHidden(true)
-                }
-                Text(appLocalized(state.titleKey))
-                    .contentTransition(.opacity)
-            }
-            .font(.appUI(size: 12, weight: .medium))
-            .foregroundStyle(state == .failed ? RecorderStyle.amberInk : EditorTheme.secondaryText)
+            Text(appLocalized(state.titleKey))
+                .contentTransition(.opacity)
+                .font(.appUI(size: 12, weight: .medium))
+                .foregroundStyle(state == .failed ? RecorderStyle.amberInk : EditorTheme.secondaryText)
         }
-        .padding(.horizontal, 11)
-        .frame(height: 26)
+        .padding(.horizontal, 8)
+        .frame(height: 24)
         .fixedSize(horizontal: true, vertical: false)
         .background(state == .failed ? RecorderStyle.amberInk.opacity(0.10) : EditorTheme.chrome(0.045),
             in: Capsule(style: .continuous))

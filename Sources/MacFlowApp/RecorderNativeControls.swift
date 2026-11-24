@@ -16,6 +16,7 @@ struct RecorderMenuItem {
     let title: String
     let isOn: Bool
     let isEnabled: Bool
+    var isDestructive: Bool = false
     let handler: (() -> Void)?
 
     static func action(
@@ -24,6 +25,7 @@ struct RecorderMenuItem {
         detail: String? = nil,
         isOn: Bool = false,
         isEnabled: Bool = true,
+        isDestructive: Bool = false,
         handler: @escaping () -> Void
     ) -> Self {
         Self(
@@ -33,6 +35,7 @@ struct RecorderMenuItem {
             title: appLocalized(title),
             isOn: isOn,
             isEnabled: isEnabled,
+            isDestructive: isDestructive,
             handler: handler
         )
     }

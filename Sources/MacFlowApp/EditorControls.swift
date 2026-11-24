@@ -818,9 +818,10 @@ struct EditorToolbarPressButtonStyle: ButtonStyle {
     var cornerRadius: CGFloat = 999
     var cornerStyle: RoundedCornerStyle = .continuous
     var showsHover: Bool = true
+    var isDestructive: Bool = false
     func makeBody(configuration: Configuration) -> Body {
         Body(configuration: configuration, cornerRadius: cornerRadius,
-             cornerStyle: cornerStyle, showsHover: showsHover)
+             cornerStyle: cornerStyle, showsHover: showsHover, isDestructive: isDestructive)
     }
     struct Body: View {
         @Environment(\.isEnabled) private var isEnabled
@@ -829,17 +830,46 @@ struct EditorToolbarPressButtonStyle: ButtonStyle {
         let cornerRadius: CGFloat
         let cornerStyle: RoundedCornerStyle
         let showsHover: Bool
+        let isDestructive: Bool
         var body: some View {
             let lit = isEnabled && hovered && showsHover
+            let foregroundColor: Color = {
+                guard isEnabled else { return EditorTheme.secondaryText.opacity(0.48) }
+                if isDestructive && lit {
+                    return Color(nsColor: .systemRed)
+                }
+                return EditorTheme.secondaryText
+            }()
+            let fillColor: Color = {
+                guard isEnabled else { return .clear }
+                if isDestructive {
+                    if configuration.isPressed {
+                        return Color(nsColor: .systemRed).opacity(0.20)
+                    } else if lit {
+                        return Color(nsColor: .systemRed).opacity(0.12)
+                    }
+                    return .clear
+                }
+                return EditorTheme.chrome(configuration.isPressed ? EditorStateWash.pressed : lit ? EditorStateWash.hover : 0)
+            }()
+            let strokeColor: Color = {
+                guard isEnabled else { return .clear }
+                if isDestructive {
+                    return lit || configuration.isPressed ? Color(nsColor: .systemRed).opacity(0.24) : .clear
+                }
+                return EditorTheme.chrome(lit || configuration.isPressed ? 0.06 : 0)
+            }()
+
             configuration.label
+                .foregroundStyle(foregroundColor)
                 .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: cornerStyle))
                 .appKeyboardFocus(in: RoundedRectangle(cornerRadius: cornerRadius, style: cornerStyle))
                 .overlay {
                     RoundedRectangle(cornerRadius: cornerRadius, style: cornerStyle)
-                        .fill(EditorTheme.chrome(isEnabled ? (configuration.isPressed ? EditorStateWash.pressed : lit ? EditorStateWash.hover : 0) : 0))
+                        .fill(fillColor)
                         .overlay {
                             RoundedRectangle(cornerRadius: cornerRadius, style: cornerStyle)
-                                .strokeBorder(EditorTheme.chrome(lit || (isEnabled && configuration.isPressed) ? 0.06 : 0), lineWidth: 0.5)
+                                .strokeBorder(strokeColor, lineWidth: 0.5)
                         }
                         .allowsHitTesting(false)
                 }
