@@ -6,6 +6,8 @@ struct EditorTimelineLaneLabel: View {
     let title: String
     let symbol: String
     var tint: Color = EditorTheme.chrome(0.48)
+    var isEffectEnabled: Bool = true
+    var onToggleEffect: (() -> Void)? = nil
     var onHide: (() -> Void)?
     var horizontalInset: CGFloat = 12
     /// Icon-only column: the name moves into the tooltip.
@@ -20,11 +22,17 @@ struct EditorTimelineLaneLabel: View {
                 .foregroundStyle(tint)
                 .frame(width: 22, height: 22)
                 .background(tint.opacity(0.18), in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.compact, style: .continuous))
+                .saturation(isEffectEnabled ? 1 : 0.15)
+                .opacity(isEffectEnabled ? 1 : 0.55)
                 .accessibilityHidden(true)
             if !collapsed {
                 Text(appLocalized(title))
                     .font(.appUI(size: 12))
-                    .foregroundStyle(isHovered ? EditorTheme.primaryText : EditorTheme.secondaryText)
+                    .foregroundStyle(
+                        isEffectEnabled
+                            ? (isHovered ? EditorTheme.primaryText : EditorTheme.secondaryText)
+                            : EditorTheme.tertiaryText
+                    )
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                     .allowsTightening(true)
@@ -35,24 +43,47 @@ struct EditorTimelineLaneLabel: View {
         .padding(.horizontal, collapsed ? 15 : horizontalInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .clipped()
-        // The hide action floats over the name's end only under the pointer,
-        // so it never takes width from the name.
+        // The quick actions float over the name's end on hover (and keep the
+        // disabled badge visible when an effect track is bypassed).
         .overlay(alignment: .trailing) {
-            if let onHide, !collapsed {
-                Button(action: onHide) {
-                    EditorSymbol("eye.slash", size: 13.5)
-                        .foregroundStyle(EditorTheme.tertiaryText)
-                        .frame(width: 24, height: 24)
-                        .background(EditorTheme.chromeBar.opacity(0.92), in: Circle())
+            if !collapsed, (onToggleEffect != nil || onHide != nil) {
+                HStack(spacing: 3) {
+                    if let onToggleEffect {
+                        Button(action: onToggleEffect) {
+                            EditorSymbol(isEffectEnabled ? "power" : "nosign", size: 11.5)
+                                .foregroundStyle(isEffectEnabled ? tint : EditorTheme.tertiaryText)
+                                .frame(width: 22, height: 22)
+                                .background(EditorTheme.chromeBar.opacity(0.94), in: Circle())
+                        }
+                        .buttonStyle(.editorToolbarPress)
+                        .opacity(isHovered || !isEffectEnabled ? 1 : 0)
+                        .help(String(
+                            format: appLocalized(isEffectEnabled ? "停用“%@”效果（保留片段）" : "重新启用“%@”效果"),
+                            appLocalized(title)
+                        ))
+                        .accessibilityLabel(String(
+                            format: appLocalized(isEffectEnabled ? "停用“%@”效果" : "启用“%@”效果"),
+                            appLocalized(title)
+                        ))
+                    }
+                    if let onHide {
+                        Button(action: onHide) {
+                            EditorSymbol("eye.slash", size: 13)
+                                .foregroundStyle(EditorTheme.tertiaryText)
+                                .frame(width: 22, height: 22)
+                                .background(EditorTheme.chromeBar.opacity(0.94), in: Circle())
+                        }
+                        .buttonStyle(.editorToolbarPress)
+                        .opacity(isHovered ? 1 : 0)
+                        .help(String(format: appLocalized("隐藏“%@”轨道；效果仍然生效"), appLocalized(title)))
+                        .accessibilityLabel(String(format: appLocalized("隐藏“%@”轨道"), appLocalized(title)))
+                    }
                 }
-                .buttonStyle(.editorToolbarPress)
-                .opacity(isHovered ? 1 : 0)
                 .padding(.trailing, 6)
-                .help(String(format: appLocalized("隐藏“%@”轨道；效果仍然生效"), appLocalized(title)))
-                .accessibilityLabel(String(format: appLocalized("隐藏“%@”轨道"), appLocalized(title)))
             }
         }
         .help(collapsed ? appLocalized(title) : "")
+        .animation(SpringMotion.interactive, value: isEffectEnabled)
         .onHover { hovering in withAnimation(SpringMotion.hover) { isHovered = hovering } }
     }
 }

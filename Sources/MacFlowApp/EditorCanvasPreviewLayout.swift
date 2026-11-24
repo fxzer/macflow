@@ -43,7 +43,9 @@ extension CanvasPreview {
             motion: evaluatedProject.motion,
             style: evaluatedProject.cursorStyle
         ) ?? PointerTrackEvaluation(position: nil, cursor: nil)
-        let activeZoomClip = tracks.zoom.activeClip(at: playbackTime)
+        let activeZoomClip = evaluatedProject.motion.isZoomEnabled
+            ? tracks.zoom.activeClip(at: playbackTime)
+            : nil
         let activeAutomaticClip = activeZoomClip.flatMap {
             $0.origin == .automatic ? $0 : nil
         }

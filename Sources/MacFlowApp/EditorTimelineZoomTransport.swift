@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 extension EditorTimelineView {
 func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
+        let isZoomEnabled = editorStore.previewProject.motion.isZoomEnabled
         let segments = timelineZoomSegments
         let visibleTimeRange = EditorTimelineViewportPresentation.bufferedTimeRange(
             documentWidth: width,
@@ -92,6 +93,9 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
                     }
                 }
                 .frame(width: segmentWidth, height: zoomBarHeight)
+                .saturation(isZoomEnabled ? 1 : 0.12)
+                .opacity(isZoomEnabled ? 1 : 0.45)
+                .animation(SpringMotion.interactive, value: isZoomEnabled)
                 .editorClipDragFeedback(zoomTrackDrag == .move(segment.id))
                 .offset(x: startX)
                 .transition(.identity)

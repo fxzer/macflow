@@ -201,7 +201,8 @@ extension EditorTimelineView {
             VStack(spacing: 2) {
                 timelineTrackVisibilityRow(
                     "缩放", symbol: "magnifyingglass", palette: EditorConsole.Track.zoom, track: .zoom,
-                    clipCount: editorStore.previewProject.zoomAnimations.count
+                    clipCount: editorStore.previewProject.zoomAnimations.count,
+                    isEffectActive: editorStore.previewProject.motion.isZoomEnabled
                 )
                 timelineTrackVisibilityRow(
                     "屏幕 3D", symbol: "cube.transparent", palette: EditorConsole.Track.screenMotion, track: .screenMotion,
@@ -235,6 +236,7 @@ extension EditorTimelineView {
         palette: EditorConsolePalette,
         track: EditorTimelineTrackVisibility,
         clipCount: Int,
+        isEffectActive: Bool = true,
         isEnabled: Bool = true,
         disabledDetail: String? = nil
     ) -> some View {
@@ -242,45 +244,66 @@ extension EditorTimelineView {
             ? !visibleTracks.intersection(.overlays).isEmpty
             : visibleTracks.contains(track)
         let localizedTitle = appLocalized(title)
-        let contentCount = String(format: appLocalized("%d 个内容"), clipCount)
-        return HStack(spacing: 11) {
-            EditorSymbol(symbol, size: 15)
-                .foregroundStyle(palette.stroke)
-                .frame(width: 30, height: 30)
-                .background(palette.soft, in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.compact, style: .continuous))
-                .saturation(isVisible ? 1 : 0.2)
-                .opacity(isVisible ? 1 : 0.7)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(localizedTitle)
-                    .font(.appUI(size: 13, weight: .medium))
-                    .foregroundStyle(EditorTheme.primaryText)
-                Text(isEnabled ? contentCount : appLocalized(disabledDetail ?? "当前不可用"))
-                    .font(.appUI(size: 11))
-                    .foregroundStyle(EditorTheme.secondaryText)
-                    .lineLimit(1)
-            }
-            .accessibilityHidden(true)
-            Spacer(minLength: 6)
-            EditorToggle(isOn: Binding(
-                get: { isVisible },
-                set: { setTimelineTrack(track, visible: $0) }
-            ))
-            .accessibilityLabel(String(format: appLocalized("%@轨道"), localizedTitle))
-            .accessibilityValue(appLocalized(isVisible ? "轨道状态 · 显示" : "轨道状态 · 隐藏"))
-            .help(
-                isEnabled
-                    ? String(
-                        format: appLocalized("%@；隐藏不会停用效果"),
-                        String(format: appLocalized(isVisible ? "隐藏“%@”轨道" : "显示“%@”轨道"), localizedTitle)
-                    )
-                    : appLocalized(disabledDetail ?? "当前不可用")
-            )
+        let statusText: String
+        if !isEnabled {
+            statusText = appLocalized(disabledDetail ?? "当前不可用")
+        } else if clipCount == 0 {
+            statusText = String(format: appLocalized("%d 个内容"), clipCount)
+        } else if !isEffectActive {
+            statusText = String(format: appLocalized("%d 个内容 · 已停用"), clipCount)
+        } else {
+            statusText = String(format: appLocalized("%d 个内容 · 生效中"), clipCount)
         }
-        .padding(.horizontal, 8)
-        .frame(height: 48)
-        .opacity(isEnabled ? 1 : 0.45)
+        return Button {
+            setTimelineTrack(track, visible: !isVisible)
+        } label: {
+            HStack(spacing: 11) {
+                EditorSymbol(symbol, size: 15)
+                    .foregroundStyle(palette.stroke)
+                    .frame(width: 30, height: 30)
+                    .background(palette.soft, in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.compact, style: .continuous))
+                    .saturation(isVisible && isEffectActive ? 1 : 0.18)
+                    .opacity(isVisible ? (isEffectActive ? 1 : 0.65) : 0.55)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(localizedTitle)
+                        .font(.appUI(size: 13, weight: .medium))
+                        .foregroundStyle(EditorTheme.primaryText)
+                    Text(statusText)
+                        .font(.appUI(size: 11))
+                        .foregroundStyle(EditorTheme.secondaryText)
+                        .lineLimit(1)
+                }
+                .accessibilityHidden(true)
+                Spacer(minLength: 6)
+                HStack(spacing: 4) {
+                    EditorSymbol(isVisible ? "eye" : "eye.slash", size: 12.5)
+                    Text(appLocalized(isVisible ? "显示" : "隐藏"))
+                        .font(.appUI(size: 11, weight: .medium))
+                }
+                .foregroundStyle(isVisible ? EditorTheme.primaryText : EditorTheme.tertiaryText)
+                .padding(.horizontal, 9)
+                .frame(height: 26)
+                .background(
+                    isVisible ? EditorTheme.selectionWash : EditorTheme.chrome(0.04),
+                    in: Capsule(style: .continuous)
+                )
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 48)
+        }
+        .buttonStyle(TimelineTrackVisibilityRowButtonStyle())
         .disabled(!isEnabled)
+        .accessibilityLabel(String(format: appLocalized("%@轨道"), localizedTitle))
+        .accessibilityValue(appLocalized(isVisible ? "轨道状态 · 显示" : "轨道状态 · 隐藏"))
+        .help(
+            isEnabled
+                ? String(
+                    format: appLocalized("%@；隐藏不会停用效果"),
+                    String(format: appLocalized(isVisible ? "隐藏“%@”轨道" : "显示“%@”轨道"), localizedTitle)
+                )
+                : appLocalized(disabledDetail ?? "当前不可用")
+        )
         .animation(SpringMotion.settle, value: isVisible)
     }
 
@@ -297,9 +320,29 @@ extension EditorTimelineView {
         case .overlays: "square.3.layers.3d"
         default: "square.stack"
         }
-        return EditorTimelineLaneLabel(title: title, symbol: symbol, tint: tint, onHide: {
-            setTimelineTrack(track, visible: false)
-        }, horizontalInset: layout.value(regular: 12, compact: 6), collapsed: timelineLabelsCollapsed)
+        let isEffectEnabled = track == .zoom ? editorStore.previewProject.motion.isZoomEnabled : true
+        let toggleEffect: (() -> Void)? = track == .zoom ? {
+            var motion = editorStore.project.motion
+            motion.isZoomEnabled.toggle()
+            do {
+                try editorStore.replaceMotion(
+                    with: motion,
+                    actionName: motion.isZoomEnabled ? "启用缩放动画" : "停用缩放动画"
+                )
+            } catch {
+                onError(error.localizedDescription)
+            }
+        } : nil
+        return EditorTimelineLaneLabel(
+            title: title,
+            symbol: symbol,
+            tint: tint,
+            isEffectEnabled: isEffectEnabled,
+            onToggleEffect: toggleEffect,
+            onHide: { setTimelineTrack(track, visible: false) },
+            horizontalInset: layout.value(regular: 12, compact: 6),
+            collapsed: timelineLabelsCollapsed
+        )
         .frame(height: height)
         .timelineRowDivider()
         .transition(.timelineLane)
