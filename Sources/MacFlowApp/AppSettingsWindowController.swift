@@ -8,8 +8,8 @@ import SwiftUI
 @MainActor
 final class AppSettingsWindowController {
     private static let contentWidth: CGFloat = 560
-    private static let maximumContentHeight: CGFloat = 640
-    private static let initialContentHeight: CGFloat = 540
+    private static let maximumContentHeight: CGFloat = 700
+    private static let initialContentHeight: CGFloat = 560
 
     static let windowIdentifier = NSUserInterfaceItemIdentifier(
         "cn.laogou.macflow.settings-window"

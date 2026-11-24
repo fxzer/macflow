@@ -5,8 +5,8 @@ import SwiftUI
 
 enum AppSettingsSection: String, CaseIterable, Identifiable {
     case general
-    case editor
     case recording
+    case editor
     case permissions
     case about
 
@@ -15,8 +15,8 @@ enum AppSettingsSection: String, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .general: appLocalized("通用")
-        case .editor: appLocalized("编辑器")
         case .recording: appLocalized("录制")
+        case .editor: appLocalized("编辑器")
         case .permissions: appLocalized("权限")
         case .about: appLocalized("关于")
         }
@@ -25,8 +25,8 @@ enum AppSettingsSection: String, CaseIterable, Identifiable {
     var icon: AppLineIcon.Kind {
         switch self {
         case .general: .settings
-        case .editor: .sliders
         case .recording: .record
+        case .editor: .sliders
         case .permissions: .shield
         case .about: .info
         }
@@ -84,35 +84,35 @@ struct AppSettingsView: View {
         authorizationStatus: AVCaptureDevice.authorizationStatus(for: .audio)
     )
 
-    private static let pageWidth: CGFloat = 496
-
     private var requiredPermissionsReady: Bool {
         hasScreenRecordingPermission && hasAccessibilityPermission
     }
 
-    private var topInset: CGFloat { contentHeight < 520 ? 34 : 44 }
-    /// Everything around the page island: top inset, navigation, the gap
-    /// beneath it and room for the island's shadow at the bottom.
-    private var chromeHeight: CGFloat { topInset + 56 + 18 + 30 }
+    private var topInset: CGFloat { contentHeight < 520 ? 32 : 36 }
+    private var navigationHeight: CGFloat { 42 }
+    private var navigationBottomGap: CGFloat { 14 }
+    /// Space occupied above the page container: top traffic-light clearance,
+    /// navigation segmented bar, and gap before the first section.
+    private var chromeHeight: CGFloat { topInset + navigationHeight + navigationBottomGap }
 
     var body: some View {
         VStack(spacing: 0) {
-            navigationIsland
+            navigationBar
                 .padding(.top, topInset)
-                .padding(.bottom, 18)
+                .padding(.bottom, navigationBottomGap)
 
-            SettingsIsland(
+            SettingsPageContainer(
                 pageID: navigation.selectedSection,
                 maxHeight: max(160, contentHeight - chromeHeight),
                 onHeightChange: { onPreferredHeightChange($0 + chromeHeight) }
             ) {
                 pageContent(for: navigation.selectedSection)
             }
-            .frame(width: Self.pageWidth)
+            .frame(width: SettingsLayout.windowWidth)
 
             Spacer(minLength: 0)
         }
-        .frame(width: 560)
+        .frame(width: SettingsLayout.windowWidth)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(SettingsTheme.canvasBackground)
         .ignoresSafeArea(.container, edges: .top)
@@ -149,18 +149,23 @@ struct AppSettingsView: View {
         }
     }
 
-    // MARK: - Navigation island
+    // MARK: - Navigation bar
 
-    /// 五个标签平分页面宽度，图标和文字始终可见。
-    private var navigationIsland: some View {
+    /// 五个标签平分页面宽度，轻量化槽道替代厚重悬浮岛。
+    private var navigationBar: some View {
         HStack(spacing: 2) {
             ForEach(AppSettingsSection.allCases) { section in
                 navigationItem(section)
             }
         }
-        .padding(6)
-        .frame(width: Self.pageWidth, height: 56)
-        .recorderSurface(radius: 28, castsShadow: true)
+        .padding(4)
+        .frame(width: SettingsLayout.pageWidth, height: navigationHeight)
+        .background(SettingsTheme.navTrack, in: Capsule(style: .continuous))
+        .overlay {
+            Capsule(style: .continuous)
+                .strokeBorder(SettingsTheme.cardBorder, lineWidth: 0.5)
+                .allowsHitTesting(false)
+        }
         .animation(RecorderMotion.fade, value: hoveredSection)
     }
 
@@ -169,15 +174,15 @@ struct AppSettingsView: View {
         return AppChoiceButton(isSelected: isSelected) {
             switchTab(to: section)
         } label: {
-            HStack(spacing: 7) {
-                AppLineIcon(kind: section.icon, size: 17)
+            HStack(spacing: 6) {
+                AppLineIcon(kind: section.icon, size: 15)
                     .modifier(AppChoiceIconFeedback())
                     .overlay(alignment: .topTrailing) {
                         if section == .permissions && !requiredPermissionsReady {
                             Circle()
                                 .fill(RecorderStyle.recording)
                                 .frame(width: 6, height: 6)
-                                .overlay { Circle().strokeBorder(RecorderStyle.base, lineWidth: 1.5).padding(-1.5) }
+                                .overlay { Circle().strokeBorder(SettingsTheme.cardBackground, lineWidth: 1.5).padding(-1.5) }
                                 .offset(x: 3, y: -2)
                                 .transition(.scale.combined(with: .opacity))
                         }
@@ -189,12 +194,13 @@ struct AppSettingsView: View {
                     .minimumScaleFactor(0.8)
             }
             .modifier(AppChoiceContentFeedback())
-            .foregroundStyle(isSelected || hoveredSection == section ? RecorderStyle.ink : SettingsTheme.textSecondary)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .foregroundStyle(isSelected || hoveredSection == section ? SettingsTheme.textPrimary : SettingsTheme.textSecondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
                 if isSelected {
                     Capsule(style: .continuous)
-                        .fill(RecorderStyle.selection)
+                        .fill(SettingsTheme.thumb)
+                        .shadow(color: SettingsTheme.thumbShadow, radius: 2.5, y: 1)
                         .matchedGeometryEffect(id: "nav.tab.thumb", in: tabHighlight)
                 } else if hoveredSection == section {
                     Capsule(style: .continuous).fill(SettingsTheme.hover)
@@ -276,16 +282,38 @@ struct AppSettingsView: View {
 
     private var permissionItems: [SettingsPermissionItem] {
         [
-            SettingsPermissionItem(title: "屏幕录制", icon: .display, required: true,
-                                   status: hasScreenRecordingPermission ? .granted : .missing(appLocalized("未授权")),
-                                   pane: "Privacy_ScreenCapture"),
-            SettingsPermissionItem(title: "辅助功能", icon: .cursor, required: true,
-                                   status: hasAccessibilityPermission ? .granted : .missing(appLocalized("未授权")),
-                                   pane: "Privacy_Accessibility"),
-            SettingsPermissionItem(title: "摄像头", icon: .camera, required: false,
-                                   status: status(for: cameraPermission), pane: "Privacy_Camera"),
-            SettingsPermissionItem(title: "麦克风", icon: .microphone, required: false,
-                                   status: status(for: microphonePermission), pane: "Privacy_Microphone"),
+            SettingsPermissionItem(
+                title: "屏幕录制",
+                detail: "捕获显示器、窗口或指定区域画面",
+                icon: .display,
+                required: true,
+                status: hasScreenRecordingPermission ? .granted : .missing(appLocalized("未授权")),
+                pane: "Privacy_ScreenCapture"
+            ),
+            SettingsPermissionItem(
+                title: "辅助功能",
+                detail: "追踪光标轨迹与点击，用于自动缩放",
+                icon: .cursor,
+                required: true,
+                status: hasAccessibilityPermission ? .granted : .missing(appLocalized("未授权")),
+                pane: "Privacy_Accessibility"
+            ),
+            SettingsPermissionItem(
+                title: "摄像头",
+                detail: "在录制画面中叠加人像画中画",
+                icon: .camera,
+                required: false,
+                status: status(for: cameraPermission),
+                pane: "Privacy_Camera"
+            ),
+            SettingsPermissionItem(
+                title: "麦克风",
+                detail: "录制人声旁白与解说",
+                icon: .microphone,
+                required: false,
+                status: status(for: microphonePermission),
+                pane: "Privacy_Microphone"
+            ),
         ]
     }
 

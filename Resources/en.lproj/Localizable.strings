@@ -2091,3 +2091,12 @@
 "重新启用“%@”效果" = "Re-enable “%@” effects";
 "停用“%@”效果" = "Disable “%@” effects";
 "启用“%@”效果" = "Enable “%@” effects";
+"外观与语言" = "Appearance & Language";
+"存储与命名" = "Storage & Naming";
+"其他" = "Other";
+"必需权限" = "Required Permissions";
+"可选权限" = "Optional Permissions";
+"捕获显示器、窗口或指定区域画面" = "Capture your display, window, or selected area";
+"追踪光标轨迹与点击，用于自动缩放" = "Track cursor movement and clicks for automatic zoom";
+"在录制画面中叠加人像画中画" = "Overlay a camera bubble while recording";
+"录制人声旁白与解说" = "Record voiceover and narration";

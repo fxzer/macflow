@@ -7,16 +7,32 @@ import SwiftUI
 
 enum SettingsTheme {
     static let canvasBackground = Color(nsColor: RecorderStyle.canvasNSColor)
+    /// The single raised surface for settings groups on the window canvas.
+    static let cardBackground = Color(nsColor: RecorderStyle.adaptive(
+        .white,
+        NSColor(calibratedRed: 0.105, green: 0.108, blue: 0.118, alpha: 1)))
+    static let cardBorder = Color(nsColor: RecorderStyle.adaptive(
+        .black.withAlphaComponent(0.065),
+        .white.withAlphaComponent(0.085)))
+    static let cardShadow = Color(nsColor: RecorderStyle.adaptive(
+        .black.withAlphaComponent(0.045),
+        .black.withAlphaComponent(0.24)))
+    static let divider = Color(nsColor: RecorderStyle.adaptive(
+        .black.withAlphaComponent(0.06),
+        .white.withAlphaComponent(0.08)))
     static let textPrimary = RecorderStyle.ink
     static let textSecondary = RecorderStyle.muted
     static let textFaint = RecorderStyle.faint
-    /// A recessed channel for choices and menus.
-    static let track = RecorderStyle.chrome.opacity(0.06)
+    /// A recessed channel for navigation tabs, choices, and menus.
+    static let navTrack = Color(nsColor: RecorderStyle.adaptive(
+        .black.withAlphaComponent(0.055),
+        .white.withAlphaComponent(0.075)))
+    static let track = RecorderStyle.chrome.opacity(0.065)
     /// The raised thumb inside a track: paper on Aqua, a lit slab on Dark Aqua.
-    static let thumb = Color(nsColor: RecorderStyle.adaptive(.white, .white.withAlphaComponent(0.13)))
+    static let thumb = Color(nsColor: RecorderStyle.adaptive(.white, .white.withAlphaComponent(0.15)))
     static let thumbShadow = Color(nsColor: RecorderStyle.adaptive(
-        .black.withAlphaComponent(0.12), .black.withAlphaComponent(0.32)))
-    static let hover = RecorderStyle.chrome.opacity(0.045)
+        .black.withAlphaComponent(0.10), .black.withAlphaComponent(0.32)))
+    static let hover = RecorderStyle.chrome.opacity(0.04)
     static let mint = RecorderStyle.switchTint
     static let recording = RecorderStyle.destructiveInk
     static let amber = RecorderStyle.amberInk
@@ -30,63 +46,87 @@ enum SettingsMotion {
 }
 
 enum SettingsLayout {
-    static let islandRadius: CGFloat = 26
-    static let islandInset: CGFloat = 8
-    /// Tiles sit 14 pt inside the island, so 18 pt keeps them concentric.
-    static let tileRadius: CGFloat = 18
+    static let windowWidth: CGFloat = 560
+    static let pageHorizontalPadding: CGFloat = 20
+    static let pageWidth: CGFloat = windowWidth - pageHorizontalPadding * 2
+    static let cardRadius: CGFloat = 14
+    static let rowPaddingHorizontal: CGFloat = 14
 }
 
 // MARK: - Page parts
 
-/// A small caption above a cluster of tiles.
+/// A small caption above a settings group.
 struct SettingsCaption: View {
     let key: String
-    init(_ key: String) { self.key = key }
+    var isFirst = false
+    init(_ key: String, isFirst: Bool = false) {
+        self.key = key
+        self.isFirst = isFirst
+    }
     var body: some View {
         Text(appLocalized(key))
             .font(.appUI(size: 11.5, weight: .medium))
             .foregroundStyle(SettingsTheme.textFaint)
-            .padding(.leading, 8)
-            .padding(.top, 14)
-            .padding(.bottom, 8)
+            .padding(.leading, 6)
+            .padding(.top, isFirst ? 2 : 14)
+            .padding(.bottom, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
             .consoleReveal()
     }
 }
 
-/// The slab every page is composed of: a faint fill on the island, no
-/// outline, no shadow. Tinted when it carries a state worth noticing.
-struct SettingsTile: ViewModifier {
+/// The single grouped surface sitting directly on the settings window canvas.
+struct SettingsGroup<Content: View>: View {
     var tint: Color? = nil
-    var hovered = false
-    func body(content: Content) -> some View {
-        content.background {
-            RoundedRectangle(cornerRadius: SettingsLayout.tileRadius, style: .continuous)
-                .fill(tint.map { $0.opacity(hovered ? 0.15 : 0.11) }
-                      ?? RecorderStyle.chrome.opacity(hovered ? 0.075 : 0.045))
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: SettingsLayout.cardRadius, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipShape(shape)
+        .background {
+            shape
+                .fill(tint.map { $0.opacity(0.08) } ?? SettingsTheme.cardBackground)
+                .shadow(color: tint == nil ? SettingsTheme.cardShadow : .clear, radius: 2.5, y: 1)
+        }
+        .overlay {
+            shape
+                .strokeBorder(tint.map { $0.opacity(0.24) } ?? SettingsTheme.cardBorder, lineWidth: 0.5)
+                .allowsHitTesting(false)
         }
         .consoleReveal()
     }
 }
 
-extension View {
-    func settingsTile(tint: Color? = nil, hovered: Bool = false) -> some View {
-        modifier(SettingsTile(tint: tint, hovered: hovered))
+/// Subtle 1 pt separator between rows inside the same `SettingsGroup` so lines
+/// stay visually consistent across every vertical coordinate without subpixel drop-out.
+struct SettingsDivider: View {
+    var inset: CGFloat = SettingsLayout.rowPaddingHorizontal
+
+    var body: some View {
+        Rectangle()
+            .fill(SettingsTheme.divider)
+            .frame(height: 1)
+            .padding(.horizontal, inset)
     }
 }
 
-// MARK: - Island
+// MARK: - Page container
 
-/// The island keeps its existing height morph; page content shares the
-/// editor's short drop, delayed rise and staggered module arrival.
-struct SettingsIsland<Content: View>: View {
+/// Hosts each settings page directly on the window canvas without a nested
+/// glass island shell, reports exact content height to the window spring, and
+/// keeps scroll indicators hidden so legacy macOS scrollbars never appear.
+struct SettingsPageContainer<Content: View>: View {
     let pageID: AppSettingsSection
     let maxHeight: CGFloat
     var onHeightChange: (CGFloat) -> Void = { _ in }
     @ViewBuilder let content: () -> Content
     @State private var contentHeight: CGFloat = 0
-    private static var topAnchor: String { "settings.island.top" }
+    private static var topAnchor: String { "settings.page.top" }
 
     var body: some View {
         let height = min(contentHeight, maxHeight)
@@ -96,14 +136,14 @@ struct SettingsIsland<Content: View>: View {
                     Color.clear.frame(height: 0).id(Self.topAnchor)
                     ZStack(alignment: .top) {
                         content()
-                            .padding(SettingsLayout.islandInset)
+                            .padding(.horizontal, SettingsLayout.pageHorizontalPadding)
+                            .padding(.top, 2)
+                            .padding(.bottom, 18)
                             .frame(maxWidth: .infinity, alignment: .top)
                             .fixedSize(horizontal: false, vertical: true)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { measured in
                                 guard measured > 0 else { return }
                                 if contentHeight == 0 {
-                                    // The first page establishes the island
-                                    // without growing from an invented size.
                                     var initial = Transaction(animation: nil)
                                     initial.disablesAnimations = true
                                     withTransaction(initial) { contentHeight = measured }
@@ -120,12 +160,9 @@ struct SettingsIsland<Content: View>: View {
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .scrollIndicators(contentHeight > maxHeight ? .automatic : .never)
+            .scrollIndicators(.hidden)
             .frame(height: max(height, 1))
-            .clipShape(RoundedRectangle(cornerRadius: SettingsLayout.islandRadius, style: .continuous))
-            .background { RecorderSurfaceShape(radius: SettingsLayout.islandRadius, castsShadow: true) }
             .opacity(contentHeight == 0 ? 0 : 1)
-            .animation(RecorderMotion.morph, value: height)
             .onChange(of: pageID) { _, _ in proxy.scrollTo(Self.topAnchor, anchor: .top) }
             .onChange(of: height, initial: true) { _, value in
                 if value > 0 { onHeightChange(value) }
@@ -234,52 +271,6 @@ private struct SettingsRipple: View {
     struct RippleFrame {
         var scale: CGFloat = 1
         var opacity: Double = 0
-    }
-}
-
-// MARK: - Permission summary
-
-/// How many of the four capture permissions are granted, as a ring that
-/// fills on arrival. Amber until screen recording and accessibility are on.
-struct SettingsPermissionSummary: View {
-    let granted: Int
-    let total: Int
-    let requiredReady: Bool
-    @State private var arrived = false
-
-    var body: some View {
-        let tint = requiredReady ? SettingsTheme.mint : SettingsTheme.amber
-        HStack(spacing: 14) {
-            ZStack {
-                Circle().stroke(RecorderStyle.chrome.opacity(0.08), lineWidth: 4)
-                Circle()
-                    .trim(from: 0, to: arrived ? CGFloat(granted) / CGFloat(max(total, 1)) : 0)
-                    .stroke(tint, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                Text("\(granted)/\(total)")
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(SettingsTheme.textPrimary)
-                    .contentTransition(.numericText())
-            }
-            .frame(width: 46, height: 46)
-
-            Text(appLocalized(requiredReady ? "录制所需权限已就绪" : "屏幕录制或辅助功能尚未就绪，录制可能缺少画面或光标。"))
-                .font(.appUI(size: 12.5, weight: .medium))
-                .foregroundStyle(SettingsTheme.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .background(tint.opacity(requiredReady ? 0.08 : 0.10),
-                    in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .animation(RecorderMotion.morph, value: granted)
-        .animation(RecorderMotion.fade, value: requiredReady)
-        .onAppear {
-            withAnimation((RecorderMotion.morph ?? .easeOut(duration: 0.2)).delay(0.18)) { arrived = true }
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -445,6 +436,7 @@ struct SettingsSegmented<Value: Hashable & Identifiable>: View {
     let label: (Value) -> String
     var help: (Value) -> String = { _ in "" }
     var icon: (Value) -> AppLineIcon.Kind? = { _ in nil }
+    var controlHeight: CGFloat = 30
     @State private var hovered: Value?
 
     var body: some View {
@@ -454,21 +446,21 @@ struct SettingsSegmented<Value: Hashable & Identifiable>: View {
                 AppChoiceButton(isSelected: isSelected) {
                     selection = option
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         if let glyph = icon(option) {
-                            AppLineIcon(kind: glyph, size: 15)
+                            AppLineIcon(kind: glyph, size: 14)
                                 .modifier(AppChoiceIconFeedback())
                         }
                         Text(label(option))
                             .font(.appUI(size: 12, weight: .semibold))
                             .lineLimit(1)
-                            .fixedSize()
+                            .minimumScaleFactor(0.85)
                     }
                     .modifier(AppChoiceContentFeedback())
                     .foregroundStyle(isSelected ? SettingsTheme.textPrimary
                                      : hovered == option ? SettingsTheme.textPrimary.opacity(0.8) : SettingsTheme.textSecondary)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 32)
+                    .frame(height: controlHeight)
                     .contentShape(Capsule())
                 }
                 .onHover { inside in
@@ -481,7 +473,11 @@ struct SettingsSegmented<Value: Hashable & Identifiable>: View {
             }
         }
         .background {
-            SettingsSelectionTrack(index: options.firstIndex(of: selection) ?? 0, count: options.count, radius: 16)
+            SettingsSelectionTrack(
+                index: options.firstIndex(of: selection) ?? 0,
+                count: options.count,
+                radius: controlHeight / 2
+            )
         }
         .padding(3)
         .background(SettingsTheme.track, in: Capsule())

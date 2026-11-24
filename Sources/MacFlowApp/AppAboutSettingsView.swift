@@ -44,38 +44,37 @@ struct AppAboutSettingsView: View {
                 withAnimation((RecorderMotion.morph ?? .easeOut(duration: 0.2)).delay(0.14)) { heroArrived = true }
             }
 
-            HStack(spacing: 12) {
-                AppLineIcon(kind: .refresh, size: 18)
-                    .foregroundStyle(SettingsTheme.textSecondary)
-                Text(appLocalized("自动检查更新"))
-                    .font(.appUI(size: 12.5, weight: .semibold))
-                    .foregroundStyle(SettingsTheme.textPrimary)
-                Spacer(minLength: 8)
-                Button {
-                    updateController.checkForUpdates()
-                } label: {
-                    Text(appLocalized("检查更新"))
-                }
-                .buttonStyle(SettingsPillButtonStyle(compact: true))
-                .disabled(!updateController.isFormalRelease || !updateController.isReady)
-                .help(appLocalized(updateController.availabilityDescription))
-                .accessibilityHint(appLocalized("从 GitHub Release 检查并安装 MacFlow 新版本"))
+            SettingsGroup {
+                HStack(spacing: 12) {
+                    AppLineIcon(kind: .refresh, size: 17)
+                        .foregroundStyle(SettingsTheme.textSecondary)
+                    Text(appLocalized("自动检查更新"))
+                        .font(.appUI(size: 12.5, weight: .semibold))
+                        .foregroundStyle(SettingsTheme.textPrimary)
+                    Spacer(minLength: 8)
+                    Button {
+                        updateController.checkForUpdates()
+                    } label: {
+                        Text(appLocalized("检查更新"))
+                    }
+                    .buttonStyle(SettingsPillButtonStyle(compact: true))
+                    .disabled(!updateController.isFormalRelease || !updateController.isReady)
+                    .help(appLocalized(updateController.availabilityDescription))
+                    .accessibilityHint(appLocalized("从 GitHub Release 检查并安装 MacFlow 新版本"))
 
-                SettingsToggle(
-                    isOn: Binding(
-                        get: { updateController.automaticallyChecksForUpdates },
-                        set: { updateController.setAutomaticallyChecksForUpdates($0) }
-                    ),
-                    accessibilityLabel: "自动检查更新"
-                )
-                .disabled(!updateController.isFormalRelease)
+                    SettingsToggle(
+                        isOn: Binding(
+                            get: { updateController.automaticallyChecksForUpdates },
+                            set: { updateController.setAutomaticallyChecksForUpdates($0) }
+                        ),
+                        accessibilityLabel: "自动检查更新"
+                    )
+                    .disabled(!updateController.isFormalRelease)
+                }
+                .padding(.horizontal, SettingsLayout.rowPaddingHorizontal)
+                .frame(minHeight: 52)
             }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 56)
-            .settingsTile()
-            .padding(.top, 8)
+            .padding(.top, 4)
         }
-        .padding(.horizontal, 6)
-        .padding(.bottom, 6)
     }
 }

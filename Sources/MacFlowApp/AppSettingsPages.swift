@@ -8,7 +8,7 @@ import SwiftUI
 
 // MARK: - General
 
-/// App-wide appearance, storage locations, default naming, and global preferences.
+/// App-wide appearance & language, storage & naming, and auxiliary preferences.
 struct SettingsGeneralPage: View {
     @Binding var appearance: AppAppearancePreference
     let projectsFolder: URL
@@ -24,20 +24,77 @@ struct SettingsGeneralPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingsCaption("外观")
-            SettingsSegmented(
-                options: AppAppearancePreference.allCases,
-                selection: $appearance,
-                label: { $0.label },
-                icon: \.icon
-            )
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(appLocalized("外观偏好"))
+            SettingsCaption("外观与语言", isFirst: true)
+            SettingsGroup {
+                HStack(spacing: 12) {
+                    SettingsRowIcon(kind: .appearance)
+                    Text(appLocalized("外观"))
+                        .font(.appUI(size: 13, weight: .semibold))
+                        .foregroundStyle(SettingsTheme.textPrimary)
+                    Spacer(minLength: 12)
+                    SettingsSegmented(
+                        options: AppAppearancePreference.allCases,
+                        selection: $appearance,
+                        label: { $0.label },
+                        icon: \.icon,
+                        controlHeight: 28
+                    )
+                    .frame(width: 288)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(appLocalized("外观偏好"))
+                }
+                .padding(.horizontal, SettingsLayout.rowPaddingHorizontal)
+                .frame(minHeight: 48)
 
-            SettingsCaption("存储位置")
-            VStack(spacing: 8) {
-                SettingsFolderTile(kind: .project, title: "项目目录", url: projectsFolder, change: chooseProjectsFolder)
-                SettingsFolderTile(kind: .export, title: "导出目录", url: exportFolder, change: chooseExportFolder)
+                SettingsDivider()
+
+                HStack(spacing: 12) {
+                    SettingsRowIcon(kind: .globe)
+                    Text(appLocalized("界面语言"))
+                        .font(.appUI(size: 13, weight: .semibold))
+                        .foregroundStyle(SettingsTheme.textPrimary)
+                    Spacer(minLength: 12)
+                    SettingsSegmented(
+                        options: AppLanguagePreference.allCases,
+                        selection: Binding(
+                            get: { languageSettings.selection },
+                            set: { languageSettings.select($0) }
+                        ),
+                        label: languageSegmentLabel,
+                        controlHeight: 28
+                    )
+                    .frame(width: 288)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(appLocalized("界面语言"))
+                    .accessibilityValue(languageSettings.selection.label)
+                    .accessibilityIdentifier("settings.interface-language")
+                    .help(appLocalized("切换后立即生效，无需重新打开 MacFlow"))
+                }
+                .padding(.horizontal, SettingsLayout.rowPaddingHorizontal)
+                .frame(minHeight: 48)
+            }
+
+            SettingsCaption("存储与命名")
+            SettingsGroup {
+                SettingsFolderRow(
+                    kind: .project,
+                    title: "项目目录",
+                    url: projectsFolder,
+                    change: chooseProjectsFolder
+                )
+
+                SettingsDivider()
+
+                SettingsFolderRow(
+                    kind: .export,
+                    title: "导出目录",
+                    url: exportFolder,
+                    change: chooseExportFolder
+                )
+
+                SettingsDivider()
+
+                SettingsRecordingNamingRow()
             }
 
             if let fileLocationError {
@@ -45,35 +102,34 @@ struct SettingsGeneralPage: View {
                     .font(EditorTypography.helper)
                     .foregroundStyle(SettingsTheme.recording)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 8)
-                    .padding(.top, 8)
+                    .padding(.horizontal, 6)
+                    .padding(.top, 6)
                     .transition(.opacity)
             }
 
-            SettingsCaption("录制命名")
-            SettingsRecordingNamingTile()
-
-            SettingsCaption("偏好")
-            HStack(alignment: .top, spacing: 8) {
-                SettingsPreferenceTile(title: "界面语言") {
-                    AppLineIcon(kind: .globe, size: 22)
-                } control: {
-                    languageMenu
+            SettingsCaption("其他")
+            SettingsGroup {
+                HStack(spacing: 12) {
+                    SettingsRingingBell(ringing: isPlayingSound, enabled: soundEnabled, size: 17)
+                        .frame(width: 20)
+                    Text(appLocalized("导出完成提示音"))
+                        .font(.appUI(size: 13, weight: .semibold))
+                        .foregroundStyle(SettingsTheme.textPrimary)
+                    Spacer(minLength: 12)
+                    SettingsSoundPreviewButton(isPlaying: isPlayingSound, action: playSound)
+                    SettingsToggle(isOn: $soundEnabled, accessibilityLabel: "导出完成提示音")
                 }
+                .padding(.horizontal, SettingsLayout.rowPaddingHorizontal)
+                .frame(minHeight: 46)
 
-                SettingsPreferenceTile(title: "导出完成提示音") {
-                    SettingsRingingBell(ringing: isPlayingSound, enabled: soundEnabled, size: 22)
-                } control: {
-                    HStack(spacing: 8) {
-                        SettingsSoundPreviewButton(isPlaying: isPlayingSound, action: playSound)
-                        Spacer(minLength: 0)
-                        SettingsToggle(isOn: $soundEnabled, accessibilityLabel: "导出完成提示音")
-                    }
-                }
+                SettingsDivider()
 
-                SettingsPreferenceTile(title: "首次使用引导") {
-                    AppLineIcon(kind: .sparkle, size: 22)
-                } control: {
+                HStack(spacing: 12) {
+                    SettingsRowIcon(kind: .sparkle)
+                    Text(appLocalized("首次使用引导"))
+                        .font(.appUI(size: 13, weight: .semibold))
+                        .foregroundStyle(SettingsTheme.textPrimary)
+                    Spacer(minLength: 12)
                     Button {
                         WindowCoordinator.showFirstLaunchGuide()
                     } label: {
@@ -84,64 +140,37 @@ struct SettingsGeneralPage: View {
                     .help(appLocalized("重看启动动画与功能教学"))
                     .accessibilityIdentifier("settings.first-launch-guide")
                 }
+                .padding(.horizontal, SettingsLayout.rowPaddingHorizontal)
+                .frame(minHeight: 46)
             }
         }
-        .padding(.horizontal, 6)
-        .padding(.bottom, 6)
         .animation(RecorderMotion.fade, value: fileLocationError)
     }
 
-    private var languageMenu: some View {
-        Menu {
-            Picker(appLocalized("界面语言"), selection: Binding(
-                get: { languageSettings.selection },
-                set: { languageSettings.select($0) }
-            )) {
-                ForEach(AppLanguagePreference.allCases) { language in
-                    Text(language.label).tag(language)
-                }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-        } label: {
-            HStack(spacing: 6) {
-                Text(languageSettings.selection.label)
-                    .font(.appUI(size: 12, weight: .medium))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(SettingsTheme.textFaint)
-                    .accessibilityHidden(true)
-            }
-            .foregroundStyle(SettingsTheme.textPrimary)
-            .padding(.horizontal, 11)
-            .frame(maxWidth: .infinity)
-            .frame(height: 26)
-            .background(SettingsTheme.thumb, in: Capsule())
-            .shadow(color: SettingsTheme.thumbShadow, radius: 2, y: 1)
-            .contentShape(Capsule())
+    private func languageSegmentLabel(_ language: AppLanguagePreference) -> String {
+        switch language {
+        case .system: appLocalized("跟随系统")
+        case .simplifiedChinese: "简体中文"
+        case .english: "English"
         }
-        // A plain button-style menu draws the custom capsule as-is; the
-        // borderless style re-tints the whole label with the accent colour.
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .tint(SettingsTheme.textPrimary)
-        .accessibilityLabel(appLocalized("界面语言"))
-        .accessibilityValue(languageSettings.selection.label)
-        .accessibilityIdentifier("settings.interface-language")
-        .help(appLocalized("切换后立即生效，无需重新打开 MacFlow"))
     }
 }
 
-/// Glyph on top, name in the middle, its one control along the bottom edge.
-private struct SettingsRecordingNamingTile: View {
+private struct SettingsRowIcon: View {
+    let kind: AppLineIcon.Kind
+    var body: some View {
+        AppLineIcon(kind: kind, size: 17)
+            .foregroundStyle(SettingsTheme.textSecondary)
+            .frame(width: 20)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct SettingsRecordingNamingRow: View {
     @AppStorage(AppPreferences.recordingNamingTemplateKey)
     private var storedTemplate = RecordingNamingTemplate.sourceAndTime.rawValue
     @AppStorage(AppPreferences.recordingNamingCustomPrefixKey)
     private var customPrefix = ""
-    @State private var hovered = false
 
     private var templateBinding: Binding<RecordingNamingTemplate> {
         Binding(
@@ -159,10 +188,10 @@ private struct SettingsRecordingNamingTile: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
                 Text(appLocalized("新录制默认命名规则"))
-                    .font(.appUI(size: 12.5, weight: .semibold))
+                    .font(.appUI(size: 13, weight: .semibold))
                     .foregroundStyle(SettingsTheme.textPrimary)
                 Spacer(minLength: 8)
                 Text(previewText)
@@ -181,7 +210,8 @@ private struct SettingsRecordingNamingTile: View {
             SettingsSegmented(
                 options: RecordingNamingTemplate.allCases,
                 selection: templateBinding,
-                label: \.label
+                label: \.label,
+                controlHeight: 28
             )
 
             if template == .customPrefix {
@@ -190,45 +220,19 @@ private struct SettingsRecordingNamingTile: View {
                     .font(.appUI(size: 12.5))
                     .foregroundStyle(SettingsTheme.textPrimary)
                     .padding(.horizontal, 12)
-                    .frame(height: 32)
-                    .background(SettingsTheme.track, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .frame(height: 30)
+                    .background(SettingsTheme.track, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .accessibilityLabel(appLocalized("自定义文件名前缀"))
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .padding(14)
-        .settingsTile(hovered: hovered)
-        .onHover { hovered = $0 }
+        .padding(.horizontal, SettingsLayout.rowPaddingHorizontal)
+        .padding(.vertical, 12)
         .animation(RecorderMotion.settle, value: template)
     }
 }
 
-private struct SettingsPreferenceTile<Artwork: View, Control: View>: View {
-    let title: String
-    @ViewBuilder let artwork: () -> Artwork
-    @ViewBuilder let control: () -> Control
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            artwork()
-                .foregroundStyle(SettingsTheme.textSecondary)
-                .frame(height: 24)
-            Spacer(minLength: 12)
-            Text(appLocalized(title))
-                .font(.appUI(size: 12.5, weight: .semibold))
-                .foregroundStyle(SettingsTheme.textPrimary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 12)
-            control()
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 118, alignment: .leading)
-        .settingsTile()
-    }
-}
-
-private struct SettingsFolderTile: View {
+private struct SettingsFolderRow: View {
     let kind: SettingsFolderArtwork.Kind
     let title: String
     let url: URL
@@ -250,11 +254,11 @@ private struct SettingsFolderTile: View {
             Button {
                 NSWorkspace.shared.activateFileViewerSelecting([url])
             } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: 11) {
                     SettingsFolderArtwork(kind: kind, open: hovered)
-                        .scaleEffect(0.88)
-                        .frame(width: 38, height: 32)
-                    VStack(alignment: .leading, spacing: 3) {
+                        .scaleEffect(0.84)
+                        .frame(width: 36, height: 30)
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(appLocalized(title))
                             .font(.appUI(size: 13, weight: .semibold))
                             .foregroundStyle(SettingsTheme.textPrimary)
@@ -271,7 +275,7 @@ private struct SettingsFolderTile: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(SettingsPressStyle(scale: 0.99))
-            .appButtonKeyboardFocus(in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .appButtonKeyboardFocus(in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .help(appLocalized("在访达中显示"))
             .accessibilityLabel(String(format: appLocalized("在访达中显示%@"), appLocalized(title)))
             .accessibilityValue(url.path(percentEncoded: false))
@@ -282,10 +286,10 @@ private struct SettingsFolderTile: View {
             .buttonStyle(SettingsPillButtonStyle(compact: true))
             .accessibilityLabel(String(format: appLocalized("更改%@"), appLocalized(title)))
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, SettingsLayout.rowPaddingHorizontal)
+        .padding(.vertical, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .settingsTile(hovered: hovered)
+        .background(hovered ? SettingsTheme.hover : .clear)
         .onHover { inside in withAnimation(RecorderMotion.settle ?? RecorderMotion.fade) { hovered = inside } }
         .animation(RecorderMotion.settle, value: url)
     }
@@ -299,18 +303,22 @@ struct SettingsFolderArtwork: View {
     let open: Bool
 
     // Every layer is opaque so nothing behind the front panel shows through.
+    // Matched saturation/luminance pair: soft Finder blue (projects) & muted sage teal (exports).
     private static let projectBack = Color(nsColor: RecorderStyle.adaptive(
-        NSColor(white: 0.58, alpha: 1), NSColor(white: 0.30, alpha: 1)))
+        NSColor(calibratedRed: 0.357, green: 0.557, blue: 0.788, alpha: 1),
+        NSColor(calibratedRed: 0.239, green: 0.369, blue: 0.529, alpha: 1)))
     private static let projectFront = Color(nsColor: RecorderStyle.adaptive(
-        NSColor(white: 0.70, alpha: 1), NSColor(white: 0.44, alpha: 1)))
+        NSColor(calibratedRed: 0.463, green: 0.659, blue: 0.878, alpha: 1),
+        NSColor(calibratedRed: 0.325, green: 0.478, blue: 0.675, alpha: 1)))
     private static let exportBack = Color(nsColor: RecorderStyle.adaptive(
-        NSColor(calibratedRed: 0.12, green: 0.64, blue: 0.39, alpha: 1),
-        NSColor(calibratedRed: 0.14, green: 0.68, blue: 0.43, alpha: 1)))
+        NSColor(calibratedRed: 0.294, green: 0.569, blue: 0.494, alpha: 1),
+        NSColor(calibratedRed: 0.184, green: 0.400, blue: 0.345, alpha: 1)))
     private static let exportFront = Color(nsColor: RecorderStyle.adaptive(
-        NSColor(calibratedRed: 0.16, green: 0.77, blue: 0.47, alpha: 1),
-        NSColor(calibratedRed: 0.20, green: 0.84, blue: 0.52, alpha: 1)))
+        NSColor(calibratedRed: 0.384, green: 0.678, blue: 0.596, alpha: 1),
+        NSColor(calibratedRed: 0.255, green: 0.502, blue: 0.439, alpha: 1)))
     private static let sheet = Color(nsColor: RecorderStyle.adaptive(
-        NSColor(white: 1, alpha: 1), NSColor(white: 0.90, alpha: 1)))
+        NSColor(calibratedRed: 0.949, green: 0.957, blue: 0.969, alpha: 1),
+        NSColor(white: 0.90, alpha: 1)))
 
     var body: some View {
         let lift = open && !RecorderMotion.reduces
@@ -425,30 +433,33 @@ private struct SettingsDesk: View {
     }
 }
 
-/// A caption on the left, its control filling the rest of the line.
+/// A label on the left, its control aligned cleanly on the right inside a `SettingsGroup`.
 private struct SettingsControlLine<Control: View>: View {
     let title: String
+    var titleWidth: CGFloat? = nil
     @ViewBuilder let control: () -> Control
 
     var body: some View {
         HStack(spacing: 12) {
             Text(appLocalized(title))
-                .font(.appUI(size: 12.5, weight: .semibold))
+                .font(.appUI(size: 13, weight: .semibold))
                 .foregroundStyle(SettingsTheme.textPrimary)
                 .lineLimit(2)
-                .frame(width: 104, alignment: .leading)
+                .frame(width: titleWidth, alignment: .leading)
+            if titleWidth == nil {
+                Spacer(minLength: 12)
+            }
             control()
         }
-        .padding(.leading, 8)
-        .frame(minHeight: 50)
+        .padding(.horizontal, SettingsLayout.rowPaddingHorizontal)
+        .frame(minHeight: 48)
     }
 }
 
 // MARK: - Editor
 
-/// One live miniature of the editor, standing on the user's desktop. The
-/// appearance repaints its chrome; preview quality changes how sharply the
-/// canvas draws the picture. Controls sit underneath as plain lines.
+/// One live miniature of the editor, standing on the user's desktop, paired
+/// with one grouped settings card underneath.
 struct SettingsEditorPage: View {
     @Binding var previewMode: EditorPreviewResolutionMode
     let didResetWindowState: Bool
@@ -457,7 +468,7 @@ struct SettingsEditorPage: View {
     @ObservedObject private var desktop = SettingsDesktopPicture.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 12) {
             SettingsEditorMiniature(
                 dark: colorScheme == .dark,
                 sharp: previewMode == .full,
@@ -465,44 +476,44 @@ struct SettingsEditorPage: View {
                 resetPulse: didResetWindowState,
                 desktop: desktop
             )
-            .padding(.top, 6)
-            .padding(.bottom, 8)
 
-            SettingsControlLine(title: "预览画质") {
-                SettingsSegmented(
-                    options: EditorPreviewResolutionMode.allCases,
-                    selection: $previewMode,
-                    label: { $0.label },
-                    help: { $0.detail }
-                )
-            }
+            SettingsGroup {
+                SettingsControlLine(title: "预览画质", titleWidth: 108) {
+                    SettingsSegmented(
+                        options: EditorPreviewResolutionMode.allCases,
+                        selection: $previewMode,
+                        label: { $0.label },
+                        help: { $0.detail },
+                        controlHeight: 28
+                    )
+                }
 
-            SettingsControlLine(title: "编辑窗口布局") {
-                HStack(spacing: 8) {
-                    if didResetWindowState {
-                        Text(appLocalized("已恢复默认大小与位置"))
-                            .font(.appUI(size: 11, weight: .medium))
-                            .foregroundStyle(SettingsTheme.mint)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                            .transition(.opacity.combined(with: .offset(x: 6)))
-                    }
-                    Spacer(minLength: 0)
-                    Button(action: resetWindowState) {
-                        HStack(spacing: 5) {
-                            AppLineIcon(kind: didResetWindowState ? .check : .refresh, size: 12)
-                                .contentTransition(.opacity)
-                            Text(appLocalized(didResetWindowState ? "已重置" : "重置布局"))
+                SettingsDivider()
+
+                SettingsControlLine(title: "编辑窗口布局") {
+                    HStack(spacing: 8) {
+                        if didResetWindowState {
+                            Text(appLocalized("已恢复默认大小与位置"))
+                                .font(.appUI(size: 11, weight: .medium))
+                                .foregroundStyle(SettingsTheme.mint)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                                .transition(.opacity.combined(with: .offset(x: 6)))
                         }
-                        .foregroundStyle(didResetWindowState ? SettingsTheme.mint : SettingsTheme.textPrimary)
+                        Button(action: resetWindowState) {
+                            HStack(spacing: 5) {
+                                AppLineIcon(kind: didResetWindowState ? .check : .refresh, size: 12)
+                                    .contentTransition(.opacity)
+                                Text(appLocalized(didResetWindowState ? "已重置" : "重置布局"))
+                            }
+                            .foregroundStyle(didResetWindowState ? SettingsTheme.mint : SettingsTheme.textPrimary)
+                        }
+                        .buttonStyle(SettingsPillButtonStyle(compact: true))
+                        .accessibilityLabel(appLocalized(didResetWindowState ? "编辑窗口布局已重置" : "重置编辑窗口布局"))
                     }
-                    .buttonStyle(SettingsPillButtonStyle(compact: true))
-                    .accessibilityLabel(appLocalized(didResetWindowState ? "编辑窗口布局已重置" : "重置编辑窗口布局"))
                 }
             }
         }
-        .padding(.horizontal, 6)
-        .padding(.bottom, 4)
         .onAppear { desktop.refresh() }
     }
 }
@@ -520,7 +531,7 @@ private struct SettingsEditorMiniature: View {
         let panel = Color(white: dark ? 0.19 : 0.925)
         let line = Color(white: dark ? 0.30 : 0.80)
         let stage = Color(white: dark ? 0.05 : 0.88)
-        let frame = RoundedRectangle(cornerRadius: SettingsLayout.tileRadius, style: .continuous)
+        let frame = RoundedRectangle(cornerRadius: SettingsLayout.cardRadius, style: .continuous)
 
         ZStack {
             SettingsDesk(picture: desktop)
@@ -639,8 +650,14 @@ private struct SettingsEditorMiniature: View {
                 SpringKeyframe(1, duration: 0.5, spring: RecorderMotion.morphSpring)
             }
         }
-        .frame(height: 238)
+        .frame(height: 224)
         .clipShape(frame)
+        .overlay {
+            frame
+                .strokeBorder(SettingsTheme.cardBorder, lineWidth: 0.5)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: SettingsTheme.cardShadow, radius: 2.5, y: 1)
         .animation(RecorderMotion.settle ?? RecorderMotion.fade, value: dark)
         .animation(RecorderMotion.settle ?? RecorderMotion.fade, value: qualityNote)
         .accessibilityHidden(true)
@@ -665,98 +682,107 @@ struct SettingsRecordingPage: View {
     @ObservedObject private var desktop = SettingsDesktopPicture.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 12) {
             SettingsRecordingScene(
                 systemAudio: recordsSystemAudio,
                 microphone: recordsMicrophone,
                 shape: cameraShape,
                 desktop: desktop
             )
-            .padding(.top, 6)
-            .padding(.bottom, 8)
 
-            SettingsControlLine(title: "默认音频输入") {
-                HStack(spacing: 6) {
-                    SettingsInputChip(title: "系统声音", onSymbol: "speaker.wave.2.fill", offSymbol: "speaker.slash.fill",
-                                      isOn: $recordsSystemAudio, accessibilityLabel: "默认录制系统声音")
-                    SettingsInputChip(title: "麦克风", onSymbol: "mic.fill", offSymbol: "mic.slash.fill",
-                                      isOn: $recordsMicrophone, accessibilityLabel: "默认录制麦克风声音")
-                        .help(microphoneName)
-                }
-            }
-
-            if recordsMicrophone && !microphoneName.isEmpty {
-                HStack(spacing: 5) {
-                    Image(systemName: "mic.fill").font(.system(size: 9, weight: .medium))
-                    Text(microphoneName).lineLimit(1).truncationMode(.middle)
-                }
-                .font(.appUI(size: 11, weight: .medium))
-                .foregroundStyle(SettingsTheme.textFaint)
-                .padding(.leading, 124)
-                .padding(.top, -8)
-                .padding(.bottom, 4)
-                .transition(.opacity.combined(with: .offset(y: -4)))
-            }
-
-            SettingsControlLine(title: "悬浮窗形状") {
-                SettingsSegmented(
-                    options: RecordingCameraPreviewShape.allCases,
-                    selection: $cameraShape,
-                    label: { $0.label },
-                    icon: { shape in
-                        switch shape {
-                        case .circle: .shapeCircle
-                        case .roundedSquare: .shapeRounded
-                        case .sourceAspect: .shapeWide
+            SettingsGroup {
+                VStack(alignment: .leading, spacing: 6) {
+                    SettingsControlLine(title: "默认音频输入", titleWidth: 108) {
+                        HStack(spacing: 6) {
+                            SettingsInputChip(title: "系统声音", onSymbol: "speaker.wave.2.fill", offSymbol: "speaker.slash.fill",
+                                              isOn: $recordsSystemAudio, accessibilityLabel: "默认录制系统声音")
+                            SettingsInputChip(title: "麦克风", onSymbol: "mic.fill", offSymbol: "mic.slash.fill",
+                                              isOn: $recordsMicrophone, accessibilityLabel: "默认录制麦克风声音")
+                                .help(microphoneName)
                         }
                     }
-                )
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(appLocalized("悬浮窗形状"))
-            }
 
-            SettingsControlLine(title: "自动添加缩放") {
-                Toggle(appLocalized("自动添加缩放"), isOn: $automaticallyCreatesZooms)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(RecorderStyle.switchTint)
-                    .accessibilityIdentifier("settings.recording.automatic-zoom")
-            }
-
-            SettingsControlLine(title: "全局录制快捷键") {
-                HStack(spacing: 8) {
-                    RecordingHotKeyCaptureField(
-                        shortcut: recordingShortcut,
-                        onCapture: setRecordingShortcut
-                    )
-                    .frame(width: 148, height: 34)
-                    .accessibilityIdentifier("settings.recording.hotkey")
-                    Button {
-                        _ = setRecordingShortcut(.standard)
-                    } label: {
-                        AppLineIcon(kind: .refresh, size: 15)
+                    if recordsMicrophone && !microphoneName.isEmpty {
+                        HStack(spacing: 5) {
+                            Image(systemName: "mic.fill").font(.system(size: 9, weight: .medium))
+                            Text(microphoneName).lineLimit(1).truncationMode(.middle)
+                        }
+                        .font(.appUI(size: 11, weight: .medium))
+                        .foregroundStyle(SettingsTheme.textFaint)
+                        .padding(.leading, SettingsLayout.rowPaddingHorizontal + 120)
+                        .padding(.trailing, SettingsLayout.rowPaddingHorizontal)
+                        .padding(.bottom, 10)
+                        .transition(.opacity.combined(with: .offset(y: -4)))
                     }
-                    .buttonStyle(SettingsCircleButtonStyle(size: 34))
-                    .disabled(recordingShortcut == .standard)
-                    .help(appLocalized("恢复 Ctrl+R 默认快捷键"))
-                    .accessibilityLabel(appLocalized("恢复 Ctrl+R 默认快捷键"))
+                }
+
+                SettingsDivider()
+
+                SettingsControlLine(title: "悬浮窗形状", titleWidth: 108) {
+                    SettingsSegmented(
+                        options: RecordingCameraPreviewShape.allCases,
+                        selection: $cameraShape,
+                        label: { $0.label },
+                        icon: { shape in
+                            switch shape {
+                            case .circle: .shapeCircle
+                            case .roundedSquare: .shapeRounded
+                            case .sourceAspect: .shapeWide
+                            }
+                        },
+                        controlHeight: 28
+                    )
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(appLocalized("悬浮窗形状"))
+                }
+
+                SettingsDivider()
+
+                SettingsControlLine(title: "自动添加缩放") {
+                    Toggle(appLocalized("自动添加缩放"), isOn: $automaticallyCreatesZooms)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .tint(RecorderStyle.switchTint)
+                        .accessibilityIdentifier("settings.recording.automatic-zoom")
+                }
+
+                SettingsDivider()
+
+                VStack(alignment: .trailing, spacing: 6) {
+                    SettingsControlLine(title: "全局录制快捷键") {
+                        HStack(spacing: 8) {
+                            RecordingHotKeyCaptureField(
+                                shortcut: recordingShortcut,
+                                onCapture: setRecordingShortcut
+                            )
+                            .frame(width: 148, height: 30)
+                            .accessibilityIdentifier("settings.recording.hotkey")
+                            Button {
+                                _ = setRecordingShortcut(.standard)
+                            } label: {
+                                AppLineIcon(kind: .refresh, size: 14)
+                            }
+                            .buttonStyle(SettingsCircleButtonStyle(size: 30))
+                            .disabled(recordingShortcut == .standard)
+                            .help(appLocalized("恢复 Ctrl+R 默认快捷键"))
+                            .accessibilityLabel(appLocalized("恢复 Ctrl+R 默认快捷键"))
+                        }
+                    }
+
+                    Text(recordingShortcutFailure
+                        ?? (recordingShortcutAvailable
+                            ? appLocalized("全局生效 · 再按一次停止录制")
+                            : appLocalized("快捷键未注册，可能与其他应用冲突。")))
+                        .font(.appUI(size: 11, weight: .medium))
+                        .foregroundStyle(recordingShortcutFailure == nil && recordingShortcutAvailable
+                            ? SettingsTheme.textFaint : SettingsTheme.recording)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, SettingsLayout.rowPaddingHorizontal)
+                        .padding(.bottom, 10)
+                        .accessibilityIdentifier("settings.recording.hotkey-status")
                 }
             }
-
-            Text(recordingShortcutFailure
-                ?? (recordingShortcutAvailable
-                    ? appLocalized("全局生效 · 再按一次停止录制")
-                    : appLocalized("快捷键未注册，可能与其他应用冲突。")))
-                .font(.appUI(size: 11, weight: .medium))
-                .foregroundStyle(recordingShortcutFailure == nil && recordingShortcutAvailable
-                    ? SettingsTheme.textFaint : SettingsTheme.recording)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 124)
-                .padding(.top, -6)
-                .accessibilityIdentifier("settings.recording.hotkey-status")
         }
-        .padding(.horizontal, 6)
-        .padding(.bottom, 4)
         .animation(RecorderMotion.settle, value: recordsMicrophone)
         .onAppear { desktop.refresh() }
     }
@@ -789,7 +815,7 @@ private struct SettingsInputChip: View {
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
-            .frame(height: 34)
+            .frame(height: 30)
             .background {
                 Capsule(style: .continuous)
                     .fill(isOn ? SettingsTheme.thumb : RecorderStyle.chrome.opacity(hovered ? 0.08 : 0.05))
@@ -819,7 +845,7 @@ private struct SettingsRecordingScene: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let frame = RoundedRectangle(cornerRadius: SettingsLayout.tileRadius, style: .continuous)
+        let frame = RoundedRectangle(cornerRadius: SettingsLayout.cardRadius, style: .continuous)
         ZStack {
             SettingsDesk(picture: desktop)
 
@@ -858,8 +884,14 @@ private struct SettingsRecordingScene: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .padding(.bottom, 20)
         }
-        .frame(height: 236)
+        .frame(height: 206)
         .clipShape(frame)
+        .overlay {
+            frame
+                .strokeBorder(SettingsTheme.cardBorder, lineWidth: 0.5)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: SettingsTheme.cardShadow, radius: 2.5, y: 1)
         .accessibilityHidden(true)
     }
 }
@@ -975,6 +1007,7 @@ enum SettingsPermissionStatus: Equatable {
 
 struct SettingsPermissionItem: Identifiable {
     let title: String
+    let detail: String
     let icon: AppLineIcon.Kind
     let required: Bool
     let status: SettingsPermissionStatus
@@ -982,104 +1015,138 @@ struct SettingsPermissionItem: Identifiable {
     var id: String { pane }
 }
 
-/// A ring that counts what is granted, then one tile per permission. A
-/// missing required permission turns its tile amber and carries the fix.
+/// Unified grouped list matching the rest of Settings: required permissions
+/// first, optional permissions below, with an amber alert banner only when a
+/// required permission is missing.
 struct SettingsPermissionsPage: View {
     let items: [SettingsPermissionItem]
     let requiredReady: Bool
     let openSettings: (String) -> Void
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SettingsPermissionSummary(
-                granted: items.filter { $0.status == .granted }.count,
-                total: items.count,
-                requiredReady: requiredReady
-            )
-            .padding(.top, 6)
-
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                ForEach(items) { item in
-                    tile(item)
-                }
-            }
-        }
-        .padding(.horizontal, 6)
-        .padding(.bottom, 6)
+    private var requiredItems: [SettingsPermissionItem] {
+        items.filter(\.required)
     }
 
-    private func tile(_ item: SettingsPermissionItem) -> some View {
-        let missing = if case .missing = item.status { true } else { false }
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top) {
-                AppLineIcon(kind: item.icon, size: 22)
-                    .foregroundStyle(item.status == .granted ? SettingsTheme.textPrimary : SettingsTheme.textSecondary)
-                Spacer(minLength: 0)
-                statusMark(item.status)
+    private var optionalItems: [SettingsPermissionItem] {
+        items.filter { !$0.required }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !requiredReady {
+                SettingsGroup(tint: SettingsTheme.amber) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(SettingsTheme.amber)
+                            .accessibilityHidden(true)
+                        Text(appLocalized("屏幕录制或辅助功能尚未就绪，录制可能缺少画面或光标。"))
+                            .font(.appUI(size: 12, weight: .medium))
+                            .foregroundStyle(SettingsTheme.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, SettingsLayout.rowPaddingHorizontal)
+                    .padding(.vertical, 11)
+                }
+                .padding(.bottom, 10)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
-            Spacer(minLength: 14)
-            HStack(spacing: 6) {
+
+            SettingsCaption("必需权限", isFirst: requiredReady)
+            permissionGroup(requiredItems)
+
+            SettingsCaption("可选权限")
+            permissionGroup(optionalItems)
+        }
+        .animation(RecorderMotion.settle, value: requiredReady)
+    }
+
+    private func permissionGroup(_ groupItems: [SettingsPermissionItem]) -> some View {
+        SettingsGroup {
+            ForEach(Array(groupItems.enumerated()), id: \.element.id) { index, item in
+                if index > 0 {
+                    SettingsDivider()
+                }
+                permissionRow(item)
+            }
+        }
+    }
+
+    private func permissionRow(_ item: SettingsPermissionItem) -> some View {
+        let isMissing = if case .missing = item.status { true } else { false }
+        let iconTint: Color = isMissing
+            ? (item.required ? SettingsTheme.amber : SettingsTheme.recording)
+            : SettingsTheme.textSecondary
+        let iconBackground: Color = isMissing
+            ? iconTint.opacity(0.14)
+            : RecorderStyle.chrome.opacity(0.06)
+
+        return HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(iconBackground)
+                AppLineIcon(kind: item.icon, size: 17)
+                    .foregroundStyle(iconTint)
+            }
+            .frame(width: 34, height: 34)
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
                 Text(appLocalized(item.title))
                     .font(.appUI(size: 13, weight: .semibold))
                     .foregroundStyle(SettingsTheme.textPrimary)
                     .lineLimit(1)
-                if item.required {
-                    Text(appLocalized("必需"))
-                        .font(.appUI(size: 9.5, weight: .semibold))
-                        .foregroundStyle(SettingsTheme.textSecondary)
-                        .padding(.horizontal, 5)
-                        .frame(height: 16)
-                        .background(RecorderStyle.chrome.opacity(0.07), in: Capsule())
-                }
+
+                Text(appLocalized(item.detail))
+                    .font(.appUI(size: 11.5))
+                    .foregroundStyle(SettingsTheme.textSecondary)
+                    .lineLimit(1)
             }
-            Group {
-                switch item.status {
-                case .granted:
-                    Text(appLocalized("已授权"))
-                        .font(.appUI(size: 11, weight: .medium))
-                        .foregroundStyle(SettingsTheme.mint)
-                case let .askLater(label):
-                    Text(label)
-                        .font(.appUI(size: 11, weight: .medium))
-                        .foregroundStyle(SettingsTheme.textFaint)
-                case .missing:
-                    Button {
-                        openSettings(item.pane)
-                    } label: {
-                        Text(appLocalized("前往授权"))
-                    }
-                    .buttonStyle(SettingsPillButtonStyle(prominent: true, compact: true))
-                    .accessibilityLabel(String(format: appLocalized("前往授权：%@"), appLocalized(item.title)))
-                }
-            }
-            .frame(height: 26, alignment: .leading)
-            .padding(.top, 4)
-            .transition(.opacity.combined(with: .offset(y: 3)))
+
+            Spacer(minLength: 12)
+
+            trailingControl(for: item)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 132, alignment: .leading)
-        .settingsTile(tint: missing && item.required ? SettingsTheme.amber : nil)
+        .padding(.horizontal, SettingsLayout.rowPaddingHorizontal)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
         .animation(RecorderMotion.settle, value: item.status)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(appLocalized(item.title))
     }
 
     @ViewBuilder
-    private func statusMark(_ status: SettingsPermissionStatus) -> some View {
-        switch status {
+    private func trailingControl(for item: SettingsPermissionItem) -> some View {
+        switch item.status {
         case .granted:
-            ZStack {
-                Circle().fill(SettingsTheme.mint)
-                AppLineIcon(kind: .check, size: 12).foregroundStyle(Color.white)
+            HStack(spacing: 4) {
+                AppLineIcon(kind: .check, size: 11.5)
+                Text(appLocalized("已授权"))
+                    .font(.appUI(size: 11.5, weight: .semibold))
             }
-            .frame(width: 20, height: 20)
-            .transition(.scale.combined(with: .opacity))
-        case .askLater:
-            Circle().strokeBorder(SettingsTheme.textFaint, lineWidth: 1.5).frame(width: 20, height: 20)
-        case let .missing(label):
+            .foregroundStyle(RecorderStyle.positiveInk)
+            .padding(.horizontal, 10)
+            .frame(height: 24)
+            .background(SettingsTheme.mint.opacity(0.12), in: Capsule(style: .continuous))
+            .transition(.opacity)
+        case let .askLater(label):
             Text(label)
-                .font(.appUI(size: 10.5, weight: .semibold))
-                .foregroundStyle(SettingsTheme.recording)
+                .font(.appUI(size: 11.5, weight: .medium))
+                .foregroundStyle(SettingsTheme.textSecondary)
+                .padding(.horizontal, 10)
+                .frame(height: 24)
+                .background(RecorderStyle.chrome.opacity(0.06), in: Capsule(style: .continuous))
+                .transition(.opacity)
+        case .missing:
+            Button {
+                openSettings(item.pane)
+            } label: {
+                Text(appLocalized("前往授权"))
+            }
+            .buttonStyle(SettingsPillButtonStyle(prominent: true, compact: true))
+            .accessibilityLabel(String(format: appLocalized("前往授权：%@"), appLocalized(item.title)))
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
         }
     }
 }
