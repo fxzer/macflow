@@ -118,7 +118,6 @@ extension EditorView {
         let isSelected = preset.id == activeStylePresetID
         return HStack(spacing: 8) {
             Button {
-                showsScenePresetPopover = false
                 if isSelected {
                     activeStylePresetID = nil
                     setDefaultScenePreset(nil)

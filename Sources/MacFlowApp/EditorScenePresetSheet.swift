@@ -15,44 +15,59 @@ struct EditorScenePresetSheet: View {
     @FocusState private var nameFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(appLocalized(isUpdating ? "更新场景预设" : "保存场景预设"))
                     .font(.appUI(size: 17, weight: .semibold))
-                Text("把这套配置留给下一次录制。")
+                Text("保存当前外观配置，不影响时间线剪辑。")
+                    .font(.appUI(size: 12))
                     .foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 7) {
-                Text("预设名称").font(.appUI(size: 12, weight: .medium))
+                Text("预设名称")
+                    .font(.appUI(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
                 TextField("例如：全屏上下裁切", text: $name)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.plain)
+                    .font(.appUI(size: 13))
+                    .padding(.horizontal, 10)
+                    .frame(height: 32)
+                    .background(
+                        EditorTheme.controlWell,
+                        in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous)
+                            .strokeBorder(
+                                nameFocused ? EditorTheme.platinumAccent.opacity(0.55) : EditorTheme.chrome(0.12),
+                                lineWidth: 1
+                            )
+                            .allowsHitTesting(false)
+                    }
                     .focused($nameFocused)
                     .disabled(isSaving)
                 if nameConflict {
-                    Text("这个名称已存在，请换一个名称；更新已有预设请使用“更新此预设”。")
+                    Text("该名称已存在，请换一个名称。")
                         .font(.appUI(size: 11))
                         .foregroundStyle(EditorTheme.recording)
                 }
             }
-            VStack(alignment: .leading, spacing: 13) {
-                configurationRow("rectangle.inset.filled", "画布与屏幕", "比例、大小、位置、裁切、样机、描边与阴影")
-                HStack {
-                    Text("裁切").foregroundStyle(.secondary)
-                    Spacer()
-                    Text(sceneCropSummary(project.canvas.crop, size: sourceSize))
-                        .monospacedDigit()
-                }
-                .font(.appUI(size: 11))
+            VStack(alignment: .leading, spacing: 12) {
+                configurationRow(
+                    "rectangle.inset.filled",
+                    "画布与屏幕",
+                    "比例、大小、位置、裁切、样机、描边与阴影",
+                    badge: project.canvas.crop.clamped() == .full
+                        ? nil
+                        : sceneCropSummary(project.canvas.crop, size: sourceSize)
+                )
                 configurationRow("person.crop.rectangle", "摄像头", "显隐、布局、形状、外观与蒙版取景")
                 configurationRow("cursorarrow.motionlines", "光标与运镜", "光标效果、开场与新动画默认值")
                 configurationRow("speaker.wave.2", "声音与背景", "全片音量、静音和背景资源副本")
             }
-            .padding(16)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(EditorTheme.cardFill, in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.tile, style: .continuous))
-            Text("保留当前项目的素材、剪辑、分段声音和时间线动画。新录制默认场景可在预设菜单中单独选择。")
-                .font(.appUI(size: 11))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
             if let error {
                 Text(error).font(.appUI(size: 11)).foregroundStyle(EditorTheme.recording)
             }
@@ -74,19 +89,38 @@ struct EditorScenePresetSheet: View {
                     .disabled(isSaving || nameConflict || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding(24)
-        .frame(width: 480)
+        .padding(22)
+        .frame(width: 420)
         .background(EditorTheme.panelSurface)
         .appControlFocusAppearance()
         .interactiveDismissDisabled(isSaving)
         .onAppear { nameFocused = true }
     }
 
-    private func configurationRow(_ icon: String, _ title: LocalizedStringKey, _ detail: LocalizedStringKey) -> some View {
+    private func configurationRow(
+        _ icon: String,
+        _ title: LocalizedStringKey,
+        _ detail: LocalizedStringKey,
+        badge: String? = nil
+    ) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            EditorSymbol(icon, size: 14).frame(width: 18).foregroundStyle(.secondary)
+            EditorSymbol(icon, size: 14)
+                .frame(width: 18, height: 18)
+                .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.appUI(size: 12, weight: .medium))
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(title).font(.appUI(size: 12, weight: .medium))
+                    if let badge {
+                        Spacer(minLength: 4)
+                        Text(badge)
+                            .font(.appUI(size: 10.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 7)
+                            .frame(height: 19)
+                            .background(EditorTheme.chrome(0.07), in: Capsule(style: .continuous))
+                            .lineLimit(1)
+                    }
+                }
                 Text(detail).font(.appUI(size: 11)).foregroundStyle(.secondary)
             }
         }
