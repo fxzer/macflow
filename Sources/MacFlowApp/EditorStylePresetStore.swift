@@ -91,7 +91,7 @@ struct EditorStylePreset: Codable, Equatable, Identifiable, Sendable {
         case let .systemImage(path), let .systemVideo(path):
             return FileManager.default.fileExists(atPath: path)
         case .projectImage, .projectVideo: return false
-        case .pattern, .dynamicFlow: return true
+        case .none, .pattern, .dynamicFlow: return true
         }
     }
 }
@@ -120,6 +120,10 @@ enum EditorStylePresetStore {
     static var defaultPresetID: UUID? {
         get { defaults.string(forKey: defaultIDKey).flatMap(UUID.init(uuidString:)) }
         set { defaults.set(newValue?.uuidString, forKey: defaultIDKey) }
+    }
+
+    static var hasLastUsedStyle: Bool {
+        defaults.data(forKey: lastUsedKey) != nil
     }
 
     /// Implicit "last used" inheritance remains source-safe. Crop travels only

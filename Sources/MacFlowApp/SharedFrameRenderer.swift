@@ -2051,6 +2051,8 @@ enum SharedFrameRenderer {
         }
 
         switch scene.source {
+        case .none:
+            return CIImage(color: .black).cropped(to: canvasRect)
         case let .pattern(preset):
             return patternImage(preset: preset, canvasRect: canvasRect, scale: scene.patternScale, opacity: scene.patternOpacity)
         case let .dynamicFlow(preset):

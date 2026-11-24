@@ -177,8 +177,13 @@ public enum CompositionSceneEvaluator {
         let scale = max(styleScale, 0.000_1)
         let crop = project.canvas.crop.clamped()
         let croppedAspect = max(sourceAspectRatio * crop.width / crop.height, 0.01)
+        let usesNoBackground = project.canvas.usesNoBackground
+        let effectivePadding = usesNoBackground ? 0 : project.canvas.padding
+        let effectiveBorderWidth = usesNoBackground ? 0 : project.canvas.borderWidth
+        let effectiveCornerRadius = usesNoBackground ? 0 : project.canvas.cornerRadius
+        let effectiveScreenFrame: ScreenFrameStyle = usesNoBackground ? .none : project.canvas.screenFrame
         let maximumPadding = min(width, height) * 0.42
-        let padding = min(max(project.canvas.padding * scale, 0), maximumPadding)
+        let padding = min(max(effectivePadding * scale, 0), maximumPadding)
         let availableWidth = max(width - padding * 2, 2)
         let availableHeight = max(height - padding * 2, 2)
         let fittedRect: CompositionRect
@@ -207,9 +212,9 @@ public enum CompositionSceneEvaluator {
             position: project.canvas.contentPosition,
             scale: project.canvas.contentScale
         )
-        let borderWidthAtScaleOne = min(max(project.canvas.borderWidth, 0), 60) * scale
+        let borderWidthAtScaleOne = min(max(effectiveBorderWidth, 0), 60) * scale
         let decorationInsetsAtScaleOne = ScreenFrameGeometry.decorationInsetsAtScaleOne(
-            style: project.canvas.screenFrame,
+            style: effectiveScreenFrame,
             frameScale: project.canvas.screenFrameScale,
             toolbarScale: project.canvas.screenFrameToolbarScale,
             fittedWidth: fittedRect.width,
@@ -265,32 +270,49 @@ public enum CompositionSceneEvaluator {
             height: fittedRect.height * manualScale
         )
 
-        let zoom = zoomTrack?.sample(
-            at: sampleTime,
-            motion: project.motion,
-            automaticFocus: automaticZoomFocus,
-            inheritedAutomaticFocus: inheritedAutomaticZoomFocus,
-            reanchorAutomaticEntry: reanchorAutomaticEntry
-        ) ?? ZoomInterpolator.sample(
-            animations: project.zoomAnimations,
-            at: sampleTime,
-            motion: project.motion,
-            automaticFocus: automaticZoomFocus,
-            inheritedAutomaticFocus: inheritedAutomaticZoomFocus,
-            reanchorAutomaticEntry: reanchorAutomaticEntry
-        )
-        // A screen that already covers the canvas zooms within that viewport.
-        // Padding alone cannot select this rule: aspect-fit may still leave
-        // gaps, while a manually enlarged screen can cover a padded canvas.
-        // Authored screen-card motion and frame chrome keep their own framing.
+        let zoom: ZoomSample
+        if project.motion.isZoomEnabled {
+            zoom = zoomTrack?.sample(
+                at: sampleTime,
+                motion: project.motion,
+                automaticFocus: automaticZoomFocus,
+                inheritedAutomaticFocus: inheritedAutomaticZoomFocus,
+                reanchorAutomaticEntry: reanchorAutomaticEntry
+            ) ?? ZoomInterpolator.sample(
+                animations: project.zoomAnimations,
+                at: sampleTime,
+                motion: project.motion,
+                automaticFocus: automaticZoomFocus,
+                inheritedAutomaticFocus: inheritedAutomaticZoomFocus,
+                reanchorAutomaticEntry: reanchorAutomaticEntry
+            )
+        } else {
+            zoom = ZoomSample(
+                scale: 1,
+                focus: NormalizedPoint(x: 0.5, y: 0.5),
+                framingProgress: 0,
+                targetScale: 1
+            )
+        }
+        // A screen without mockup/3D motion zooms inside the canvas bounds:
+        // when the zoomed screen is smaller than the canvas it stays within the
+        // frame without clipping one side off-screen; once it grows past the
+        // canvas it covers the viewport cleanly without exposing lopsided
+        // background gaps on the opposite edge.
         let coverageTolerance = max(width, height) * 0.000_000_001
-        let keepsCanvasCovered = project.canvas.screenFrame == .none
+        let allowsCanvasBoundedZoom = effectiveScreenFrame == .none
             && resolvedScreenMotionTrack.activeClip(at: sampleTime) == nil
+        let keepsCanvasCovered = allowsCanvasBoundedZoom
             && baseRect.x <= coverageTolerance
             && baseRect.y <= coverageTolerance
             && baseRect.x + baseRect.width >= width - coverageTolerance
             && baseRect.y + baseRect.height >= height - coverageTolerance
-        let visibleRect = keepsCanvasCovered ? CompositionRect(
+        let isContainedInCanvas = allowsCanvasBoundedZoom
+            && baseRect.x >= -coverageTolerance
+            && baseRect.y >= -coverageTolerance
+            && baseRect.x + baseRect.width <= width + coverageTolerance
+            && baseRect.y + baseRect.height <= height + coverageTolerance
+        let visibleRect = (keepsCanvasCovered || isContainedInCanvas) ? CompositionRect(
             x: -baseRect.x / baseRect.width,
             y: -baseRect.y / baseRect.height,
             width: width / baseRect.width,
@@ -316,6 +338,25 @@ public enum CompositionSceneEvaluator {
             width: baseRect.width * viewport.scale,
             height: baseRect.height * viewport.scale
         )
+        let cornerRadiusBlend: Double
+        if keepsCanvasCovered {
+            cornerRadiusBlend = 0
+        } else if isContainedInCanvas, viewport.scale > 1.000_1 {
+            let exposedMargin = max(
+                max(finalRect.x, width - (finalRect.x + finalRect.width)),
+                max(finalRect.y, height - (finalRect.y + finalRect.height))
+            )
+            let baseMargin = max(
+                min(
+                    min(baseRect.x, width - (baseRect.x + baseRect.width)),
+                    min(baseRect.y, height - (baseRect.y + baseRect.height))
+                ),
+                1
+            )
+            cornerRadiusBlend = min(max(exposedMargin / baseMargin, 0), 1)
+        } else {
+            cornerRadiusBlend = 1
+        }
         let screen = ScreenSceneEvaluation(
             fittedRect: fittedRect,
             baseRect: baseRect,
@@ -327,12 +368,12 @@ public enum CompositionSceneEvaluator {
             rotationZ: screenMotion.rotationZ,
             perspective: min(max(screenMotion.perspective, 0), 2),
             projectionAnchor: screenMotionSample.projectionAnchor,
-            baseCornerRadius: max(project.canvas.cornerRadius, 0) * scale * manualScale,
+            baseCornerRadius: max(effectiveCornerRadius, 0) * scale * manualScale,
             baseBorderWidth: baseBorderWidth,
             // Full-canvas content has no inner card cut-outs. Keep the authored
             // radius in the project so it returns when the layout has margins.
-            finalCornerRadius: keepsCanvasCovered ? 0 : max(project.canvas.cornerRadius, 0)
-                * scale * manualScale * viewport.scale,
+            finalCornerRadius: max(effectiveCornerRadius, 0)
+                * scale * manualScale * viewport.scale * cornerRadiusBlend,
             finalBorderWidth: baseBorderWidth * viewport.scale,
             zoom: zoom,
             viewport: viewport

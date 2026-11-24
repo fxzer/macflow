@@ -506,16 +506,18 @@ public struct ZoomViewportTransform: Equatable, Sendable {
         )
         if let visibleRect {
             // The transformed source spans [0.5 - scale/2 + translation,
-            // 0.5 + scale/2 + translation]. Keep both canvas edges inside it.
+            // 0.5 + scale/2 + translation]. When the zoomed card is wider than
+            // the canvas (scale >= visibleRect.width), keep both canvas edges
+            // covered so no asymmetric background void appears; while it still
+            // fits inside the canvas (scale < visibleRect.width), keep it within
+            // the canvas bounds instead of clipping one side off-screen.
+            let minXBound = visibleRect.x + visibleRect.width - 0.5 - scale / 2
+            let maxXBound = visibleRect.x - 0.5 + scale / 2
+            let minYBound = visibleRect.y + visibleRect.height - 0.5 - scale / 2
+            let maxYBound = visibleRect.y - 0.5 + scale / 2
             translation = NormalizedPoint(
-                x: min(
-                    max(translation.x, visibleRect.x + visibleRect.width - 0.5 - scale / 2),
-                    visibleRect.x - 0.5 + scale / 2
-                ),
-                y: min(
-                    max(translation.y, visibleRect.y + visibleRect.height - 0.5 - scale / 2),
-                    visibleRect.y - 0.5 + scale / 2
-                )
+                x: min(max(translation.x, min(minXBound, maxXBound)), max(minXBound, maxXBound)),
+                y: min(max(translation.y, min(minYBound, maxYBound)), max(minYBound, maxYBound))
             )
         }
         return ZoomViewportTransform(scale: scale, translation: translation)

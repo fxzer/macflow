@@ -79,7 +79,7 @@ struct EditorWallpaperResolver: Sendable {
         case let .systemVideo(absolutePath):
             guard FileManager.default.fileExists(atPath: absolutePath) else { return nil }
             return URL(fileURLWithPath: absolutePath)
-        case .pattern, .dynamicFlow:
+        case .none, .pattern, .dynamicFlow:
             return nil
         }
     }

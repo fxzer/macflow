@@ -362,6 +362,7 @@ public enum DynamicBackgroundPreset: String, CaseIterable, Codable, Sendable, Id
 /// distinct so user files can travel with a project while Apple-managed media
 /// is never copied into the app or project package.
 public enum BackgroundSource: Codable, Equatable, Sendable {
+    case none
     case pattern(BackgroundPatternPreset)
     case dynamicFlow(DynamicBackgroundPreset)
     case projectImage(relativePath: String)
@@ -371,11 +372,15 @@ public enum BackgroundSource: Codable, Equatable, Sendable {
 
     public static let safeFallback = BackgroundSource.pattern(.obsidianGrid)
 
+    public var isNone: Bool {
+        self == .none
+    }
+
     public var isImage: Bool {
         switch self {
         case .projectImage, .systemImage:
             return true
-        case .pattern, .dynamicFlow, .projectVideo, .systemVideo:
+        case .none, .pattern, .dynamicFlow, .projectVideo, .systemVideo:
             return false
         }
     }
@@ -384,7 +389,7 @@ public enum BackgroundSource: Codable, Equatable, Sendable {
         switch self {
         case .projectVideo, .systemVideo:
             return true
-        case .pattern, .dynamicFlow, .projectImage, .systemImage:
+        case .none, .pattern, .dynamicFlow, .projectImage, .systemImage:
             return false
         }
     }
@@ -392,6 +397,7 @@ public enum BackgroundSource: Codable, Equatable, Sendable {
     public var usesWallpaperMedia: Bool { isImage || isVideo }
 
     private enum Kind: String, Codable {
+        case none
         case pattern
         case dynamicFlow
         case projectImage
@@ -412,6 +418,8 @@ public enum BackgroundSource: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let kind = try container.decode(Kind.self, forKey: .kind)
         switch kind {
+        case .none:
+            self = .none
         case .pattern:
             self = .pattern(
                 try container.decode(BackgroundPatternPreset.self, forKey: .patternPreset)
@@ -442,6 +450,8 @@ public enum BackgroundSource: Codable, Equatable, Sendable {
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
+        case .none:
+            try container.encode(Kind.none, forKey: .kind)
         case let .pattern(preset):
             try container.encode(Kind.pattern, forKey: .kind)
             try container.encode(preset, forKey: .patternPreset)
@@ -1033,6 +1043,9 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
         try container.encode(patternOpacity, forKey: .patternOpacity)
     }
 
+    public var usesNoBackground: Bool {
+        backgroundSource.isNone
+    }
 }
 
 public struct CanvasDimensions: Codable, Equatable, Sendable {
@@ -1261,6 +1274,10 @@ public struct MotionStyle: Codable, Equatable, Sendable {
     /// app's remembered magnification until they author or apply a preset.
     public var defaultZoomScale: Double?
     public var defaultScreenMotion: ScreenMotionCreationStyle?
+    /// Non-destructive master bypass for all zoom clips in this project.
+    /// Turning this off pauses zoom in both preview and export while keeping
+    /// all authored/automatic clips intact for instant comparison.
+    public var isZoomEnabled: Bool
 
     public init(
         screen: ScreenMotionStyle = .focused,
@@ -1274,7 +1291,8 @@ public struct MotionStyle: Codable, Equatable, Sendable {
         defaultZoomEasing: ZoomEasingPreset = .spring,
         defaultZoomTransitionDuration: TimeInterval = 0.7,
         defaultZoomScale: Double? = nil,
-        defaultScreenMotion: ScreenMotionCreationStyle? = nil
+        defaultScreenMotion: ScreenMotionCreationStyle? = nil,
+        isZoomEnabled: Bool = true
     ) {
         self.screen = screen
         self.cursor = cursor
@@ -1288,6 +1306,7 @@ public struct MotionStyle: Codable, Equatable, Sendable {
         self.defaultZoomTransitionDuration = min(max(defaultZoomTransitionDuration, 0), 5)
         self.defaultZoomScale = defaultZoomScale
         self.defaultScreenMotion = defaultScreenMotion
+        self.isZoomEnabled = isZoomEnabled
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -1295,6 +1314,7 @@ public struct MotionStyle: Codable, Equatable, Sendable {
         case screenSpringMass, screenSpringStiffness, screenSpringDamping
         case cursorSpringMass, cursorSpringStiffness, cursorSpringDamping
         case defaultZoomEasing, defaultZoomTransitionDuration, defaultZoomScale, defaultScreenMotion
+        case isZoomEnabled
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1314,7 +1334,8 @@ public struct MotionStyle: Codable, Equatable, Sendable {
                 forKey: .defaultZoomTransitionDuration
             ) ?? 0.7,
             defaultZoomScale: try container.decodeIfPresent(Double.self, forKey: .defaultZoomScale),
-            defaultScreenMotion: try container.decodeIfPresent(ScreenMotionCreationStyle.self, forKey: .defaultScreenMotion)
+            defaultScreenMotion: try container.decodeIfPresent(ScreenMotionCreationStyle.self, forKey: .defaultScreenMotion),
+            isZoomEnabled: try container.decodeIfPresent(Bool.self, forKey: .isZoomEnabled) ?? true
         )
     }
 }

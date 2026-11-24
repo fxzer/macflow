@@ -457,9 +457,9 @@ public enum FrameSceneEvaluator {
     ) -> FrameRenderPlan {
         let time = presentationTime.isFinite
             ? min(max(presentationTime, 0), plan.outputDuration) : 0
-        let activeAutomaticClip = zoomTrack.activeClip(at: time).flatMap {
-            $0.origin == .automatic ? $0 : nil
-        }
+        let activeAutomaticClip = project.motion.isZoomEnabled
+            ? zoomTrack.activeClip(at: time).flatMap { $0.origin == .automatic ? $0 : nil }
+            : nil
         let pointer = pointerTrack?.evaluation(
             at: time,
             motion: project.motion,
@@ -561,7 +561,9 @@ public enum FrameSceneEvaluator {
         let resolvedZoomTrack = zoomTrack?.bounded(to: outputDuration)
             ?? ZoomAnimationTrack(project.zoomAnimations, outputDuration: outputDuration)
         let resolvedScreenTrack = screenMotionTrack ?? ScreenMotionTrack(project.timeline.screenMotionClips)
-        let activeZoomClip = resolvedZoomTrack.activeClip(at: sampleTime)
+        let activeZoomClip = project.motion.isZoomEnabled
+            ? resolvedZoomTrack.activeClip(at: sampleTime)
+            : nil
         let activeAutomaticClip = activeZoomClip.flatMap {
             $0.origin == .automatic ? $0 : nil
         }
@@ -648,7 +650,8 @@ public enum FrameSceneEvaluator {
             max(screenGeometry.perspective + screenOpening.perspective, 0),
             2
         )
-        let screenShadow: FrameShadow? = project.canvas.shadowStrength > 0
+        let usesNoBackground = project.canvas.usesNoBackground
+        let screenShadow: FrameShadow? = (!usesNoBackground && project.canvas.shadowStrength > 0)
             ? FrameShadow(
                 opacity: project.canvas.shadowStrength,
                 radius: 22 * styleScale * screenGeometry.manualScale
@@ -661,7 +664,7 @@ public enum FrameSceneEvaluator {
             )
             : nil
         let decoration = screenDecoration(
-            style: project.canvas.screenFrame,
+            style: usesNoBackground ? .none : project.canvas.screenFrame,
             frameScale: project.canvas.screenFrameScale,
             toolbarScale: project.canvas.screenFrameToolbarScale,
             outerCornerRadius: project.canvas.screenFrameOuterCornerRadius,

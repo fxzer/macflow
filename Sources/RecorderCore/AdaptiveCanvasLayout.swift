@@ -13,6 +13,10 @@ public extension CanvasStyle {
             width: ratio >= 1 ? 1080 * ratio : 1080,
             height: ratio >= 1 ? 1080 : 1080 / ratio
         )
+        // 无背景直出模式：画面铺满画布，不保留边距、外框与样机留白。
+        if usesNoBackground {
+            return AdaptiveCanvasLayout(canvas: canvas, contentSize: canvas)
+        }
         let margin = min(max(padding, 0), 1080 * 0.42)
         let border = min(max(borderWidth, 0), 60)
         let availableWidth = max(canvas.width - 2 * (margin + border), 2)
