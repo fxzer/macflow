@@ -36,41 +36,50 @@ struct AppKeyboardFocusScrollView<Content: View>: View {
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                content.focusSection()
-                    .background {
-                        if let savedPosition {
-                            AppScrollPositionBridge(position: savedPosition)
+        // macOS 26/27 SDK 上 `.scrollIndicators(.hidden)` 在内容高度跨视口阈值时仍会
+        // 反复切换 17pt 经典滚动条留白，配合 aspectRatio 网格会触发 100% CPU 布局死循环。
+        // 锁定内容宽度等于视口宽度并禁用滚动条占位，从根源消除宽度抖动。
+        GeometryReader { viewport in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    content
+                        .frame(
+                            width: viewport.size.width > 0 ? viewport.size.width : nil,
+                            alignment: .topLeading
+                        )
+                        .focusSection()
+                        .background {
+                            if let savedPosition {
+                                AppScrollPositionBridge(position: savedPosition)
+                            }
                         }
-                    }
-            }
+                }
+                .scrollIndicators(.never)
                 .environment(\.appKeyboardFocusScrollEnabled, true)
                 .overlayPreferenceValue(AppKeyboardFocusScrollTargetKey.self) { target in
-                    GeometryReader { viewport in
-                        let request = AppKeyboardFocusScrollRequest(
-                            target: target,
-                            viewportSize: viewport.size
-                        )
-                        Color.clear
-                            .task(id: request) {
-                                guard let target = request.target,
-                                      request.viewportSize.width > 0,
-                                      request.viewportSize.height > 0 else { return }
-                                // Focus can stay on the same control when the
-                                // viewport shrinks. Observe its size, not its
-                                // scroll offset, so manual scrolling stays put.
-                                // Let layout finish registering the target first.
-                                await Task.yield()
-                                guard !Task.isCancelled else { return }
-                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-                                    proxy.scrollTo(target)
-                                }
+                    let request = AppKeyboardFocusScrollRequest(
+                        target: target,
+                        viewportSize: viewport.size
+                    )
+                    Color.clear
+                        .task(id: request) {
+                            guard let target = request.target,
+                                  request.viewportSize.width > 0,
+                                  request.viewportSize.height > 0 else { return }
+                            // Focus can stay on the same control when the
+                            // viewport shrinks. Observe its size, not its
+                            // scroll offset, so manual scrolling stays put.
+                            // Let layout finish registering the target first.
+                            await Task.yield()
+                            guard !Task.isCancelled else { return }
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                                proxy.scrollTo(target)
                             }
-                    }
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                        }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
+            }
         }
     }
 }

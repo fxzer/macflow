@@ -143,7 +143,7 @@ extension EditorView {
                     }
                 }
             }
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.never)
             .frame(height: min(CGFloat(savedStylePresets.count) * 84, 320))
             if let active = activeScenePreset {
                 Button {

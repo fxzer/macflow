@@ -67,7 +67,7 @@ struct EditorMarkerListControl: View {
                     }
                     .padding(.horizontal, 7)
                 }
-                .scrollIndicators(.hidden)
+                .scrollIndicators(.never)
                 .frame(height: min(CGFloat(markers.count) * 44 - 3, max(44, min(261, maxHeight - 120))))
             }
             Rectangle().fill(EditorTheme.chrome(0.065)).frame(height: 1)
