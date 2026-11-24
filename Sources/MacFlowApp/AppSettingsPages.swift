@@ -480,13 +480,7 @@ struct SettingsEditorPage: View {
                     options: AppAppearancePreference.allCases,
                     selection: $appearance,
                     label: { $0.label },
-                    icon: { preference in
-                        switch preference {
-                        case .system: .appearance
-                        case .light: .sun
-                        case .dark: .moon
-                        }
-                    }
+                    icon: \.icon
                 )
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(appLocalized("外观偏好"))

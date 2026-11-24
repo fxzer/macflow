@@ -5,22 +5,46 @@ import QuartzCore
 /// colours misses native scroll views and dynamic NSColor-backed controls.
 @MainActor
 enum WindowAppearanceTransition {
-    static func apply(_ appearance: NSAppearance?, to window: NSWindow) {
+    static func applyAppAppearance(_ appearance: NSAppearance?, to windows: [NSWindow]) {
         let names: [NSAppearance.Name] = [.darkAqua, .aqua]
-        let previous = window.effectiveAppearance.bestMatch(from: names)
-        let next = (appearance ?? NSApp.effectiveAppearance).bestMatch(from: names)
-        let shouldAnimate = previous != next
-            && NSApp.isActive && !NSApp.isHidden
-            && window.isVisible && !window.isMiniaturized
-            && window.occlusionState.contains(.visible)
+        let canAnimateApp = NSApp.isActive && !NSApp.isHidden
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
-        guard shouldAnimate else {
-            window.appearance = appearance
-            return
+        struct PendingTransition {
+            let window: NSWindow
+            let frameView: NSView
+            let previous: NSAppearance.Name?
+            let snapshot: WindowSnapshotView
         }
-        crossfade(window, duration: 0.34) {
-            window.appearance = appearance
+
+        var pending: [PendingTransition] = []
+        if canAnimateApp {
+            let explicitNext = appearance?.bestMatch(from: names)
+            for window in windows where window.identifier?.rawValue == "cn.laogou.macflow.editor-window" {
+                guard window.isVisible, !window.isMiniaturized,
+                      window.occlusionState.contains(.visible),
+                      let frameView = window.contentView else { continue }
+                let previous = window.effectiveAppearance.bestMatch(from: names)
+                if let explicitNext, previous == explicitNext { continue }
+                if appearance == nil, NSApp.appearance == nil, window.appearance == nil { continue }
+                if let snapshot = WindowSnapshotView(capturing: frameView) {
+                    pending.append(PendingTransition(
+                        window: window,
+                        frameView: frameView,
+                        previous: previous,
+                        snapshot: snapshot
+                    ))
+                }
+            }
+        }
+
+        NSApplication.shared.appearance = appearance
+        for window in windows { window.appearance = nil }
+
+        for item in pending {
+            let next = item.window.effectiveAppearance.bestMatch(from: names)
+            guard item.previous != next else { continue }
+            fadeOutSnapshot(item.snapshot, over: item.frameView, duration: 0.34)
         }
     }
 
@@ -37,8 +61,12 @@ enum WindowAppearanceTransition {
             change()
             return
         }
-        frameView.addSubview(snapshot, positioned: .above, relativeTo: nil)
         change()
+        fadeOutSnapshot(snapshot, over: frameView, duration: duration)
+    }
+
+    private static func fadeOutSnapshot(_ snapshot: WindowSnapshotView, over frameView: NSView, duration: TimeInterval) {
+        frameView.addSubview(snapshot, positioned: .above, relativeTo: nil)
         // Two short beats let SwiftUI commit and late-drawing layers catch up.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             NSAnimationContext.runAnimationGroup { context in

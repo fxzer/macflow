@@ -167,6 +167,30 @@ enum AppAppearancePreference: String, CaseIterable, Identifiable {
         }
     }
 
+    var icon: AppLineIcon.Kind {
+        switch self {
+        case .system: .appearance
+        case .light: .sun
+        case .dark: .moon
+        }
+    }
+
+    var next: Self {
+        switch self {
+        case .system: .light
+        case .light: .dark
+        case .dark: .system
+        }
+    }
+
+    var switchActionTitle: String {
+        switch self {
+        case .system: appLocalized("切换为跟随系统外观")
+        case .light: appLocalized("切换为浅色外观")
+        case .dark: appLocalized("切换为深色外观")
+        }
+    }
+
     var colorScheme: ColorScheme? {
         switch self {
         case .system: nil
@@ -405,12 +429,10 @@ enum AppPreferences {
         let appearance = appearancePreference.appKitAppearance
         // A single preference governs existing and future windows. Inherit
         // NSApp for System so macOS changes continue to propagate naturally.
-        let windows = NSApplication.shared.windows
-        for window in windows where window.identifier?.rawValue == "cn.laogou.macflow.editor-window" {
-            WindowAppearanceTransition.apply(appearance, to: window)
-        }
-        NSApplication.shared.appearance = appearance
-        for window in windows { window.appearance = nil }
+        WindowAppearanceTransition.applyAppAppearance(
+            appearance,
+            to: NSApplication.shared.windows
+        )
     }
 
     static var isExportCompletionSoundEnabled: Bool {

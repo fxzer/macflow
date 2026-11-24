@@ -74,6 +74,175 @@ final class AdaptiveCanvasTests: XCTestCase {
         XCTAssertTrue(disabled.automaticZoomAnimations.isEmpty)
         XCTAssertFalse(enabled.automaticZoomAnimations.isEmpty)
     }
+
+    func testPaddedCanvasZoomCoversViewportWithoutAsymmetricVoidOrEdgeClip() {
+        var project = RecorderProject()
+        project.canvas.aspectRatio = .adaptive
+        project.canvas.padding = 100
+        project.canvas.cornerRadius = 24
+        project.canvas.screenFrame = .none
+        let sourceAspect = 674.0 / 867.0
+        let width = 1080.0
+        let height = 1080.0 / sourceAspect
+        let styleScale = CompositionSceneEvaluator.canonicalStyleScale(canvasWidth: width, canvasHeight: height)
+
+        // 1.6x 缩放超过画布尺寸时，画面应铺满视口而非向右上偏飞露出大块偏心背景。
+        project.timeline.zoomClips = [
+            ZoomAnimationClip(
+                startTime: 1,
+                endTime: 8,
+                scale: 1.6,
+                focus: NormalizedPoint(x: 0.26, y: 0.91),
+                origin: .automatic,
+                enterDuration: 0.5,
+                exitDuration: 0.5
+            )
+        ]
+        let zoomed = CompositionSceneEvaluator.evaluate(
+            project: project,
+            time: 3.3,
+            canvasWidth: width,
+            canvasHeight: height,
+            sourceAspectRatio: sourceAspect,
+            styleScale: styleScale,
+            automaticZoomFocus: NormalizedPoint(x: 0.26, y: 0.91)
+        )
+        XCTAssertLessThanOrEqual(zoomed.screen.finalRect.x, 0.01)
+        XCTAssertGreaterThanOrEqual(zoomed.screen.finalRect.x + zoomed.screen.finalRect.width, width - 0.01)
+        XCTAssertLessThanOrEqual(zoomed.screen.finalRect.y, 0.01)
+        XCTAssertGreaterThanOrEqual(zoomed.screen.finalRect.y + zoomed.screen.finalRect.height, height - 0.01)
+        XCTAssertEqual(zoomed.screen.finalCornerRadius, 0, accuracy: 0.001)
+
+        // 1.1x 缩放仍小于画布尺寸时，卡片应保持在画布边界内，不把单侧推到画布外裁断。
+        project.timeline.zoomClips = [
+            ZoomAnimationClip(
+                startTime: 1,
+                endTime: 8,
+                scale: 1.1,
+                focus: NormalizedPoint(x: 0.12, y: 0.90),
+                origin: .manual,
+                enterDuration: 0.5,
+                exitDuration: 0.5
+            )
+        ]
+        let mild = CompositionSceneEvaluator.evaluate(
+            project: project,
+            time: 3.3,
+            canvasWidth: width,
+            canvasHeight: height,
+            sourceAspectRatio: sourceAspect,
+            styleScale: styleScale
+        )
+        XCTAssertGreaterThanOrEqual(mild.screen.finalRect.x, -0.01)
+        XCTAssertLessThanOrEqual(mild.screen.finalRect.x + mild.screen.finalRect.width, width + 0.01)
+        XCTAssertGreaterThanOrEqual(mild.screen.finalRect.y, -0.01)
+        XCTAssertLessThanOrEqual(mild.screen.finalRect.y + mild.screen.finalRect.height, height + 0.01)
+    }
+
+    func testNoBackgroundModeOutputsFullBleedAndPreservesAuthoredStyling() throws {
+        var project = RecorderProject()
+        project.canvas.padding = 100
+        project.canvas.cornerRadius = 24
+        project.canvas.borderWidth = 4
+        project.canvas.shadowStrength = 0.35
+        project.canvas.screenFrame = .browserDark
+        project.canvas.backgroundSource = .none
+
+        let encoded = try JSONEncoder().encode(project.canvas.backgroundSource)
+        let decoded = try JSONDecoder().decode(BackgroundSource.self, from: encoded)
+        XCTAssertEqual(decoded, .none)
+        XCTAssertTrue(decoded.isNone)
+        XCTAssertFalse(decoded.usesWallpaperMedia)
+
+        let sourceAspect = 16.0 / 9.0
+        let width = 1920.0
+        let height = 1080.0
+        let styleScale = CompositionSceneEvaluator.canonicalStyleScale(canvasWidth: width, canvasHeight: height)
+        let scene = CompositionSceneEvaluator.evaluate(
+            project: project,
+            time: 0,
+            canvasWidth: width,
+            canvasHeight: height,
+            sourceAspectRatio: sourceAspect,
+            styleScale: styleScale
+        )
+        XCTAssertEqual(scene.screen.baseRect.x, 0, accuracy: 0.01)
+        XCTAssertEqual(scene.screen.baseRect.y, 0, accuracy: 0.01)
+        XCTAssertEqual(scene.screen.baseRect.width, width, accuracy: 0.01)
+        XCTAssertEqual(scene.screen.baseRect.height, height, accuracy: 0.01)
+        XCTAssertEqual(scene.screen.baseCornerRadius, 0, accuracy: 0.001)
+        XCTAssertEqual(scene.screen.finalCornerRadius, 0, accuracy: 0.001)
+        XCTAssertEqual(scene.screen.baseBorderWidth, 0, accuracy: 0.001)
+
+        let frameScene = FrameSceneEvaluator.scene(
+            project: project,
+            time: 0,
+            outputDuration: 5,
+            canvasSize: CompositionSize(width: width, height: height),
+            sourceAspectRatio: sourceAspect
+        )
+        XCTAssertNil(frameScene.screen.shadow)
+        XCTAssertEqual(frameScene.screen.decoration, .none)
+
+        // 切回任意背景后，此前设置的边距、圆角、阴影与样机立即恢复。
+        project.canvas.backgroundSource = .pattern(.obsidianGrid)
+        let restored = FrameSceneEvaluator.scene(
+            project: project,
+            time: 0,
+            outputDuration: 5,
+            canvasSize: CompositionSize(width: width, height: height),
+            sourceAspectRatio: sourceAspect
+        )
+        XCTAssertNotNil(restored.screen.shadow)
+        XCTAssertNotEqual(restored.screen.decoration, .none)
+        XCTAssertGreaterThan(restored.screen.baseRect.x, 0)
+    }
+
+    func testDisablingProjectZoomBypassesZoomWhilePreservingClips() throws {
+        var project = RecorderProject()
+        project.canvas.padding = 100
+        project.timeline.zoomClips = [
+            ZoomAnimationClip(
+                startTime: 1,
+                endTime: 6,
+                scale: 1.6,
+                focus: NormalizedPoint(x: 0.3, y: 0.7),
+                origin: .automatic,
+                enterDuration: 0.5,
+                exitDuration: 0.5
+            )
+        ]
+
+        // 停用项目缩放后，预览与导出求值均退回 1x 且保留全部缩放片段。
+        project.motion.isZoomEnabled = false
+        let encoded = try JSONEncoder().encode(project.motion)
+        let decoded = try JSONDecoder().decode(MotionStyle.self, from: encoded)
+        XCTAssertFalse(decoded.isZoomEnabled)
+
+        let bypassed = CompositionSceneEvaluator.evaluate(
+            project: project,
+            time: 3,
+            canvasWidth: 1920,
+            canvasHeight: 1080,
+            sourceAspectRatio: 16.0 / 9.0,
+            styleScale: 1
+        )
+        XCTAssertEqual(bypassed.screen.zoom.scale, 1, accuracy: 0.000_1)
+        XCTAssertEqual(bypassed.screen.finalRect, bypassed.screen.baseRect)
+        XCTAssertEqual(project.timeline.zoomClips.count, 1)
+
+        // 重新启用后立即恢复 1.6x 缩放。
+        project.motion.isZoomEnabled = true
+        let enabled = CompositionSceneEvaluator.evaluate(
+            project: project,
+            time: 3,
+            canvasWidth: 1920,
+            canvasHeight: 1080,
+            sourceAspectRatio: 16.0 / 9.0,
+            styleScale: 1
+        )
+        XCTAssertEqual(enabled.screen.zoom.scale, 1.6, accuracy: 0.01)
+    }
 }
 
 final class ZoomOriginSemanticsTests: XCTestCase {
@@ -91,5 +260,18 @@ final class ZoomOriginSemanticsTests: XCTestCase {
 
         let handDrawn = [ZoomAnimationClip(startTime: 2, endTime: 4, origin: .manual)]
         XCTAssertEqual(AutoZoomPlanner.repairingLegacyAutomaticAnimations(handDrawn, for: events), handDrawn)
+    }
+}
+
+final class AppearancePreferenceTests: XCTestCase {
+    func testAppearanceModesAndIconsMatchSettingsThreeWayCycle() {
+        XCTAssertEqual(AppAppearancePreference.allCases, [.system, .light, .dark])
+        XCTAssertEqual(AppAppearancePreference.system.next, .light)
+        XCTAssertEqual(AppAppearancePreference.light.next, .dark)
+        XCTAssertEqual(AppAppearancePreference.dark.next, .system)
+
+        XCTAssertEqual(AppAppearancePreference.system.icon, .appearance)
+        XCTAssertEqual(AppAppearancePreference.light.icon, .sun)
+        XCTAssertEqual(AppAppearancePreference.dark.icon, .moon)
     }
 }
