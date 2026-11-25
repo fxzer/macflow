@@ -18,6 +18,8 @@ public struct CompositionSize: Equatable, Sendable {
 public enum FrameColorSpace: String, Equatable, Sendable {
     case linearSRGB
     case sRGB
+    /// BT.709 传递函数（与 sRGB 同原色、不同曲线）。
+    case rec709
 }
 
 public struct FrameColorContract: Equatable, Sendable {
@@ -35,11 +37,13 @@ public struct FrameColorContract: Equatable, Sendable {
         self.isHDR = isHDR
     }
 
-    /// Desktop SDR is captured through ScreenCaptureKit's explicit sRGB
-    /// conversion. Rec.709 and sRGB share the same primaries but not the same
-    /// transfer curve, so the transfer intent must not be collapsed to
-    /// "Rec.709" and later changed by metadata alone.
-    public static let sdrDesktop = FrameColorContract()
+    /// Desktop SDR 全程使用 BT.709 传递函数。
+    ///
+    /// 这既是采集中间格式的编码，也是文件标签：`SCRecordingOutput` 不接受
+    /// 任何色彩配置，只会把缓冲区标成 BT.709。若像素仍按 sRGB 编码而标签是
+    /// 709（或反过来），播放器会按错误曲线解码，暗部亮度最高偏差超过 100%。
+    /// 因此采集、自研写入器、导出与预览必须共用这一条 709 通道。
+    public static let sdrDesktop = FrameColorContract(outputSpace: .rec709)
 }
 
 public struct FrameShadow: Equatable, Sendable {

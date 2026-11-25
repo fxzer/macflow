@@ -210,11 +210,15 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
         // Ask ScreenCaptureKit for the same hardware-native NV12 layout that
         // H.264 consumes. A 4096x2304 BGRA stream moved about 2.25 GiB/s at
         // 60 fps before encoding and visibly reduced WindowServer cadence on a
-        // ProMotion display. Convert the desktop once into the same SDR sRGB
-        // transfer contract used by preview/export instead of changing the
-        // transfer tag after capture.
+        // ProMotion display.
+        //
+        // 色彩必须端到端使用 BT.709：SCK 会按 colorSpaceName 真正转换像素，
+        // 而 SCRecordingOutput 没有色彩配置 API、只会把缓冲区标成 709。
+        // 若这里要求 sRGB，录制文件就是"sRGB 编码 + 709 标签"，播放器按 709
+        // 曲线解码后暗部亮度接近翻倍，原始素材整体泛灰。
         streamConfiguration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-        streamConfiguration.colorSpaceName = CGColorSpace.sRGB as CFString
+        streamConfiguration.colorSpaceName =
+            SDRVideoColorContract.rec709ColorSpace?.name ?? CGColorSpace.itur_709
         streamConfiguration.colorMatrix = kCVImageBufferYCbCrMatrix_ITU_R_709_2
         if #available(macOS 15.0, *) {
             // Keep capture and the writer on one explicit SDR path. This is

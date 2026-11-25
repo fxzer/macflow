@@ -233,17 +233,6 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
     private var pauseStartWallTime: Date?
     private var accumulatedPausedWallDuration: TimeInterval = 0
     private var firstFrameContinuation: CheckedContinuation<Date, any Error>?
-    private let captureColorSpace = CGColorSpace(name: CGColorSpace.sRGB)
-
-    /// ScreenCaptureKit is asked to convert the desktop into SDR sRGB. The
-    /// gamut primaries and YCbCr matrix remain BT.709, but desktop SDR uses the
-    /// IEC sRGB transfer curve. Retagging those code values as BT.709 without a
-    /// pixel conversion lifts the midtones and produces the observed grey look.
-    private static let captureVideoColorProperties: [String: String] = [
-        AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
-        AVVideoTransferFunctionKey: kCVImageBufferTransferFunction_sRGB as String,
-        AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
-    ]
 
     init(
         run: ScreenRecorderRunToken,
@@ -275,103 +264,14 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
 
         let settings: [String: Any]
         let bitrate: Int
-        switch codec {
-        case .proRes422:
-            // ProRes 422：视觉无损级、无码率参数（固定质量），
-            // Apple silicon 有独立 ProRes 硬件编码器。
-            settings = [
-                AVVideoCodecKey: AVVideoCodecType.proRes422,
-                AVVideoWidthKey: width,
-                AVVideoHeightKey: height,
-                AVVideoScalingModeKey: AVVideoScalingModeResizeAspect,
-                AVVideoColorPropertiesKey: Self.captureVideoColorProperties,
-            ]
-            bitrate = 0
-        case .hevc, .h264:
-            // Match capture quality to the same resolution/fps-aware policy
-            // as export. HEVC is the native-resolution default because this
-            // Mac exposes a hardware 5K HEVC encoder but no hardware 5K H.264
-            // encoder. H.264 remains an explicit <=4K compatibility mode.
-            bitrate = ExportEncodingPolicy.videoBitrate(
-                width: width,
-                height: height,
-                frameRate: frameRate.rawValue
-            )
-            let avCodec: AVVideoCodecType = codec == .hevc ? .hevc : .h264
-            let profileLevel: String = codec == .hevc
-                ? kVTProfileLevel_HEVC_Main_AutoLevel as String
-                : AVVideoProfileLevelH264HighAutoLevel
-            var compression: [String: Any] = [
-                AVVideoAverageBitRateKey: bitrate,
-                // REC-002: this configures encoder capacity only. Capture is
-                // still VFR: every complete SCK sample keeps its real PTS and
-                // no callback is filtered to this 60 fps quality target.
-                AVVideoExpectedSourceFrameRateKey: frameRate.rawValue,
-                // 关键帧间隔 1 秒：关键帧密集便于编辑器任意位置精确寻帧
-                // （拖播放头/seek 时最多只需解码 1 秒前置帧）。
-                AVVideoMaxKeyFrameIntervalKey: frameRate.rawValue,
-                AVVideoProfileLevelKey: profileLevel,
-                kVTCompressionPropertyKey_RealTime as String: true,
-                // 禁 B 帧：真实环境（音视频双轨 + 分片）实测证明这是稳定组合。
-                // B 帧重排在真实环境（音视频交错 + fragmented 分片边界）下
-                // 会偶发 MovieHeaderMaker composition-offset 错误（-16341）——
-                // 02:26 复测失败证实。分片间隔 10 秒进一步降低触发概率。
-                AVVideoAllowFrameReorderingKey: false,
-            ]
-            if codec == .hevc {
-                // REC-003: AverageBitRate is only a soft target. The hardware
-                // encoder undershot a requested 130 Mbps to 9.45 Mbps in a
-                // real 5120x2666 recording, visibly softening small UI text
-                // even though the native pixel dimensions survived.
-                // Keep hardware real-time encoding, but make visual quality a
-                // first-class rate-control constraint instead of hoping that a
-                // high soft bitrate target will be consumed.
-                compression[
-                    kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality
-                        as String
-                ] = false
-                if #available(macOS 27.0, *) {
-                    // Unlike the older generic Quality hint, CQF is explicitly
-                    // defined to maintain consistent visual quality across
-                    // simple and complex frames, with or without bitrate limits.
-                    // The project deliberately builds with the macOS 26 SDK for
-                    // deployment compatibility, so use the public CFString value
-                    // here; the symbol itself was added to the macOS 27 SDK.
-                    compression["ConstantQualityFactor"] = Float(0.90)
-                } else {
-                    // Deployment fallback for systems before CQF. This remains
-                    // a quality constraint, not a lower-resolution substitute.
-                    compression[kVTCompressionPropertyKey_Quality as String] = Float(0.90)
-                }
-            }
-            let encoderSpecification: [String: Any]
-            if codec == .hevc {
-                // NAT-001/REC-001: never silently fall back to a 5K software
-                // encoder. A missing hardware path must fail visibly instead
-                // of recreating the observed ~23 fps 5K H.264 fallback.
-                encoderSpecification = [
-                    kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder
-                        as String: true,
-                ]
-            } else {
-                encoderSpecification = [
-                    kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder
-                        as String: true,
-                ]
-            }
-            settings = [
-                AVVideoCodecKey: avCodec,
-                AVVideoWidthKey: width,
-                AVVideoHeightKey: height,
-                // REC-003: SCK supplies the native Retina surface. Keep the
-                // only resolution change here, at the encoder boundary, so a
-                // 5K desktop is not first softened by SCK and then compressed.
-                AVVideoScalingModeKey: AVVideoScalingModeResizeAspect,
-                AVVideoColorPropertiesKey: Self.captureVideoColorProperties,
-                AVVideoCompressionPropertiesKey: compression,
-                AVVideoEncoderSpecificationKey: encoderSpecification,
-            ]
-        }
+        let captureSettings = CaptureVideoEncoderSettings.make(
+            codec: codec,
+            width: width,
+            height: height,
+            frameRate: frameRate
+        )
+        settings = captureSettings.settings
+        bitrate = captureSettings.bitrate
 
         videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         videoInput.expectsMediaDataInRealTime = true
@@ -580,32 +480,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
     }
 
     private func applyCaptureColorAttachments(to pixelBuffer: CVPixelBuffer) {
-        CVBufferSetAttachment(
-            pixelBuffer,
-            kCVImageBufferColorPrimariesKey,
-            kCVImageBufferColorPrimaries_ITU_R_709_2,
-            .shouldPropagate
-        )
-        CVBufferSetAttachment(
-            pixelBuffer,
-            kCVImageBufferTransferFunctionKey,
-            kCVImageBufferTransferFunction_sRGB,
-            .shouldPropagate
-        )
-        CVBufferSetAttachment(
-            pixelBuffer,
-            kCVImageBufferYCbCrMatrixKey,
-            kCVImageBufferYCbCrMatrix_ITU_R_709_2,
-            .shouldPropagate
-        )
-        if let colorSpace = captureColorSpace {
-            CVBufferSetAttachment(
-                pixelBuffer,
-                kCVImageBufferCGColorSpaceKey,
-                colorSpace,
-                .shouldPropagate
-            )
-        }
+        SDRVideoColorContract.apply(to: pixelBuffer)
     }
 
     private func failFirstFrameWaiter(with error: any Error) {

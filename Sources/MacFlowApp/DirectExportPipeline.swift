@@ -252,28 +252,16 @@ final class DirectExportPipeline: @unchecked Sendable {
             frameRate: frameRate.rawValue
         )
         let codec = ExportVideoCodecPolicy.codec(width: width, height: height)
-        let profileLevel: String = codec == .hevc
-            ? kVTProfileLevel_HEVC_Main_AutoLevel as String
-            : AVVideoProfileLevelH264HighAutoLevel
-        let compression: [String: Any] = [
-            AVVideoAverageBitRateKey: bitrate,
-            AVVideoExpectedSourceFrameRateKey: frameRate.rawValue,
-            AVVideoMaxKeyFrameIntervalKey: frameRate.rawValue * 2,
-            AVVideoProfileLevelKey: profileLevel,
-            AVVideoAllowFrameReorderingKey: false,
-        ]
         videoInput = AVAssetWriterInput(
             mediaType: .video,
-            outputSettings: [
-                AVVideoCodecKey: codec,
-                AVVideoWidthKey: width,
-                AVVideoHeightKey: height,
-                AVVideoCompressionPropertiesKey: compression,
-                AVVideoColorPropertiesKey: colorProfile.avVideoColorProperties,
-                AVVideoEncoderSpecificationKey: [
-                    kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: true,
-                ],
-            ]
+            outputSettings: ExportVideoEncoderSettings.outputSettings(
+                codec: codec,
+                width: width,
+                height: height,
+                frameRate: frameRate,
+                bitrate: bitrate,
+                colorProperties: colorProfile.avVideoColorProperties
+            )
         )
         videoInput.expectsMediaDataInRealTime = false
         videoInput.mediaTimeScale = 90_000
