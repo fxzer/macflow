@@ -223,6 +223,8 @@ final class ProjectHistoryPanelController {
             onOpenProject: { [weak self] url in self?.openProject(url) },
             onOpenProjectsFolder: { [weak self] in
                 let folder = ProjectStore.savedProjectsFolder
+                do { try ProjectStore.validateSavedProjectsFolder() }
+                catch { self?.viewModel.statusNotice = error.localizedDescription; return }
                 try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 self?.hide(animated: true)
                 NSWorkspace.shared.open(folder)
@@ -305,7 +307,24 @@ final class ProjectHistoryPanelController {
 
     private func presentClearAllDialog(relativeTo window: NSWindow?) {
         guard let model, !viewModel.items.isEmpty, !viewModel.isClearingAll else { return }
-        let urls = viewModel.items.map(\.url)
+        viewModel.isClearingAll = true
+        let paths = ProjectStore.rememberedRecentProjectPaths()
+        let folder = ProjectStore.savedProjectsFolder
+        Task { @MainActor [weak self, weak model, weak window] in
+            let urls = await Task.detached(priority: .userInitiated) {
+                ProjectHistoryCatalog.discoverAllProjectURLs(recentPaths: paths, projectsFolder: folder)
+            }.value
+            guard let self, let model else { return }
+            self.viewModel.isClearingAll = false
+            guard !urls.isEmpty else {
+                self.viewModel.statusNotice = appLocalized("没有可清空的录制历史。")
+                return
+            }
+            self.presentClearAllDialog(urls: urls, model: model, relativeTo: window)
+        }
+    }
+
+    private func presentClearAllDialog(urls: [URL], model: AppModel, relativeTo window: NSWindow?) {
         let dialog = AppDialog(
             title: "清空所有录制历史？",
             message: String(
@@ -331,7 +350,7 @@ final class ProjectHistoryPanelController {
         }
     }
 
-    private static func batchTrashNotice(for result: AppModel.HistoryBatchTrashResult) -> String? {
+    static func batchTrashNotice(for result: AppModel.HistoryBatchTrashResult) -> String? {
         if result.failedCount > 0 {
             return String(
                 format: appLocalized("已移到废纸篓 %d 个项目，%d 个未能删除。"),
@@ -344,7 +363,7 @@ final class ProjectHistoryPanelController {
                 result.trashedCount, result.skippedInUseCount
             )
         }
-        return nil
+        return String(format: appLocalized("已将全部 %d 个项目移到废纸篓。"), result.trashedCount)
     }
 
     private func animateIn(window: ProjectHistoryPanel, height: CGFloat, token: UInt64) {

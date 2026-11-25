@@ -68,9 +68,9 @@
 "合并与前一片段" = "Merge with Previous Clip";
 "合并与后一片段" = "Merge with Following Clip";
 "圆角" = "Corner Radius";
-"在 Finder 中显示" = "Show in Finder";
-"在 Finder 中显示导出文件" = "Show Exported File in Finder";
-"在 Finder 中显示项目包" = "Show Project Package in Finder";
+"在访达中显示" = "Show in Finder";
+"在访达中显示导出文件" = "Show Exported File in Finder";
+"在访达中显示项目包" = "Show Project Package in Finder";
 "在播放头创建布局动画；播放头位于已有动画内时直接更新" = "Create a layout animation at the playhead, or update the animation already under it.";
 "在播放头固定同步点" = "Pin Sync Anchor at Playhead";
 "在播放头处分割" = "Split at Playhead";
@@ -123,7 +123,6 @@
 "恢复剪辑模式" = "Restore Cut Mode";
 "我的摄像头布局预设" = "My Camera Layout Presets";
 "我的预设" = "My Presets";
-"打开系统设置" = "Open System Settings";
 "打开项目…" = "Open Project…";
 "显示%@" = "Show %@";
 "显示控制条" = "Show Controls";
@@ -140,7 +139,6 @@
 "当前麦克风：%@" = "Current microphone: %@";
 "退出 %@" = "Quit %@";
 "设置…" = "Settings…";
-"偏好设置…" = "Preferences…";
 "设置" = "Settings";
 "打开项目、恢复录制与设置保存位置" = "Open projects, recover recordings, and configure save locations";
 "拖动中部移动；拖动两端调整时长" = "Drag the center to move; drag either edge to resize";
@@ -313,10 +311,10 @@
 "默认采集 macOS 系统中各应用程序发出的声音与媒体音频。" = "Capture audio and media playback from macOS apps by default.";
 "默认预览画质" = "Default Preview Quality";
 "预览画质" = "Preview Quality";
-"清晰预览" = "Clear Preview";
+"流畅预览" = "Smooth Preview";
 "播放更流畅" = "Smoother playback";
 "保留素材细节" = "Preserves source detail";
-"清晰预览更流畅，完整分辨率保留细节；导出画质不受影响。" = "Clear Preview favors smooth playback; Full Resolution preserves detail. Export quality stays the same.";
+"流畅预览优先播放性能，完整分辨率保留素材细节；导出画质不受影响。" = "Smooth Preview favors smooth playback; Full Resolution preserves detail. Export quality stays the same.";
 
 /* Inspector navigation and background navigation values are passed as String. */
 "画面" = "Canvas";
@@ -350,7 +348,6 @@
 "切换为流畅预览" = "Switch to Smooth preview";
 "切换为完整预览" = "Switch to Full preview";
 "清晰" = "Clear";
-"切换为清晰预览" = "Switch to Clear preview";
 "圆形" = "Circle";
 "圆角方形" = "Rounded Square";
 "画面比例" = "Source Aspect";
@@ -650,16 +647,15 @@
 "完成以下授权，开始录制" = "Allow the following permissions to start recording";
 "返回后自动检查" = "Checked automatically when you return";
 "摄像头和麦克风在启用时再授权" = "Camera and microphone permissions are requested when enabled";
-"打开设置" = "Open Settings";
+"前往系统设置" = "Open System Settings";
 "进入 MacFlow" = "Enter MacFlow";
 "找不到 MacFlow？" = "Can’t find MacFlow?";
 "把图标拖入“%@”列表，再打开开关。" = "Drag the icon into the “%@” list, then turn it on.";
 "录制屏幕、窗口或区域" = "Record a screen, window, or area";
-"首次使用引导…" = "First-Use Guide…";
 "丝滑录屏" = "Smooth Screen Recording";
 "MacFlow 启动动画，按 Esc 跳过" = "MacFlow introduction. Press Escape to skip";
 
-"首次使用引导" = "First-Use Guide";
+"使用引导" = "Tour";
 
 "重看启动动画与授权流程" = "Replay the introduction and permission setup";
 
@@ -1159,10 +1155,8 @@
 "开发版不会替换正式版；发布后的 MacFlow 才会连接 GitHub 更新源。" = "Development builds use separate settings and permissions. MacFlow release builds will use GitHub updates.";
 "每天自动检查 GitHub Release；发现新版后可直接下载、替换并重新打开。" = "Check GitHub Releases daily. Available updates can be downloaded, installed and reopened.";
 "自动检查已关闭；仍可随时手动检查并直接安装新版。" = "Automatic checks are off. You can check manually and install an update at any time.";
-"在访达中显示" = "Show in Finder";
 "在访达中显示%@" = "Show %@ in Finder";
-"前往授权" = "Authorize…";
-"前往授权：%@" = "Authorize %@…";
+"前往系统设置：%@" = "Open System Settings: %@";
 "录制所需权限已就绪" = "Permissions Ready";
 "还有权限需要处理" = "Action Required";
 "屏幕录制与辅助功能均已授权；摄像头和麦克风会在需要时询问。" = "Screen recording and accessibility are authorized; camera and microphone will prompt when needed.";
@@ -1265,7 +1259,6 @@
 "更改位置…" = "Change Location…";
 "继续上次项目" = "Resume Last Project";
 "恢复中断录制" = "Recover Interrupted Recording";
-"打开录屏权限设置" = "Open Screen Recording Settings";
 "隐藏桌面文件" = "Hide Desktop Files";
 "隐藏 Dock" = "Hide Dock";
 "保存与录制配置" = "Save and Recording Options";
@@ -1408,8 +1401,12 @@
 "录制文件没有可播放的视频轨道，已保留临时项目供恢复。" = "The recording has no playable video track. The temporary project has been kept for recovery.";
 "时间线尚未准备完成，暂时无法导出选区。" = "Wait for the timeline to load before exporting a selection.";
 "请先选择一个或多个主片段，再按 ⌥X 导出选区。" = "Select one or more video clips, then press ⌥X to export the selection.";
+"多选了不相邻的主片段，仅支持导出连续选区" = "Non-contiguous clips are selected; only a continuous selection can be exported.";
+"导出整条时间线作品" = "Export the full timeline project";
+"仅导出当前选中的连续主片段区间" = "Export only the selected continuous clip range";
+"请先在时间线选择至少一个主片段" = "Select at least one video clip in the timeline first";
 "保存项目失败：%@" = "Could not save the project: %@";
-"导出源文件失败：%@" = "Could not export source files: %@";
+"导出项目源文件失败：%@" = "Could not export project source files: %@";
 "替换摄像头文件失败：%@" = "Could not replace the camera file: %@";
 "无法设置项目保存位置：%@" = "Could not change the project folder: %@";
 "打开新项目前无法安全保存当前项目：%@" = "Could not save the current project before opening another: %@";
@@ -1935,7 +1932,7 @@
 "全局录制快捷键" = "Global Recording Shortcut";
 "点击后按下带修饰键的组合；按 Esc 取消录入。" = "Click, then press a shortcut with a modifier. Press Esc to cancel.";
 "按下快捷键…" = "Press a shortcut…";
-"恢复 Ctrl+R 默认快捷键" = "Restore the default Ctrl+R shortcut";
+"恢复 ⌃R 默认快捷键" = "Restore the default ⌃R shortcut";
 "全局生效 · 再按一次停止录制" = "Works globally · Press again to stop recording";
 "快捷键未注册，可能与其他应用冲突。" = "Shortcut not registered; it may conflict with another app.";
 "更换录制目标" = "Change recording target";
@@ -1966,10 +1963,7 @@
 "收起控制条" = "Hide recorder bar";
 "收起控制条（可从菜单栏重新打开）" = "Hide recorder bar (reopen from the menu bar)";
 "系统声" = "Audio";
-"项目" = "Projects";
 "更多" = "More";
-"最近项目" = "Recent Projects";
-"暂无最近项目" = "No recent projects";
 "单击此屏幕任意位置也可直接开始录制" = "Click anywhere on this display to start recording";
 "单击此屏幕开始录制" = "Click this display to start recording";
 "在任意屏幕拖动选择区域" = "Drag on any display to select an area";
@@ -2040,9 +2034,7 @@
 "没有找到与“%@”相关的项目" = "No projects matching “%@”";
 "已编辑" = "Edited";
 "更多操作" = "More Actions";
-"打开项目" = "Open Project";
 "重命名…" = "Rename…";
-"重命名项目" = "Rename Project";
 "修改后会同步更新项目标题与项目包名称。" = "Updates both the project title and package filename.";
 "重命名" = "Rename";
 "重命名失败：%@" = "Failed to rename: %@";
@@ -2069,7 +2061,6 @@
 "恢复画布背景" = "Restore Canvas Background";
 "关闭无背景，恢复画布背景" = "Turn off No Background and restore canvas background";
 "无背景 · 原画直出（不套背景、边距与样机）" = "No Background · Direct Video (no background, padding, or mockup)";
-"已开启" = "On";
 "未开启" = "Off";
 "缩放控制" = "Zoom Controls";
 "启用当前视频缩放" = "Enable Zoom for This Video";
@@ -2084,8 +2075,6 @@
 "当前录制中没有可生成自动缩放的鼠标点击位置。" = "No recorded pointer clicks available to generate automatic zooms.";
 "%d 个内容 · 生效中" = "%d items · Active";
 "%d 个内容 · 已停用" = "%d items · Bypassed";
-"显示" = "Show";
-"隐藏" = "Hide";
 "停用“%@”效果（保留片段）" = "Bypass “%@” effects (keep clips)";
 "重新启用“%@”效果" = "Re-enable “%@” effects";
 "停用“%@”效果" = "Disable “%@” effects";

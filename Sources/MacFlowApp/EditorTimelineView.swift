@@ -200,15 +200,6 @@ enum EditorTimelineScrollWheelPolicy {
     }
 }
 
-enum EditorTimelineRangeCreationPolicy {
-    static let minimumHorizontalDrag: CGFloat = 4
-
-    static func shouldCommit(horizontalTranslation: CGFloat) -> Bool {
-        horizontalTranslation.isFinite
-            && abs(horizontalTranslation) >= minimumHorizontalDrag
-    }
-}
-
 struct EditorTimelineRulerTick: Equatable {
     let time: TimeInterval
     let isMajor: Bool
@@ -811,6 +802,7 @@ enum EditorTimelineWaveformLoader {
 struct EditorTimelineView: View {
     let context: EditorSessionContext
     @ObservedObject var editorStore: EditorStore
+    @ObservedObject var liveInteractionUpdates: EditorInteractionUpdates
     @ObservedObject var mediaSession: EditorMediaSession
     @ObservedObject var playbackController: EditorPlaybackController
     let isCameraSyncEditing: Bool
@@ -820,7 +812,6 @@ struct EditorTimelineView: View {
     let panelHeight: CGFloat
     let layout: EditorWorkspaceLayout
     let onPreferredHeightChange: (CGFloat, Bool) -> Void
-    let isLayoutTransitioning: Bool
     @Binding var visibleTracks: EditorTimelineTrackVisibility
     @Binding var selectedPrimarySegmentIDs: Set<UUID>
     let onError: (String) -> Void
@@ -839,7 +830,7 @@ struct EditorTimelineView: View {
     @AppStorage("editor.timeline.labelsCollapsed") var timelineLabelsCollapsed = false
     @State var timelineHoverLocation = EditorTimelineHoverLocation()
     // Only an explicit Option-cut target needs to update the ruler's controls.
-    @State var hoveredTimelineCutPoint: CGPoint?
+    @State var cutHoverPoint = EditorTimelineHoverPoint()
     @State var timelineZoomInputCoalescer = EditorTimelineZoomInputCoalescer()
     @State var isOptionHeld = false
     @State var modifierFlagsMonitor: Any?
@@ -865,7 +856,7 @@ struct EditorTimelineView: View {
     @AppStorage("editorTimelineSnappingEnabled") var isSnappingEnabled = false
     @State var manualZoomDragStart: TimeInterval?
     @State var manualZoomDragEnd: TimeInterval?
-    @State var hoveredZoomTrackLocation: CGPoint?
+    @State var zoomHoverPoint = EditorTimelineHoverPoint()
     @State var hoveredZoomID: UUID?
     @State var zoomGestureOrigin: ZoomAnimationClip?
     @State var zoomTrackDrag: ZoomTrackDrag?
@@ -873,16 +864,18 @@ struct EditorTimelineView: View {
     @State var motionGestureOrigin: EditorMotionTimelineGestureOrigin?
     @State var motionTrackDrag: MotionTrackDrag?
     @State var motionCreateDrag: MotionCreateDragState?
-    @State var motionTrackHover: [EditorMotionTimelineTrack: CGPoint] = [:]
+    @State var screenMotionHoverPoint = EditorTimelineHoverPoint()
+    @State var cameraMotionHoverPoint = EditorTimelineHoverPoint()
     @State var hoveredOverlaySelection: EditorSelection?
     @State var overlayTimelineDrag: EditorOverlayTimelineDrag?
     @State var overlayCreateStart: TimeInterval?
     @State var overlayCreateRange: ClosedRange<TimeInterval>?
     @State var timelineInteractionID: UUID?
-    @State var emptyClickClearsSelection = false
     @StateObject var timelineSnap = EditorTimelineMagneticSnap()
     @State var gestureOwnership = EditorTimelineGestureOwnership()
     @State var deleteKeyMonitor: Any?
+    @State var keyboardContext = EditorTimelineKeyboardContext.workspace
+    @State var overlayCreateRowOffset: CGFloat = 10
     @State var clipboardContextTime: TimeInterval?
     @State var clipPasteTask: Task<Void, Never>?
     @State var systemWaveform: EditorTimelineWaveformData?
@@ -902,13 +895,12 @@ struct EditorTimelineView: View {
         visibleTracks: Binding<EditorTimelineTrackVisibility>,
         selectedPrimarySegmentIDs: Binding<Set<UUID>>,
         onError: @escaping (String) -> Void,
-        isLayoutTransitioning: Bool = false,
         onPreferredHeightChange: @escaping (CGFloat, Bool) -> Void = { _, _ in }
     ) {
         self.context = context
-        self.isLayoutTransitioning = isLayoutTransitioning
         _usesWaveformClips = State(initialValue: UserDefaults.standard.bool(forKey: "cn.laogou.macflow.editor.waveform-clips"))
         _editorStore = ObservedObject(wrappedValue: editorStore)
+        _liveInteractionUpdates = ObservedObject(wrappedValue: editorStore.timelineInteractionUpdates)
         _mediaSession = ObservedObject(wrappedValue: mediaSession)
         _playbackController = ObservedObject(wrappedValue: playbackController)
         self.isCameraSyncEditing = isCameraSyncEditing
@@ -1108,7 +1100,6 @@ struct EditorTimelineView: View {
 
                     ScrollView(.horizontal, showsIndicators: false) {
                         timelineCanvas(width: contentWidth, duration: duration)
-                            .allowsHitTesting(!isLayoutTransitioning)
                             .background {
                                 TimelineScrollViewBridge(
                                     playbackController: playbackController
@@ -1161,7 +1152,7 @@ struct EditorTimelineView: View {
                 )
                 .opacity(timelineZoom > 1.01 ? 1 : 0)
                 .allowsHitTesting(timelineZoom > 1.01)
-                .animation(.easeOut(duration: 0.2), value: timelineZoom > 1.01)
+                .animation(SpringMotion.crossfade, value: timelineZoom > 1.01)
                 .accessibilityHidden(timelineZoom <= 1.01)
                 .accessibilityLabel("时间线总览")
                 .accessibilityValue(
@@ -1173,7 +1164,7 @@ struct EditorTimelineView: View {
 
         }
         }
-        .animation(EditorSwapTiming.layout, value: timelineLabelsCollapsed)
+        .animation(SpringMotion.layout, value: timelineLabelsCollapsed)
         .frame(height: timelineHeight)
         .onChange(of: preferredPanelHeight, initial: true) { _, height in
             // Live window resizing must follow the pointer, without repeatedly

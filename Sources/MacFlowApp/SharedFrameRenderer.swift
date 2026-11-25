@@ -223,21 +223,11 @@ enum SharedFrameRenderer {
                 let cameraBlur = scene.stickerBackdrop.cameraBlur
                 var stickerBackdrop = compositeBeforeCamera ?? result
                 if baseBlur > 0.01 {
-                    stickerBackdrop = stickerBackdrop.clampedToExtent()
-                        .applyingFilter(
-                            "CIGaussianBlur",
-                            parameters: [kCIInputRadiusKey: baseBlur]
-                        )
-                        .cropped(to: canvasRect)
+                    stickerBackdrop = SharedGaussianBlur.apply(stickerBackdrop, radius: baseBlur, bounds: canvasRect)
                 }
                 if var cameraLayer = visibleCameraLayer {
                     if cameraBlur > 0.01 {
-                        cameraLayer = cameraLayer.clampedToExtent()
-                            .applyingFilter(
-                                "CIGaussianBlur",
-                                parameters: [kCIInputRadiusKey: cameraBlur]
-                            )
-                            .cropped(to: canvasRect)
+                        cameraLayer = SharedGaussianBlur.apply(cameraLayer, radius: cameraBlur, bounds: canvasRect)
                     }
                     stickerBackdrop = cameraLayer
                         .composited(over: stickerBackdrop)
@@ -348,16 +338,7 @@ enum SharedFrameRenderer {
         if blurRadius > 0.01 {
             // Only the intentionally defocused branch uses a bounded working
             // raster. The clear region still samples the original full image.
-            let blurScale = min(1, 1600 / max(canvasRect.width, canvasRect.height))
-            let working = base.transformed(by: CGAffineTransform(scaleX: blurScale, y: blurScale))
-            // Feather is coverage: original pixels inside the solid lines,
-            // one linear transition to the fixed defocused image at the dashed
-            // lines. Applying the same ramp to both radius and coverage made
-            // the former effect quadratic and disconnected from its guides.
-            outside = working.clampedToExtent().applyingFilter("CIGaussianBlur",
-                parameters: [kCIInputRadiusKey: blurRadius * blurScale])
-            outside = outside.transformed(by: CGAffineTransform(scaleX: 1 / blurScale, y: 1 / blurScale))
-                .cropped(to: canvasRect)
+            outside = SharedGaussianBlur.apply(base, radius: blurRadius, bounds: canvasRect)
         }
         if focus.effect.dimming > 0 {
             outside = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: focus.effect.dimming))
@@ -863,17 +844,16 @@ enum SharedFrameRenderer {
             } else {
                 shadowMask = alphaMask(projectedLayer)
             }
-            let translatedShadow = shadowMask
+            let unblurredShadow = shadowMask
                 .transformed(
                     by: CGAffineTransform(
                         translationX: shadow.offset.x,
                         y: -shadow.offset.y
                     )
                 )
-                .applyingFilter(
-                    "CIGaussianBlur",
-                    parameters: [kCIInputRadiusKey: shadow.radius]
-                )
+
+            let translatedShadow = SharedGaussianBlur.apply(unblurredShadow, radius: shadow.radius,
+                bounds: canvasRect, clampsEdges: false)
             let shadowLayer = coloredLayer(
                 color: CIColor(shadow.color, alpha: shadow.opacity),
                 mask: translatedShadow,
@@ -1198,17 +1178,16 @@ enum SharedFrameRenderer {
         var cameraLayer = transparent
 
         if let shadow = scene.shadow, shadow.opacity > 0 {
-            let shadowMask = borderOuterMask
+            let unblurredShadow = borderOuterMask
                 .transformed(
                     by: CGAffineTransform(
                         translationX: shadow.offset.x,
                         y: -shadow.offset.y
                     )
                 )
-                .applyingFilter(
-                    "CIGaussianBlur",
-                    parameters: [kCIInputRadiusKey: shadow.radius]
-                )
+
+            let shadowMask = SharedGaussianBlur.apply(unblurredShadow, radius: shadow.radius,
+                bounds: canvasRect, clampsEdges: false)
             cameraLayer = coloredLayer(
                 color: CIColor(shadow.color, alpha: shadow.opacity),
                 mask: shadowMask,
@@ -2039,13 +2018,7 @@ enum SharedFrameRenderer {
                 )
                 .cropped(to: canvasRect)
             if scene.blurRadius > 0 {
-                background = background
-                    .clampedToExtent()
-                    .applyingFilter(
-                        "CIGaussianBlur",
-                        parameters: [kCIInputRadiusKey: scene.blurRadius]
-                    )
-                    .cropped(to: canvasRect)
+                background = SharedGaussianBlur.apply(background, radius: scene.blurRadius, bounds: canvasRect)
             }
             return background
         }

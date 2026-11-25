@@ -4,7 +4,7 @@ import RecorderCore
 import ScreenCaptureKit
 import SwiftUI
 
-final class CaptureAreaSelectionView: NSView {
+final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
     var onComplete: ((NormalizedRect?) -> Void)?
     /// Publishes or invalidates the region draft as the user edits the selection.
     var onSelectionChanged: ((NormalizedRect?) -> Void)?
@@ -20,6 +20,8 @@ final class CaptureAreaSelectionView: NSView {
     func clearSelection() {
         stopSizeTransition()
         selectionRect = nil
+        selectionBeforeCreation = nil
+        pendingSizeField = nil
         dragOperation = nil
         updateSelectionUI()
         needsLayout = true
@@ -71,6 +73,7 @@ final class CaptureAreaSelectionView: NSView {
         dragOperation = nil
         selectedPreset = .free
         dimensionLinkEnabled = false
+        lockedAspectRatio = nil
         selectionRect = rect
         updatePresetButtons()
         updateDimensionLink()
@@ -85,7 +88,7 @@ final class CaptureAreaSelectionView: NSView {
         ).constrained()
     }
 
-    private enum AspectPreset: Int, CaseIterable {
+    enum AspectPreset: Int, CaseIterable {
         case free
         case landscape16x9
         case landscape4x3
@@ -138,8 +141,8 @@ final class CaptureAreaSelectionView: NSView {
     private let heightCaption = NSTextField(labelWithString: appLocalized("高"))
     /// Width and height read as one value inside a single pill.
     private let sizeWell = NSView()
-    private let widthField = VerticallyCenteredTextField()
-    private let heightField = VerticallyCenteredTextField()
+    let widthField = VerticallyCenteredTextField()
+    let heightField = VerticallyCenteredTextField()
     private lazy var dimensionLinkButton = AreaDimensionLinkButton(
         target: self,
         action: #selector(toggleDimensionLink(_:))
@@ -207,10 +210,14 @@ final class CaptureAreaSelectionView: NSView {
         }
     }
 
-    private var selectedPreset: AspectPreset = .free
-    private var dimensionLinkEnabled = false
+    var selectedPreset: AspectPreset = .free
+    var dimensionLinkEnabled = false
+    var lockedAspectRatio: CGFloat?
+    private var selectionBeforeCreation: CGRect?
+    var pendingSizeField: NSTextField?
+    var isApplyingManualSize = false
     private var dragOperation: DragOperation?
-    private var selectionRect: CGRect?
+    var selectionRect: CGRect?
     private var presentedSelectionRect: CGRect?
     private var presentedControlCardFrame: CGRect?
     private let sizeTransition = CaptureAreaSelectionMotion()
@@ -337,6 +344,7 @@ final class CaptureAreaSelectionView: NSView {
             field.layer?.borderWidth = 1
             field.layer?.borderColor = captureSelectionInkNSColor.withAlphaComponent(0.08).cgColor
             field.focusRingType = .none
+            field.delegate = self
             field.target = self
             field.action = #selector(applyManualSize(_:))
             controlCard.addSubview(field)
@@ -464,6 +472,8 @@ final class CaptureAreaSelectionView: NSView {
         let hadDraft = selectionRect != nil || dragOperation != nil
         stopSizeTransition()
         selectionRect = nil
+        selectionBeforeCreation = nil
+        pendingSizeField = nil
         dragOperation = nil
         if hadDraft { onSelectionChanged?(nil) }
         updateSelectionUI()
@@ -543,13 +553,13 @@ final class CaptureAreaSelectionView: NSView {
         )
     }
 
-    private func refreshControlHover() {
+    func refreshControlHover() {
         for case let button as CaptureSelectionNativeButton in controlCard.subviews {
             button.refreshCapturePointerState()
         }
     }
 
-    private func stopSizeTransition(adoptingVisibleSelection: Bool = false) {
+    func stopSizeTransition(adoptingVisibleSelection: Bool = false) {
         sizeTransition.stop()
         if adoptingVisibleSelection, let presentedSelectionRect {
             selectionRect = presentedSelectionRect.integral
@@ -560,7 +570,7 @@ final class CaptureAreaSelectionView: NSView {
         needsDisplay = true
     }
 
-    private func transitionSelection(to target: CGRect, updateFields: Bool = true) {
+    func transitionSelection(to target: CGRect, updateFields: Bool = true) {
         let start = visibleSelectionRect
         let cardStart = controlCard.frame
         stopSizeTransition()
@@ -617,12 +627,30 @@ final class CaptureAreaSelectionView: NSView {
     override func mouseDown(with event: NSEvent) {
         guard acceptsSelectionInput else { return }
         let point = convert(event.locationInWindow, from: nil)
-        guard controlCard.isHidden || !controlCardTransition.visibleFrame(of: controlCard).contains(point) else { return }
+        guard controlCard.isHidden || !controlCardTransition.visibleFrame(of: controlCard).contains(point) else {
+            let cardPoint = convert(point, to: controlCard)
+            let insideSizeInput = [widthField, heightField].contains { $0.frame.contains(cardPoint) }
+            if !insideSizeInput {
+                let hadActiveField = activeSizeFieldEditor() != nil
+                window?.makeKey()
+                window?.makeFirstResponder(self)
+                if !hadActiveField, pendingSizeField != nil || changedSizeFieldFromSelection() != nil {
+                    _ = commitPendingSizeInput(force: true)
+                }
+            }
+            return
+        }
 
-        onInteractionBegan?()
-        stopSizeTransition(adoptingVisibleSelection: true)
+        let previousSelection = selectionRect
+        let hadActiveField = activeSizeFieldEditor() != nil
         window?.makeKey()
         window?.makeFirstResponder(self)
+        if !hadActiveField, pendingSizeField != nil || changedSizeFieldFromSelection() != nil {
+            _ = commitPendingSizeInput(force: true)
+        }
+        let didCommitManualSize = selectionRect != previousSelection
+        onInteractionBegan?()
+        stopSizeTransition(adoptingVisibleSelection: !didCommitManualSize)
 
         switch hitRegion(at: point) {
         case .resize(let handle):
@@ -635,8 +663,7 @@ final class CaptureAreaSelectionView: NSView {
                 y: point.y - selectionRect.minY
             ))
         case .create:
-            if selectionRect != nil { onSelectionChanged?(nil) }
-            selectionRect = nil
+            selectionBeforeCreation = selectionRect
             dragOperation = .create(anchor: point)
         case .controls: return
         }
@@ -650,11 +677,10 @@ final class CaptureAreaSelectionView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         switch dragOperation {
         case .create(let anchor):
-            selectionRect = selectionRect(
-                from: anchor,
-                to: point,
-                constrainedAspect: selectedAspectRatio
-            )
+            let candidate = selectionRect(from: anchor, to: point,
+                constrainedAspect: selectedAspectRatio)
+            selectionRect = candidate.width >= 24 && candidate.height >= 24
+                ? candidate : selectionBeforeCreation
         case .move(let offset):
             guard let selectionRect else { return }
             let origin = CGPoint(
@@ -672,7 +698,10 @@ final class CaptureAreaSelectionView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         guard acceptsSelectionInput else { return }
-        defer { cursorFeedback.refresh(allowOutside: true) }
+        defer {
+            cursorFeedback.refresh(allowOutside: true)
+            selectionBeforeCreation = nil
+        }
         dragOperation = nil
         guard let rect = selectionRect, rect.width >= 24, rect.height >= 24 else {
             selectionRect = nil
@@ -710,239 +739,19 @@ final class CaptureAreaSelectionView: NSView {
         }
     }
 
-    @objc private func changeAspectPreset(_ sender: AreaPresetButton) {
-        guard let preset = AspectPreset(rawValue: sender.tag) else { return }
-        guard preset != selectedPreset else {
-            refreshControlHover()
-            return
-        }
-        selectedPreset = preset
-        dimensionLinkEnabled = preset.ratio != nil
-        updatePresetButtons()
-        updateDimensionLink()
-        if let aspect = preset.ratio {
-            // 已有选区时保持其中心只改比例，避免整个选区跳走；
-            // 还没有选区时按可用区域中心生成一个。
-            let target = selectionRect.map { existing in
-                aspectRect(aspect, preservingCenter: existing)
-            } ?? centeredSelectionRect(aspect: aspect)
-            transitionSelection(to: target)
-        } else {
-            needsLayout = true
-            layoutSubtreeIfNeeded()
-        }
-    }
-
-    /// Rebuilds the selection at the requested aspect ratio while keeping the
-    /// current selection's center fixed (area preserved, then clamped to the
-    /// screen bounds). Clamping uses the full bounds — not the "usable" area,
-    /// which depends on the toolbar position that itself follows the selection.
-    private func aspectRect(_ aspect: CGFloat, preservingCenter selection: CGRect) -> CGRect {
-        let center = CGPoint(x: selection.midX, y: selection.midY)
-        var width = sqrt(selection.width * selection.height * aspect)
-        var height = width / aspect
-        let maxWidth = bounds.width - 16
-        let maxHeight = bounds.height - 16
-        if width > maxWidth {
-            width = maxWidth
-            height = width / aspect
-        }
-        if height > maxHeight {
-            height = maxHeight
-            width = height * aspect
-        }
-        return CGRect(
-            x: min(max(center.x - width / 2, bounds.minX + 8), bounds.maxX - width - 8),
-            y: min(max(center.y - height / 2, bounds.minY + 8), bounds.maxY - height - 8),
-            width: width,
-            height: height
-        ).integral
-    }
-
-    @objc private func toggleDimensionLink(_ sender: Any?) {
-        dimensionLinkEnabled.toggle()
-        updateDimensionLink()
-    }
-
-    @objc private func applyManualSize(_ sender: Any?) {
-        guard let typedWidth = Int(widthField.stringValue),
-              let typedHeight = Int(heightField.stringValue),
-              typedWidth >= 64,
-              typedHeight >= 64 else {
-            NSSound.beep()
-            return
-        }
-
-        var pixelWidth = typedWidth
-        var pixelHeight = typedHeight
-        if dimensionLinkEnabled, let aspect = selectedAspectRatio {
-            pixelHeight = max(Int((CGFloat(pixelWidth) / aspect).rounded()), 64)
-            heightField.stringValue = String(pixelHeight)
-        } else {
-            selectedPreset = .free
-            updatePresetButtons()
-        }
-
-        pixelWidth = max(pixelWidth / 2 * 2, 64)
-        pixelHeight = max(pixelHeight / 2 * 2, 64)
-        let scale = max(window?.backingScaleFactor ?? 1, 1)
-        let size = CGSize(
-            width: CGFloat(pixelWidth) / scale,
-            height: CGFloat(pixelHeight) / scale
-        )
-        guard size.width <= bounds.width, size.height <= bounds.height else {
-            NSSound.beep()
-            return
-        }
-
-        let preferredCenter = selectionRect.map {
-            CGPoint(x: $0.midX, y: $0.midY)
-        } ?? usableSelectionBounds.center
-        let origin = CGPoint(
-            x: min(max(preferredCenter.x - size.width / 2, bounds.minX), bounds.maxX - size.width),
-            y: min(max(preferredCenter.y - size.height / 2, bounds.minY), bounds.maxY - size.height)
-        )
-        transitionSelection(to: CGRect(origin: origin, size: size), updateFields: false)
-    }
-
-    @objc private func confirmSelection(_ sender: Any?) {
-        stopSizeTransition()
-        guard let rect = selectionRect,
-              rect.width >= 24,
-              rect.height >= 24,
-              bounds.width > 0,
-              bounds.height > 0 else {
-            NSSound.beep()
-            return
-        }
-        onComplete?(NormalizedRect(
-            x: rect.minX / bounds.width,
-            y: 1 - rect.maxY / bounds.height,
-            width: rect.width / bounds.width,
-            height: rect.height / bounds.height
-        ))
-    }
-
-    @objc private func cancelSelection(_ sender: Any?) {
-        onComplete?(nil)
-    }
-
-    private var selectedAspectRatio: CGFloat? { selectedPreset.ratio }
-
-    private var usableSelectionBounds: CGRect {
-        bounds.insetBy(dx: 24 * interfaceScale, dy: 24 * interfaceScale)
-    }
-
-    private func centeredSelectionRect(aspect: CGFloat) -> CGRect {
-        let usable = usableSelectionBounds
-        var width = usable.width * 0.72
-        var height = width / aspect
-        if height > usable.height * 0.78 {
-            height = usable.height * 0.78
-            width = height * aspect
-        }
-        return CGRect(
-            x: usable.midX - width / 2,
-            y: usable.midY - height / 2,
-            width: width,
-            height: height
-        ).integral
-    }
-
-    private func selectionRect(
-        from anchor: CGPoint,
-        to point: CGPoint,
-        constrainedAspect: CGFloat?
-    ) -> CGRect {
-        let horizontalDirection: CGFloat = point.x >= anchor.x ? 1 : -1
-        let verticalDirection: CGFloat = point.y >= anchor.y ? 1 : -1
-        let maximumWidth = horizontalDirection > 0
-            ? bounds.maxX - anchor.x : anchor.x - bounds.minX
-        let maximumHeight = verticalDirection > 0
-            ? bounds.maxY - anchor.y : anchor.y - bounds.minY
-        var width = min(abs(point.x - anchor.x), maximumWidth)
-        var height = min(abs(point.y - anchor.y), maximumHeight)
-
-        if let aspect = constrainedAspect, width > 0, height > 0 {
-            if width / height > aspect {
-                height = width / aspect
-            } else {
-                width = height * aspect
-            }
-            if width > maximumWidth {
-                width = maximumWidth
-                height = width / aspect
-            }
-            if height > maximumHeight {
-                height = maximumHeight
-                width = height * aspect
-            }
-        }
-
-        return CGRect(
-            x: horizontalDirection > 0 ? anchor.x : anchor.x - width,
-            y: verticalDirection > 0 ? anchor.y : anchor.y - height,
-            width: width,
-            height: height
-        ).integral
-    }
-
-    private func resizedRect(
-        _ original: CGRect,
-        handle: CaptureAreaResizeHandle,
-        to point: CGPoint
-    ) -> CGRect {
-        if handle.isCorner {
-            let anchor: CGPoint
-            switch handle {
-            case .bottomLeft: anchor = CGPoint(x: original.maxX, y: original.maxY)
-            case .bottomRight: anchor = CGPoint(x: original.minX, y: original.maxY)
-            case .topLeft: anchor = CGPoint(x: original.maxX, y: original.minY)
-            case .topRight: anchor = CGPoint(x: original.minX, y: original.minY)
-            default: return original
-            }
-            // 角手柄的比例约束跟随当前预设：预设模式保持比例（拖角等比），
-            // “自由”模式自由缩放（不受原选区比例限制）。
-            return selectionRect(
-                from: anchor,
-                to: point,
-                constrainedAspect: selectedPreset.ratio
-            )
-        }
-
-        var result = original
-        switch handle {
-        case .left:
-            let newMinX = min(max(point.x, bounds.minX), original.maxX - 24)
-            result.origin.x = newMinX
-            result.size.width = original.maxX - newMinX
-        case .right:
-            result.size.width = min(max(point.x - original.minX, 24), bounds.maxX - original.minX)
-        case .bottom:
-            let newMinY = min(max(point.y, bounds.minY), original.maxY - 24)
-            result.origin.y = newMinY
-            result.size.height = original.maxY - newMinY
-        case .top:
-            result.size.height = min(max(point.y - original.minY, 24), bounds.maxY - original.minY)
-        default:
-            break
-        }
-        return result.integral
-    }
-
-    private func updatePresetButtons() {
+    func updatePresetButtons() {
         presetButtons.forEach { button in
             button.setSelected(button.tag == selectedPreset.rawValue)
         }
     }
 
-    private func updateDimensionLink() {
+    func updateDimensionLink() {
         dimensionLinkButton.setLinked(dimensionLinkEnabled)
         dimensionLinkButton.toolTip = appLocalized(dimensionLinkEnabled ? "宽高比例已锁定" : "宽高比例未锁定")
     }
 
     private func updateSelectionUI(updateFields: Bool = true) {
-        if updateFields {
+        if updateFields && pendingSizeField == nil && activeSizeFieldEditor() == nil {
             if let selectionRect {
                 let scale = max(window?.backingScaleFactor ?? 1, 1)
                 widthField.stringValue = String(Int((selectionRect.width * scale).rounded()))
@@ -1030,12 +839,10 @@ final class CaptureAreaSelectionView: NSView {
             ]
         )
         let textSize = string.size()
-        let badge = CGRect(
-            x: selectionRect.midX - textSize.width / 2 - 14 * scale,
-            y: selectionRect.midY - 16 * scale,
-            width: textSize.width + 28 * scale,
-            height: 32 * scale
-        )
+        guard let badge = CaptureAreaSelectionLayout.sizeBadgeFrame(
+            for: selectionRect, size: CGSize(width: textSize.width + 28 * scale, height: 32 * scale),
+            in: controlsAvailableBounds, controls: controlCard.isHidden ? nil : controlCard.frame,
+            scale: scale) else { return }
         NSColor.black.withAlphaComponent(0.78).setFill()
         NSBezierPath(roundedRect: badge, xRadius: 9 * scale, yRadius: 9 * scale).fill()
         string.draw(at: CGPoint(
@@ -1080,7 +887,7 @@ final class CaptureAreaSelectionView: NSView {
         return local.isEmpty || local.isNull ? bounds : local
     }
 
-    private var interfaceScale: CGFloat {
+    var interfaceScale: CGFloat {
         min(1, max(0.1, min((bounds.width - 24) / 830, (bounds.height - 24) / 76)))
     }
 }

@@ -7,6 +7,7 @@ import SwiftUI
 final class RecorderPopoverPresenter {
     static let shared = RecorderPopoverPresenter()
     private var panel: RecorderConfigurationPanel?
+    private let visibilityTransition = WindowVisibilityTransition()
     private var identifier: String?
     var isPresented: Bool { panel != nil }
     private var localMonitor: Any?
@@ -65,8 +66,8 @@ final class RecorderPopoverPresenter {
         self.panel = panel
         identifier = id
         owner.addChildWindow(panel, ordered: .above)
-        panel.makeKeyAndOrderFront(nil)
-        animateRecorderOverlayIn(panel)
+        visibilityTransition.present(panel)
+        panel.makeKey()
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self, weak panel] event in
             if event.type == .keyDown, event.keyCode == 53 { self?.dismiss(); return nil }
             if event.type != .keyDown {
@@ -110,7 +111,7 @@ final class RecorderPopoverPresenter {
         return (y, fittedHeight)
     }
 
-    func dismiss() {
+    func dismiss(animated: Bool = true) {
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
         localMonitor = nil; globalMonitor = nil
@@ -118,16 +119,18 @@ final class RecorderPopoverPresenter {
         let current = panel
         panel = nil; identifier = nil
         if let current { current.parent?.removeChildWindow(current) }
-        current?.orderOut(nil)
-        current?.contentViewController = nil
-        current?.close()
+        guard let current else { return }
+        visibilityTransition.hide(current, reduceMotion: !animated || SpringMotion.reducesMotion) {
+            current.contentViewController = nil
+            current.close()
+        }
     }
 
     /// Finish the triggering mouse-up and dispose of its hosting tree before
     /// handing focus to an open panel or changing the app's workspace phase.
     func dismissAndPerform(_ action: @escaping @MainActor () -> Void) {
         let owner = panel?.parent
-        dismiss()
+        dismiss(animated: false)
         DispatchQueue.main.async {
             NSApp.activate(ignoringOtherApps: true)
             if owner?.isVisible == true { owner?.makeKeyAndOrderFront(nil) }
@@ -164,7 +167,7 @@ private struct RecorderPopoverViewport: View {
     }
 }
 
-private final class RecorderConfigurationPanel: NSPanel {
+final class RecorderConfigurationPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 }
@@ -252,8 +255,8 @@ struct RecorderPopoverSurface<Content: View>: View {
             .font(.appUI(size: 13))
             // The panel fades in; its content settles a few points behind it.
             .opacity(arrived ? 1 : 0)
-            .offset(y: arrived || RecorderMotion.reduces ? 0 : -6)
-            .onAppear { withAnimation(RecorderMotion.settle) { arrived = true } }
+            .offset(y: arrived || SpringMotion.reducesMotion ? 0 : -6)
+            .onAppear { withAnimation(SpringMotion.layout) { arrived = true } }
     }
 }
 
@@ -299,8 +302,8 @@ struct RecorderChoiceRow: View {
         .buttonStyle(RecorderPlainPressButtonStyle(cornerRadius: 10))
         .appButtonKeyboardFocus(in: RoundedRectangle(cornerRadius: 10))
         .disabled(!enabled).opacity(enabled ? 1 : 0.4)
-        .onHover { value in withAnimation(RecorderMotion.fade) { hovered = value } }
-        .animation(RecorderMotion.quick, value: selected)
+        .onHover { value in withAnimation(SpringMotion.crossfade) { hovered = value } }
+        .animation(SpringMotion.quick, value: selected)
         .accessibilityValue(selected ? appLocalized("已选择") : "")
     }
 }

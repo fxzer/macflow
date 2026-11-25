@@ -35,8 +35,8 @@ struct EditorTimelineMergedWaveform: View {
             .frame(width: width, height: height)
             .animation(
                 expanded
-                    ? .spring(response: 0.42, dampingFraction: 0.86).delay(EditorTimelineSwap.inDelay)
-                    : .easeIn(duration: 0.12),
+                    ? SpringMotion.quick
+                    : SpringMotion.removal,
                 value: expanded
             )
             .allowsHitTesting(false)

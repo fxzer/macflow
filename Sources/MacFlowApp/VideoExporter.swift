@@ -92,6 +92,7 @@ private struct LoadedAudioAsset {
 @MainActor
 final class VideoExporter: ObservableObject {
     @Published private(set) var isExporting = false
+    @Published private(set) var wasCancelled = false
     @Published private(set) var exportProgress: Double = 0
     @Published private(set) var lastExportURL: URL?
     @Published private(set) var lastExportFileSize: Int64?
@@ -105,6 +106,7 @@ final class VideoExporter: ObservableObject {
 
     func export(request: EditorExportRequest) {
         guard !isExporting else { return }
+        wasCancelled = false
         isExporting = true
         exportProgress = 0
         lastExportURL = nil
@@ -166,7 +168,8 @@ final class VideoExporter: ObservableObject {
                 lastExportURL = request.outputURL
                 AppPreferences.playExportCompletionSound()
             } catch {
-                errorMessage = Task.isCancelled ? nil : error.localizedDescription
+                wasCancelled = Task.isCancelled || (error as? VideoExporterError) == .cancelled
+                errorMessage = wasCancelled ? nil : error.localizedDescription
             }
             progressRelay.invalidate()
             refreshStatus()
@@ -204,6 +207,7 @@ final class VideoExporter: ObservableObject {
     /// the previous project's file as if the new project had just exported.
     func resetResultForNewEditorSession() {
         guard !isExporting else { return }
+        wasCancelled = false
         exportProgress = 0
         lastExportURL = nil
         lastExportFileSize = nil

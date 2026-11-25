@@ -22,7 +22,17 @@ final class RecorderStatusPresentation: NSObject, NSMenuItemValidation {
     }
 
     func appendRecordingControls(to menu: NSMenu) {
-        guard let model, model.phase == .recording else { return }
+        guard let model else { return }
+        if model.phase == .preparing {
+            let cancel = NSMenuItem(title: appLocalized("取消准备录制"),
+                action: #selector(cancelPreparation(_:)), keyEquivalent: "")
+            cancel.target = self
+            cancel.identifier = NSUserInterfaceItemIdentifier("recorder.status.cancel-preparation")
+            menu.addItem(cancel)
+            menu.addItem(.separator())
+            return
+        }
+        guard model.phase == .recording else { return }
         let stop = NSMenuItem(
             title: appLocalized("结束录制"),
             action: #selector(stopRecording(_:)),
@@ -46,7 +56,11 @@ final class RecorderStatusPresentation: NSObject, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        guard let model, model.phase == .recording else { return false }
+        guard let model else { return false }
+        if menuItem.action == #selector(cancelPreparation(_:)) {
+            return model.phase == .preparing && !model.isCancellingPreparation
+        }
+        guard model.phase == .recording else { return false }
         if menuItem.action == #selector(toggleRecordingPause(_:)) {
             menuItem.title = appLocalized(model.isRecordingPaused ? "继续录制" : "暂停录制")
             menuItem.image = NSImage(
@@ -57,6 +71,8 @@ final class RecorderStatusPresentation: NSObject, NSMenuItemValidation {
         }
         return menuItem.action == #selector(stopRecording(_:))
     }
+
+    @objc private func cancelPreparation(_ sender: NSMenuItem) { model?.cancelRecordingPreparation() }
 
     @objc private func stopRecording(_ sender: NSMenuItem) {
         model?.stopRecording()

@@ -20,10 +20,10 @@ fileprivate struct EditorTimelineControlButtonStyle: ButtonStyle {
                     in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .scaleEffect(configuration.isPressed && isEnabled && !RecorderMotion.reduces ? 0.93 : 1.0)
+                .scaleEffect(configuration.isPressed && isEnabled && !SpringMotion.reducesMotion ? 0.93 : 1.0)
                 .onHover { isHovered = $0 }
                 .animation(SpringMotion.hover, value: isHovered)
-                .animation(SpringMotion.lift, value: configuration.isPressed)
+                .animation(SpringMotion.quick, value: configuration.isPressed)
                 .animation(SpringMotion.hover, value: isEnabled)
         }
 
@@ -71,7 +71,7 @@ extension EditorTimelineView {
         // A neutral lift: lane colour is an accent, never a full-row wash.
         EditorTheme.chrome(isFocused ? 0.025 : 0)
             .allowsHitTesting(false)
-            .animation(SpringMotion.interactive, value: isFocused)
+            .animation(SpringMotion.quick, value: isFocused)
     }
 
     /// 传输条按用户任务分区：播放 / 剪辑 / 视图状态 / 缩放，
@@ -153,7 +153,7 @@ extension EditorTimelineView {
                             .foregroundStyle(isRestoreCutMode ? EditorTheme.primaryText : Color.secondary)
                             .frame(width: 30, height: 30)
                             .background { timelineModeSurface(isOn: isRestoreCutMode) }
-                            .animation(SpringMotion.lift, value: isRestoreCutMode)
+                            .animation(SpringMotion.quick, value: isRestoreCutMode)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(EditorTimelineControlButtonStyle())
@@ -172,7 +172,7 @@ extension EditorTimelineView {
                     recordingMarkerMenu
 
                     Button {
-                        withAnimation(EditorSwapTiming.layout) {
+                        withAnimation(SpringMotion.layout) {
                             timelineLabelsCollapsed.toggle()
                         }
                     } label: {
@@ -205,7 +205,7 @@ extension EditorTimelineView {
                             .foregroundStyle(isSnappingEnabled ? EditorConsole.Track.primary.softInk : Color.secondary)
                             .padding(.horizontal, 8).frame(height: 30)
                             .background { timelineModeSurface(isOn: isSnappingEnabled) }
-                            .animation(SpringMotion.lift, value: isSnappingEnabled)
+                            .animation(SpringMotion.quick, value: isSnappingEnabled)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(EditorTimelineControlButtonStyle())
@@ -239,7 +239,7 @@ extension EditorTimelineView {
                         .padding(.horizontal, 8)
                         .frame(height: 30)
                         .background { timelineModeSurface(isOn: isHoverPreviewEnabled) }
-                        .animation(SpringMotion.lift, value: isHoverPreviewEnabled)
+                        .animation(SpringMotion.quick, value: isHoverPreviewEnabled)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(EditorTimelineControlButtonStyle())
@@ -344,7 +344,7 @@ extension EditorTimelineView {
             if gestureOwnership.activeIntent != nil || editorStore.interaction != nil {
                 cancelActiveTimelineGesture()
             }
-            withAnimation(SpringMotion.settle) { usesWaveformClips = waveform }
+            withAnimation(SpringMotion.layout) { usesWaveformClips = waveform }
         } label: {
             HStack(spacing: 7) {
                 AppLineIcon(kind: waveform ? .waveform : .film, size: 14)
@@ -442,7 +442,6 @@ extension EditorTimelineView {
     }
 
     func timelineCanvas(width: CGFloat, duration: TimeInterval) -> some View {
-        let cutX = snappedCutX(width: width, duration: duration)
         return ZStack(alignment: .topLeading) {
             Color.clear
                 .contentShape(Rectangle())
@@ -450,7 +449,7 @@ extension EditorTimelineView {
                     clearTimelineSelection()
                 }
             VStack(spacing: 0) {
-                timelineRuler(width: width, duration: duration, cutX: cutX)
+                timelineRuler(width: width, duration: duration)
                     .timelineRowDivider(strong: true)
                 mainClipTimeline(width: width, duration: duration)
                     .editorTimelineEdits()
@@ -509,16 +508,23 @@ extension EditorTimelineView {
 
             // CUT-003/CUT-004: the action itself lives in the dedicated lane;
             // only its non-interactive guide enters the primary clip.
-            if let cutX {
-                Rectangle()
-                    .fill(EditorConsole.Track.primary.stroke)
-                    .frame(width: 1, height: primaryTimelineHeight)
-                    .offset(x: cutX - 0.5, y: timelineRulerHeight)
-                    .allowsHitTesting(false)
-                    // Holding Option expresses a concrete edit target, so it
-                    // outranks both the current-time and hover indicators.
-                    .zIndex(30)
+            EditorTimelineHoverIndicator(location: cutHoverPoint) { point in
+                if let cutX = snappedCutX(point: point, width: width, duration: duration) {
+                    ZStack(alignment: .topLeading) {
+                        Rectangle()
+                            .fill(EditorConsole.Track.primary.stroke)
+                            .frame(width: 1, height: primaryTimelineHeight)
+                            .offset(x: cutX - 0.5, y: timelineRulerHeight)
+                        AppLineIcon(kind: .scissors, size: 16)
+                            .foregroundStyle(EditorConsole.Track.primary.ink)
+                            .frame(width: 18, height: 18)
+                            .background(Circle().fill(EditorConsole.Track.primary.fill))
+                            .offset(x: cutX - 9, y: timelineRulerHeight - 20)
+                    }
+                }
             }
+            .allowsHitTesting(false)
+            .zIndex(30)
 
             NativeTimelineHoverGuideView(
                 location: timelineHoverLocation,
@@ -557,8 +563,7 @@ extension EditorTimelineView {
 
     func timelineRuler(
         width: CGFloat,
-        duration: TimeInterval,
-        cutX: CGFloat?
+        duration: TimeInterval
     ) -> some View {
         let visibleRange = clampedTimelineVisibleDocumentRange(width: width)
         let preparedRange = EditorTimelineWaveformPresentation.bufferedVisibleRange(
@@ -620,16 +625,7 @@ extension EditorTimelineView {
                         .offset(x: max(width - 22, 0), y: timelineRulerHeight - 22)
                 }
             }
-            if let cutX {
-                AppLineIcon(kind: .scissors, size: 16)
-                    .font(.appUI(size: 10, weight: .bold))
-                    .foregroundStyle(EditorConsole.Track.primary.ink)
-                    .frame(width: 18, height: 18)
-                    .background(Circle().fill(EditorConsole.Track.primary.fill))
-                    .offset(x: cutX - 9, y: timelineRulerHeight - 20)
-                    .allowsHitTesting(false)
-                    .zIndex(31)
-            }
+
         }
         .frame(width: width, height: timelineRulerHeight)
         .contentShape(Rectangle())
@@ -765,12 +761,12 @@ extension EditorTimelineView {
                 // sound rises to fill the clip. 波形 → 画面 runs backwards: the
                 // sound sinks into its band and the frames settle down into place.
                 .opacity(usesWaveformClips ? 0 : 1)
-                .offset(y: usesWaveformClips && !RecorderMotion.reduces ? -10 : 0)
-                .blur(radius: usesWaveformClips && !RecorderMotion.reduces ? 3 : 0)
+                .offset(y: usesWaveformClips && !SpringMotion.reducesMotion ? -10 : 0)
+                .blur(radius: usesWaveformClips && !SpringMotion.reducesMotion ? 3 : 0)
                 .animation(
                     usesWaveformClips
-                        ? .easeIn(duration: 0.14)
-                        : .spring(response: 0.38, dampingFraction: 0.82).delay(EditorTimelineSwap.inDelay),
+                        ? SpringMotion.removal
+                        : SpringMotion.quick,
                     value: usesWaveformClips
                 )
             }
@@ -788,7 +784,7 @@ extension EditorTimelineView {
                 .allowsHitTesting(false)
             }
         }
-            .animation(EditorSwapTiming.crossfade, value: usesWaveformClips)
+            .animation(SpringMotion.crossfade, value: usesWaveformClips)
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .padding(EditorTimelineClipGeometry.contentInset)
             .background(EditorTheme.panelRaised, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -804,7 +800,7 @@ extension EditorTimelineView {
             .foregroundStyle(usesWaveformClips ? EditorTheme.secondaryText : .white)
             .padding(.horizontal, 5).padding(.vertical, 1.5)
             .background(usesWaveformClips ? EditorTheme.panelRaised : .black.opacity(0.64), in: Capsule())
-            .animation(EditorSwapTiming.crossfade, value: usesWaveformClips)
+            .animation(SpringMotion.crossfade, value: usesWaveformClips)
             .accessibilityHidden(true)
     }
 

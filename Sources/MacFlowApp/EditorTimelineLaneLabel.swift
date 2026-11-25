@@ -83,7 +83,7 @@ struct EditorTimelineLaneLabel: View {
             }
         }
         .help(collapsed ? appLocalized(title) : "")
-        .animation(SpringMotion.interactive, value: isEffectEnabled)
+        .animation(SpringMotion.quick, value: isEffectEnabled)
         .onHover { hovering in withAnimation(SpringMotion.hover) { isHovered = hovering } }
     }
 }
@@ -133,17 +133,13 @@ struct EditorTimelineColumnLayout<Content: View>: View, Animatable {
 /// One clock for timeline swaps: the outgoing layer leaves first, the
 /// incoming one follows, and lanes open or close without showing through
 /// the rows that move beneath them.
-enum EditorTimelineSwap {
-    static let inDelay: Double = 0.1
-}
-
 extension AnyTransition {
     static var timelineLane: AnyTransition {
-        guard !RecorderMotion.reduces else { return .opacity }
+        guard !SpringMotion.reducesMotion else { return .opacity }
         return .asymmetric(
             insertion: .opacity.combined(with: .offset(y: -6))
-                .animation(.easeOut(duration: 0.22).delay(0.12)),
-            removal: .opacity.animation(.easeIn(duration: 0.1))
+                .animation(SpringMotion.crossfade),
+            removal: .opacity.animation(SpringMotion.removal)
         )
     }
 }

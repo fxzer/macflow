@@ -620,8 +620,7 @@ enum ProjectStore {
 
     static var savedProjectsFolder: URL {
         if let customPath = defaults.string(forKey: projectsFolderDefaultsKey),
-           !customPath.isEmpty,
-           FileManager.default.fileExists(atPath: customPath) {
+           !customPath.isEmpty {
             return URL(fileURLWithPath: customPath, isDirectory: true)
         }
         let movies = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
@@ -631,13 +630,32 @@ enum ProjectStore {
             .appendingPathComponent("项目", isDirectory: true)
     }
 
+    static func validateSavedProjectsFolder() throws {
+        guard let customPath = defaults.string(forKey: projectsFolderDefaultsKey), !customPath.isEmpty else { return }
+        let folder = URL(fileURLWithPath: customPath, isDirectory: true)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory),
+              isDirectory.boolValue, FileManager.default.isWritableFile(atPath: folder.path) else {
+            throw ProjectFolderError.unavailable(folder)
+        }
+    }
+
+    static func resetSavedProjectsFolder() {
+        defaults.removeObject(forKey: projectsFolderDefaultsKey)
+        NotificationCenter.default.post(name: .projectFolderDidChange, object: nil)
+    }
+
     static func setSavedProjectsFolder(_ url: URL) throws {
         let folder = url.standardizedFileURL
         try FileManager.default.createDirectory(
             at: folder,
             withIntermediateDirectories: true
         )
+        guard FileManager.default.isWritableFile(atPath: folder.path) else {
+            throw ProjectFolderError.unavailable(folder)
+        }
         defaults.set(folder.path, forKey: projectsFolderDefaultsKey)
+        NotificationCenter.default.post(name: .projectFolderDidChange, object: nil)
     }
 
     /// Fresh recordings are first finalized in the private recovery area and
@@ -648,6 +666,7 @@ enum ProjectStore {
         session: RecordingSession
     ) throws -> URL {
         let folder = savedProjectsFolder
+        try validateSavedProjectsFolder()
         try FileManager.default.createDirectory(
             at: folder,
             withIntermediateDirectories: true
@@ -1301,34 +1320,7 @@ enum ProjectStore {
     }
 
     static func recentProjectURLs(limit: Int = 8) -> [URL] {
-        let remembered = (defaults.stringArray(forKey: recentProjectsDefaultsKey) ?? [])
-            .map { URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL }
-            .filter {
-                ProjectPackageFormat.recognizes($0) &&
-                FileManager.default.fileExists(
-                    atPath: $0.appendingPathComponent("project.json").path
-                )
-            }
-        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isDirectoryKey]
-        let discovered = [savedProjectsFolder]
-            .flatMap { projectsFolder in
-                (try? FileManager.default.contentsOfDirectory(
-                    at: projectsFolder,
-                    includingPropertiesForKeys: Array(keys),
-                    options: [.skipsHiddenFiles]
-                )) ?? []
-            }
-            .filter { ProjectPackageFormat.recognizes($0) }
-            .sorted {
-                let left = (try? $0.resourceValues(forKeys: keys).contentModificationDate) ?? .distantPast
-                let right = (try? $1.resourceValues(forKeys: keys).contentModificationDate) ?? .distantPast
-                return left > right
-            }
-        var seen = Set<String>()
-        return (remembered + discovered)
-            .filter { seen.insert($0.standardizedFileURL.path).inserted }
-            .prefix(max(limit, 0))
-            .map { $0 }
+        ProjectHistoryCatalog.discoverProjectURLs(limit: limit)
     }
 
     static func projectSummary(at packageURL: URL) -> RecentProjectSummary {

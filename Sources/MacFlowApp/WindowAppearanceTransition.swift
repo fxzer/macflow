@@ -5,6 +5,15 @@ import QuartzCore
 /// colours misses native scroll views and dynamic NSColor-backed controls.
 @MainActor
 enum WindowAppearanceTransition {
+    static func participates(_ window: NSWindow) -> Bool {
+        guard window.isVisible, !window.isMiniaturized else { return false }
+        return window.styleMask.contains(.titled)
+            || window.identifier == recorderMainWindowIdentifier
+            || window.identifier?.rawValue == "macflow.project-history"
+            || window.identifier?.rawValue == "macflow.recording-completion"
+            || window.identifier?.rawValue.hasPrefix("recorder.popover.") == true
+    }
+
     static func applyAppAppearance(_ appearance: NSAppearance?, to windows: [NSWindow]) {
         let names: [NSAppearance.Name] = [.darkAqua, .aqua]
         let canAnimateApp = NSApp.isActive && !NSApp.isHidden
@@ -20,10 +29,10 @@ enum WindowAppearanceTransition {
         var pending: [PendingTransition] = []
         if canAnimateApp {
             let explicitNext = appearance?.bestMatch(from: names)
-            for window in windows where window.identifier?.rawValue == "cn.laogou.macflow.editor-window" {
+            for window in windows where participates(window) {
                 guard window.isVisible, !window.isMiniaturized,
                       window.occlusionState.contains(.visible),
-                      let frameView = window.contentView else { continue }
+                      let frameView = window.contentView?.superview ?? window.contentView else { continue }
                 let previous = window.effectiveAppearance.bestMatch(from: names)
                 if let explicitNext, previous == explicitNext { continue }
                 if appearance == nil, NSApp.appearance == nil, window.appearance == nil { continue }
@@ -44,7 +53,7 @@ enum WindowAppearanceTransition {
         for item in pending {
             let next = item.window.effectiveAppearance.bestMatch(from: names)
             guard item.previous != next else { continue }
-            fadeOutSnapshot(item.snapshot, over: item.frameView, duration: 0.34)
+            fadeOutSnapshot(item.snapshot, over: item.frameView, duration: SpringMotion.Kind.insertion.duration)
         }
     }
 
@@ -53,7 +62,7 @@ enum WindowAppearanceTransition {
     /// AppKit layers and asynchronous canvases all redraw underneath; only
     /// once they have settled does the snapshot fade away, so nothing pops
     /// in late or flashes through a half-updated layout.
-    static func crossfade(_ window: NSWindow?, duration: TimeInterval = 0.26, change: () -> Void) {
+    static func crossfade(_ window: NSWindow?, duration: TimeInterval = SpringMotion.Kind.insertion.duration, change: () -> Void) {
         guard let window, let frameView = window.contentView,
               window.isVisible, window.occlusionState.contains(.visible),
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,

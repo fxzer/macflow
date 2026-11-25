@@ -5,6 +5,12 @@ import AVFoundation
 /// `EditorPlaybackController.swift` 拆出以满足架构行数预算。主声明里放宽到
 /// 模块内访问的暂停帧任务/令牌/请求数组只允许这里的代码写入。
 extension EditorPlaybackController {
+    func setPreviewResolutionMode(_ mode: EditorPreviewResolutionMode) {
+        guard pausedFrameMaximumSize != mode.maximumDecodeSize else { return }
+        pausedFrameMaximumSize = mode.maximumDecodeSize
+        refreshPausedFrames(at: outputTime)
+    }
+
     func refreshPausedFrames(at time: TimeInterval, seekToken: UInt64? = nil) {
         guard isPreviewActive, let preparedMedia, !isPlaying else { return }
         let requestedGeneration = preparedMedia.generation
@@ -29,10 +35,11 @@ extension EditorPlaybackController {
         // would leave them decoding in the background during fast scrubbing.
         let screenRequest = PausedPreviewFrameRequest(
             primaryAsset.asset,
-            videoComposition: primaryAsset.videoComposition
+            videoComposition: primaryAsset.videoComposition,
+            maximumSize: pausedFrameMaximumSize
         )
         let cameraRequest = shouldLoadCamera
-            ? cameraAsset.map { PausedPreviewFrameRequest($0.asset) }
+            ? cameraAsset.map { PausedPreviewFrameRequest($0.asset, maximumSize: pausedFrameMaximumSize) }
             : nil
         pausedFrameRequests = [screenRequest] + (cameraRequest.map { [$0] } ?? [])
         let requestedDecode = pausedFrameDecodeToken

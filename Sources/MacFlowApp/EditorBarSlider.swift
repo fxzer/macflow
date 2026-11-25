@@ -7,6 +7,7 @@ import SwiftUI
 /// its end; press in the empty track to jump there; double-click to type an
 /// exact number. One drag is one undo step, like every other slider.
 struct EditorBarSlider: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
     let value: Double
     let range: ClosedRange<Double>
@@ -85,7 +86,7 @@ struct EditorBarSlider: View {
                     Text(valueText)
                         .font(.appUI(size: 11, weight: .semibold).monospacedDigit())
                         .foregroundStyle(fitsInside ? barInk : EditorTheme.primaryText)
-                        .contentTransition(.numericText())
+                        .contentTransition(reduceMotion || SpringMotion.reducesMotion ? .identity : .numericText())
                         .fixedSize()
                         .position(
                             x: fitsInside
@@ -126,8 +127,8 @@ struct EditorBarSlider: View {
             }
             .frame(height: trackHeight)
             .contentShape(Rectangle())
-            .animation(SpringMotion.snappy, value: isDragging)
-            .animation(SpringMotion.snappy, value: isTextEditing)
+            .animation(SpringMotion.quick, value: isDragging)
+            .animation(SpringMotion.quick, value: isTextEditing)
             .onHover { isHovered = $0 }
             .editorCursor(.resizeLeftRight)
             .overlay {
@@ -246,12 +247,12 @@ struct EditorBarSlider: View {
         draft = edit.draftText
         draftIsValid = true
         edit.onBegin()
-        withAnimation(SpringMotion.snappy) { isTextEditing = true }
+        withAnimation(SpringMotion.quick) { isTextEditing = true }
     }
 
     private func finishEditing(commit: Bool) {
         guard isTextEditing else { return }
-        withAnimation(SpringMotion.snappy) { isTextEditing = false }
+        withAnimation(SpringMotion.quick) { isTextEditing = false }
         if commit && draftIsValid { edit.onCommit() } else { edit.onCancel() }
     }
 

@@ -118,11 +118,12 @@ enum ScreenFrameEditorCommand {
         resetDefaults: Bool = false
     ) throws {
         guard resetDefaults || store.previewProject.canvas.screenFrame != style else { return }
+        let actionName = resetDefaults ? "还原屏幕边框默认设置" : "更换屏幕边框"
         if store.interaction?.commandScope == .canvas {
             store.updateInteraction { project in
                 project.canvas.applyScreenFrameStyle(style)
             }
-            _ = try store.commitInteraction(actionName: "更换屏幕边框")
+            _ = try store.commitInteraction(actionName: actionName)
             return
         }
 
@@ -131,7 +132,7 @@ enum ScreenFrameEditorCommand {
         }
         var canvas = store.project.canvas
         canvas.applyScreenFrameStyle(style)
-        try store.replaceCanvas(with: canvas, actionName: "更换屏幕边框")
+        try store.replaceCanvas(with: canvas, actionName: actionName)
     }
 
     static func beginMetadataEditing(
@@ -537,7 +538,7 @@ struct EditorMockupCard: View {
                 }
         }
         .aspectRatio(1.45, contentMode: .fit)
-        .animation(SpringMotion.settle, value: isSelected)
+        .animation(SpringMotion.layout, value: isSelected)
         .accessibilityHidden(true)
     }
 

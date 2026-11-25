@@ -9,6 +9,7 @@ final class ProjectHistoryViewModel: ObservableObject {
         didSet { reconcileSelection() }
     }
     @Published var selectedItemID: String?
+    @Published var keyboardSelectionID: String?
     @Published var renamingItemID: String?
     @Published var isLoading = false
     @Published var isClearingAll = false
@@ -85,10 +86,12 @@ final class ProjectHistoryViewModel: ObservableObject {
         guard let currentID = selectedItemID,
               let index = visible.firstIndex(where: { $0.id == currentID }) else {
             selectedItemID = delta >= 0 ? visible.first?.id : visible.last?.id
+            keyboardSelectionID = selectedItemID
             return
         }
         let nextIndex = min(max(index + delta, 0), visible.count - 1)
         selectedItemID = visible[nextIndex].id
+        keyboardSelectionID = selectedItemID
     }
 
     private func reconcileSelection() {
@@ -147,6 +150,9 @@ struct ProjectHistoryPanelView: View {
                     .fill(RecorderStyle.line)
                     .frame(height: 0.75)
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .projectFolderDidChange)) { _ in
+            viewModel.refresh(model: model)
         }
         .onChange(of: viewModel.focusSearchTrigger) { _, _ in
             isSearchFocused = true
@@ -248,7 +254,7 @@ struct ProjectHistoryPanelView: View {
                     .allowsHitTesting(false)
             }
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .animation(RecorderMotion.fade, value: isClearAllHovered)
+            .animation(SpringMotion.crossfade, value: isClearAllHovered)
         }
         .buttonStyle(RecorderPlainPressButtonStyle(cornerRadius: 8))
         .disabled(viewModel.isClearingAll)
@@ -408,9 +414,9 @@ struct ProjectHistoryPanelView: View {
                     .padding(.bottom, 14)
                 }
                 .background(ProjectHistoryHorizontalScrollWheelBridge())
-                .onChange(of: viewModel.selectedItemID) { _, newID in
+                .onChange(of: viewModel.keyboardSelectionID) { _, newID in
                     guard let newID else { return }
-                    withAnimation(RecorderMotion.quick) {
+                    withAnimation(SpringMotion.quick) {
                         proxy.scrollTo(newID, anchor: .center)
                     }
                 }

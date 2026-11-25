@@ -155,13 +155,26 @@ extension AppModel {
         let source = project.capture.source
         guard await discardCompletedRecording(resumingLiveInputs: true) else { return false }
         guard phase == .setup else { return false }
-        if configuration.recordsCamera && !cameraReadiness.permitsRecording {
+        let generation = pendingRecordingRestartGeneration
+        let expectedConfiguration = configuration
+        isWaitingForRerecordCamera = configuration.recordsCamera && !cameraReadiness.permitsRecording
+        defer { isWaitingForRerecordCamera = false }
+        if isWaitingForRerecordCamera {
+            installPreparationEscapeMonitors()
+            defer { removePreparationEscapeMonitors() }
             let deadline = ContinuousClock.now.advanced(by: .seconds(6))
-            while phase == .setup && configuration.recordsCamera && !cameraReadiness.permitsRecording && ContinuousClock.now < deadline {
-                try? await Task.sleep(for: .milliseconds(80))
+            while phase == .setup && configuration == expectedConfiguration &&
+                  pendingRecordingRestartGeneration == generation && !cameraReadiness.permitsRecording {
+                guard !Task.isCancelled, ContinuousClock.now < deadline else {
+                    errorMessage = "摄像头尚未就绪，已暂停重新录制，请确认画面后再开始。"
+                    return false
+                }
+                do { try await Task.sleep(for: .milliseconds(80)) }
+                catch { return false }
             }
-            guard phase == .setup else { return false }
         }
+        guard phase == .setup, pendingRecordingRestartGeneration == generation,
+              configuration == expectedConfiguration else { return false }
         requestRecording(for: source)
         return true
     }
@@ -455,7 +468,7 @@ extension AppModel {
     /// to setup must restart them, otherwise the level bar stays dead until
     /// the user manually re-selects the microphone.
     func resumeLiveInputIndicatorsForSetup() {
-        guard purpose == .recording else { return }
+        guard purpose == .recording, !isApplicationTerminationPending else { return }
         // start() is idempotent and refreshes the catalog immediately after an
         // editor-only suspension. This avoids retaining device observers while
         // editing without showing stale choices on return to setup.
@@ -655,7 +668,7 @@ extension AppModel {
                 }.value
                 NSWorkspace.shared.activateFileViewerSelecting([folder])
             } catch {
-                errorMessage = String(format: appLocalized("导出源文件失败：%@"), appErrorDescription(error))
+                errorMessage = String(format: appLocalized("导出项目源文件失败：%@"), appErrorDescription(error))
             }
         }
     }
@@ -732,25 +745,8 @@ extension AppModel {
 
     /// Lets the user choose where saved projects land (另存为/保存后的项目包).
     func chooseProjectsFolder() {
-        let panel = NSOpenPanel()
-        panel.title = appLocalized("选择项目保存位置")
-        panel.prompt = appLocalized("选择")
-        panel.message = appLocalized("后续录制的项目会自动保存到所选文件夹。")
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        if let customPath = UserDefaults.standard.string(
-            forKey: ProjectStore.projectsFolderDefaultsKey
-        ) {
-            panel.directoryURL = URL(fileURLWithPath: customPath, isDirectory: true)
-        } else {
-            panel.directoryURL = ProjectStore.savedProjectsFolder
-        }
-        guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try ProjectStore.setSavedProjectsFolder(url)
-            recordingDestinationName = ProjectStore.savedProjectsFolder.lastPathComponent
-            refreshRecentProjects()
+            _ = try ProjectFolderSelection.choose()
         } catch {
             errorMessage = String(format: appLocalized("无法设置项目保存位置：%@"), appErrorDescription(error))
         }

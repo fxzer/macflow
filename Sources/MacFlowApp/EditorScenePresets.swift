@@ -183,9 +183,11 @@ extension EditorView {
         EditorToolbarControlSurface(accessibilityTitle: title) {
             HStack(spacing: 6) {
                 AppLineIcon(kind: .layers, size: 15)
-                Text(title.count > 14 ? String(title.prefix(13)) + "…" : title)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                if !compact {
+                    Text(title.count > 14 ? String(title.prefix(13)) + "…" : title)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
                 if scenePresetIsModified {
                     EditorSymbol("circle.fill", size: 9)
                         .font(.appUI(size: 5))

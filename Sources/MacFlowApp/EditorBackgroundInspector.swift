@@ -26,9 +26,13 @@ struct EditorBackgroundInspector: View {
             // browser, spend that repeated heading's space on actual media.
             EditorInspectorSection(
                 "背景素材",
-                showsTitle: !usesCompactLayout,
+                showsTitle: !usesCompactLayout || editorStore.previewProject.canvas.usesNoBackground,
                 headerAccessory: AnyView(backgroundEnabledToggle)
             ) {
+                if editorStore.previewProject.canvas.usesNoBackground {
+                    Text(appLocalized("背景已关闭，恢复背景后可调整素材与效果。"))
+                        .font(.appUI(size: 11)).foregroundStyle(.secondary)
+                } else {
                 // 页签切换只浏览候选；真正选择资源或调整颜色时才写入项目。
                 backgroundSourceNavigation
 
@@ -60,8 +64,7 @@ struct EditorBackgroundInspector: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
                 .clipped()
-                .opacity(editorStore.project.canvas.usesNoBackground ? 0.45 : 1)
-                .animation(SpringMotion.interactive, value: editorStore.project.canvas.usesNoBackground)
+                }
             }
             .onAppear {
                 synchronizeBackgroundNavigation(
@@ -151,7 +154,7 @@ struct EditorBackgroundInspector: View {
                 }
             }
 
-            patternControlSliders
+            backgroundControlSliders(dynamic: false)
         }
     }
 
@@ -198,34 +201,36 @@ struct EditorBackgroundInspector: View {
                 }
             }
 
-            patternControlSliders
+            Text(appLocalized("调整流彩色块的大小与浓度；动画速度由所选预设决定。"))
+                .font(.appUI(size: 11)).foregroundStyle(.secondary)
+            backgroundControlSliders(dynamic: true)
         }
     }
 
-    private var patternScaleBinding: Binding<Double> {
+    private func backgroundScaleBinding(dynamic: Bool) -> Binding<Double> {
         editorCanvasBinding(
             store: editorStore,
             keyPath: \.patternScale,
-            actionName: "调整图案大小",
+            actionName: dynamic ? "调整流彩大小" : "调整图案大小",
             onError: onError
         )
     }
 
-    private var patternOpacityBinding: Binding<Double> {
+    private func backgroundOpacityBinding(dynamic: Bool) -> Binding<Double> {
         editorCanvasBinding(
             store: editorStore,
             keyPath: \.patternOpacity,
-            actionName: "调整图案不透明度",
+            actionName: dynamic ? "调整流彩浓度" : "调整图案不透明度",
             onError: onError
         )
     }
 
-    private var patternControlSliders: some View {
+    private func backgroundControlSliders(dynamic: Bool) -> some View {
         VStack(spacing: 8) {
             EditorTransactionalSliderRow(
                 editorStore: editorStore,
-                title: "图案大小",
-                value: patternScaleBinding,
+                title: dynamic ? "流彩大小" : "图案大小",
+                value: backgroundScaleBinding(dynamic: dynamic),
                 range: 0.5...5.0,
                 commandScope: .canvas,
                 format: .multiplier,
@@ -234,8 +239,8 @@ struct EditorBackgroundInspector: View {
 
             EditorTransactionalSliderRow(
                 editorStore: editorStore,
-                title: "不透明度",
-                value: patternOpacityBinding,
+                title: dynamic ? "流彩浓度" : "图案不透明度",
+                value: backgroundOpacityBinding(dynamic: dynamic),
                 range: 0.0...1.0,
                 commandScope: .canvas,
                 format: .percent,

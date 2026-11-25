@@ -44,7 +44,7 @@ var screenMotionTimelineClips: [EditorMotionTimelineClip] {
 
             if clips.isEmpty {
                 timelineEmptyTrackHint(
-                    "单击或拖拽添加",
+                    "拖拽添加",
                     documentWidth: width
                 )
             }
@@ -159,7 +159,9 @@ var screenMotionTimelineClips: [EditorMotionTimelineClip] {
             }
 
             // 悬浮空白处显示创建起点；需要水平拖动形成区间，单击不会写入动画。
+            EditorTimelineHoverIndicator(location: track == .screen ? screenMotionHoverPoint : cameraMotionHoverPoint) { point in
             if let indicatorX = motionCreateIndicatorX(
+                location: point,
                 track: track,
                 clips: clips,
                 width: width,
@@ -172,6 +174,7 @@ var screenMotionTimelineClips: [EditorMotionTimelineClip] {
                     .background(Circle().fill(motionTrackColor(track)))
                     .offset(x: indicatorX - 8)
                     .allowsHitTesting(false)
+            }
             }
 
             if let drag = motionCreateDrag, drag.track == track {
@@ -198,9 +201,9 @@ var screenMotionTimelineClips: [EditorMotionTimelineClip] {
         .onContinuousHover(coordinateSpace: .local) { phase in
             switch phase {
             case let .active(location):
-                motionTrackHover[track] = location
+                (track == .screen ? screenMotionHoverPoint : cameraMotionHoverPoint).update(location)
             case .ended:
-                motionTrackHover[track] = nil
+                (track == .screen ? screenMotionHoverPoint : cameraMotionHoverPoint).update(nil)
             }
         }
     }
@@ -367,17 +370,15 @@ var screenMotionTimelineClips: [EditorMotionTimelineClip] {
                 case .create:
                     guard gestureOwnership.activeIntent == .motionCreate(track),
                           let create else { return }
-                    var requested = create
-                    if !EditorTimelineRangeCreationPolicy.shouldCommit(
-                        horizontalTranslation: value.translation.width) {
-                        if emptyClickClearsSelection {
-                            endTimelineGesture(.motionCreate(track))
-                            return
-                        }
-                        requested.end = requested.start + 3
+                    guard let range = EditorTimelineRangeCreationPolicy.committedRange(
+                        start: create.start, end: create.end,
+                        horizontalTranslation: value.translation.width, duration: duration) else {
+                        endTimelineGesture(.motionCreate(track))
+                        return
                     }
                     playbackController.pause()
-                    createManualMotionClip(drag: requested, duration: duration)
+                    createManualMotionClip(drag: MotionCreateDragState(
+                        track: track, start: range.lowerBound, end: range.upperBound), duration: duration)
                     endTimelineGesture(.motionCreate(track))
                 case let .move(id):
                     let intent = EditorTimelineGestureIntent.motion(
@@ -501,12 +502,13 @@ var screenMotionTimelineClips: [EditorMotionTimelineClip] {
 
     /// 悬浮在空白处且该处有空隙时，返回"+"指示的 x 位置（画布内容坐标）。
     func motionCreateIndicatorX(
+        location: CGPoint?,
         track: EditorMotionTimelineTrack,
         clips: [EditorMotionTimelineClip],
         width: CGFloat,
         duration: TimeInterval
     ) -> CGFloat? {
-        guard let location = motionTrackHover[track],
+        guard let location,
               motionCreateDrag == nil else { return nil }
         let zone = EditorTimelineMath.motionHitZone(
             x: Double(location.x),

@@ -8,6 +8,7 @@ struct EditorActionMenu<Label: View>: View {
     let panelWidth: CGFloat
     let items: [RecorderMenuItem]
     @ViewBuilder let label: () -> Label
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isPresented = false
     @State private var isHoveringTrigger = false
     @State private var isHoveringCard = false
@@ -31,7 +32,7 @@ struct EditorActionMenu<Label: View>: View {
 
     var body: some View {
         Button {
-            withAnimation(SpringMotion.interactive) {
+            withAnimation(SpringMotion.animation(.quick, reduceMotion: reduceMotion)) {
                 isPresented.toggle()
             }
         } label: {
@@ -43,7 +44,7 @@ struct EditorActionMenu<Label: View>: View {
             if isPresented {
                 menuCard
                     .offset(y: 34)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topLeading)))
+                    .transition(reduceMotion || SpringMotion.reducesMotion ? .identity : .opacity.combined(with: .scale(scale: 0.98, anchor: .topLeading)))
                     .zIndex(100)
             }
         }
@@ -58,6 +59,7 @@ struct EditorActionMenu<Label: View>: View {
         .onDisappear {
             detachMonitor()
         }
+        .appMotionSafety()
         .help(appLocalized(title))
         .accessibilityLabel(appLocalized(title))
     }
@@ -67,7 +69,7 @@ struct EditorActionMenu<Label: View>: View {
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { event in
             if event.type == .keyDown && event.keyCode == 53 {
                 DispatchQueue.main.async {
-                    withAnimation(SpringMotion.interactive) {
+                    withAnimation(SpringMotion.animation(.quick, reduceMotion: reduceMotion)) {
                         self.isPresented = false
                     }
                 }
@@ -76,7 +78,7 @@ struct EditorActionMenu<Label: View>: View {
             if event.type == .leftMouseDown || event.type == .rightMouseDown {
                 if !self.isHoveringCard && !self.isHoveringTrigger {
                     DispatchQueue.main.async {
-                        withAnimation(SpringMotion.interactive) {
+                        withAnimation(SpringMotion.animation(.quick, reduceMotion: reduceMotion)) {
                             self.isPresented = false
                         }
                     }
@@ -112,7 +114,7 @@ struct EditorActionMenu<Label: View>: View {
                         .padding(.vertical, 4)
                 case .action:
                     EditorActionItemRow(item: item) {
-                        isPresented = false
+                        withAnimation(SpringMotion.animation(.quick, reduceMotion: reduceMotion)) { isPresented = false }
                         item.handler?()
                     }
                 }

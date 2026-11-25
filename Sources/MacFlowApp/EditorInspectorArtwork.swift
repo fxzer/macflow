@@ -18,6 +18,22 @@ struct EditorInspectorStage<Content: View>: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: EditorInterfaceRadius.card, style: .continuous)
         ZStack {
+            EditorInspectorStageBackground().equatable()
+            content()
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(EditorTheme.chrome(0.05), lineWidth: 0.5) }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct EditorInspectorStageBackground: View, Equatable {
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { true }
+    var body: some View {
+        ZStack {
             LinearGradient(colors: [EditorStageBackdrop.top, EditorStageBackdrop.bottom],
                            startPoint: .top, endPoint: .bottom)
             RadialGradient(colors: [EditorStageBackdrop.glow, EditorStageBackdrop.glow.opacity(0)],
@@ -31,14 +47,8 @@ struct EditorInspectorStage<Content: View>: View {
                 }
                 context.fill(dots, with: .color(EditorStageBackdrop.dot))
             }
-            content()
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: height)
-        .clipShape(shape)
-        .overlay { shape.strokeBorder(EditorTheme.chrome(0.05), lineWidth: 0.5) }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        .drawingGroup()
     }
 }
 
@@ -456,9 +466,5 @@ struct EditorCanvasLayoutStage: View {
             }
             .padding(.top, 6)
         }
-        .animation(SpringMotion.settle, value: padding)
-        .animation(SpringMotion.settle, value: cornerRadius)
-        .animation(SpringMotion.settle, value: borderWidth)
-        .animation(SpringMotion.settle, value: shadowStrength)
     }
 }

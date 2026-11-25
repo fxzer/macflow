@@ -41,13 +41,6 @@ enum SettingsTheme {
     static let amber = RecorderStyle.amberInk
 }
 
-enum SettingsMotion {
-    static var reduces: Bool { RecorderMotion.reduces }
-    static var springMorph: Animation? { RecorderMotion.settle }
-    static var springSnappy: Animation? { RecorderMotion.quick }
-    static var quick: Animation { .easeOut(duration: 0.16) }
-}
-
 enum SettingsLayout {
     static let windowWidth: CGFloat = 560
     static let pageHorizontalPadding: CGFloat = 20
@@ -144,11 +137,12 @@ struct SettingsPageContainer<Content: View>: View {
                     .frame(maxWidth: .infinity, minHeight: viewportHeight, alignment: .top)
                 }
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .appMotionSafety()
+        .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.hidden)
             .frame(height: viewportHeight)
             .clipped()
-            .animation(RecorderMotion.reduces ? nil : .easeOut(duration: 0.12), value: pageID)
+            .animation(SpringMotion.crossfade, value: pageID)
             .onChange(of: pageID) { _, _ in
                 proxy.scrollTo(Self.topAnchor, anchor: .top)
             }
@@ -169,11 +163,11 @@ private struct SettingsLabelPhase: ViewModifier {
 
 extension AnyTransition {
     static var settingsLabel: AnyTransition {
-        guard !RecorderMotion.reduces else { return .opacity }
+        guard !SpringMotion.reducesMotion else { return .opacity }
         return .asymmetric(
             insertion: .modifier(active: SettingsLabelPhase(hidden: true), identity: SettingsLabelPhase(hidden: false))
-                .animation(.easeOut(duration: 0.24).delay(0.06)),
-            removal: .opacity.animation(.easeIn(duration: 0.08))
+                .animation(SpringMotion.insertion),
+            removal: .opacity.animation(SpringMotion.removal)
         )
     }
 }
@@ -183,6 +177,7 @@ extension AnyTransition {
 /// The notification bell swings when the sample plays and dims when the
 /// sound is off, matching the input glyphs' on/off language.
 struct SettingsRingingBell: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let ringing: Bool
     let enabled: Bool
     var size: CGFloat = 18
@@ -190,8 +185,8 @@ struct SettingsRingingBell: View {
     var body: some View {
         AppLineIcon(kind: .bell, size: size)
             .foregroundStyle(enabled ? SettingsTheme.textSecondary : SettingsTheme.textFaint)
-            .keyframeAnimator(initialValue: 0.0, trigger: ringing) { view, angle in
-                view.rotationEffect(.degrees(RecorderMotion.reduces ? 0 : angle), anchor: .top)
+            .keyframeAnimator(initialValue: 0.0, trigger: ringing) { [reduceMotion] view, angle in
+                view.rotationEffect(.degrees(reduceMotion || SpringMotion.reducesMotion ? 0 : angle), anchor: .top)
             } keyframes: { _ in
                 if ringing {
                     CubicKeyframe(16, duration: 0.08)
@@ -203,7 +198,7 @@ struct SettingsRingingBell: View {
                     CubicKeyframe(0, duration: 0.01)
                 }
             }
-            .animation(RecorderMotion.fade, value: enabled)
+            .animation(SpringMotion.crossfade, value: enabled)
             .accessibilityHidden(true)
     }
 }
@@ -233,17 +228,19 @@ struct SettingsSoundPreviewButton: View {
 }
 
 private struct SettingsRipple: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let active: Bool
     var body: some View {
         Circle()
             .strokeBorder(SettingsTheme.mint, lineWidth: 1.5)
             .frame(width: 30, height: 30)
-            .keyframeAnimator(initialValue: RippleFrame(), trigger: active) { view, frame in
-                view.scaleEffect(frame.scale).opacity(frame.opacity)
+            .keyframeAnimator(initialValue: RippleFrame(), trigger: active) { [reduceMotion] view, frame in
+                view.scaleEffect(reduceMotion || SpringMotion.reducesMotion ? 1 : frame.scale)
+                    .opacity(reduceMotion || SpringMotion.reducesMotion ? 0 : frame.opacity)
             } keyframes: { _ in
                 KeyframeTrack(\.scale) {
                     CubicKeyframe(1, duration: 0.01)
-                    CubicKeyframe(active && !RecorderMotion.reduces ? 1.6 : 1, duration: 0.7)
+                    CubicKeyframe(active && !SpringMotion.reducesMotion ? 1.6 : 1, duration: 0.7)
                 }
                 KeyframeTrack(\.opacity) {
                     CubicKeyframe(active ? 0.8 : 0, duration: 0.01)
@@ -307,18 +304,18 @@ struct SettingsPillButtonStyle: ButtonStyle {
                 .background(background(pressed: pressed), in: Capsule(style: .continuous))
                 .contentShape(Capsule(style: .continuous))
                 .appKeyboardFocus(in: Capsule(style: .continuous))
-                .scaleEffect(pressed && !SettingsMotion.reduces ? 0.95 : 1)
+                .scaleEffect(pressed && !SpringMotion.reducesMotion ? EditorControlFeedback.pressedScale : 1)
                 .opacity(isEnabled ? 1 : 0.4)
                 .onHover { hovered = $0 }
-                .animation(SettingsMotion.springSnappy, value: pressed)
-                .animation(SettingsMotion.quick, value: hovered)
+                .animation(SpringMotion.quick, value: pressed)
+                .animation(SpringMotion.crossfade, value: hovered)
         }
 
         private func background(pressed: Bool) -> Color {
             if prominent {
                 return RecorderStyle.primaryFill.opacity(pressed ? 0.8 : hovered ? 0.92 : 0.98)
             }
-            return RecorderStyle.chrome.opacity(pressed ? 0.15 : hovered && isEnabled ? 0.11 : 0.07)
+            return RecorderStyle.chrome.opacity(pressed ? EditorStateWash.pressed : hovered && isEnabled ? EditorStateWash.hover : 0.07)
         }
     }
 }
@@ -342,20 +339,20 @@ struct SettingsCircleButtonStyle: ButtonStyle {
             configuration.label
                 .foregroundStyle(hovered ? SettingsTheme.textPrimary : SettingsTheme.textSecondary)
                 .frame(width: size, height: size)
-                .background(RecorderStyle.chrome.opacity(pressed ? 0.15 : hovered ? 0.11 : 0.07), in: Circle())
+                .background(RecorderStyle.chrome.opacity(pressed ? EditorStateWash.pressed : hovered ? EditorStateWash.hover : 0.07), in: Circle())
                 .contentShape(Circle())
                 .appKeyboardFocus(in: Circle())
-                .scaleEffect(pressed && !SettingsMotion.reduces ? 0.9 : 1)
+                .scaleEffect(pressed && !SpringMotion.reducesMotion ? EditorControlFeedback.pressedScale : 1)
                 .opacity(isEnabled ? 1 : 0.4)
                 .onHover { hovered = $0 }
-                .animation(SettingsMotion.springSnappy, value: pressed)
-                .animation(SettingsMotion.quick, value: hovered)
+                .animation(SpringMotion.quick, value: pressed)
+                .animation(SpringMotion.crossfade, value: hovered)
         }
     }
 }
 
 struct SettingsPressStyle: ButtonStyle {
-    var scale: CGFloat = 0.96
+    var scale: CGFloat = EditorControlFeedback.pressedScale
 
     func makeBody(configuration: Configuration) -> Body {
         Body(configuration: configuration, scale: scale)
@@ -368,9 +365,9 @@ struct SettingsPressStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .scaleEffect(configuration.isPressed && isEnabled && !SettingsMotion.reduces ? scale : 1)
+                .scaleEffect(configuration.isPressed && isEnabled && !SpringMotion.reducesMotion ? scale : 1)
                 .opacity(isEnabled ? 1 : 0.45)
-                .animation(SettingsMotion.springSnappy, value: configuration.isPressed)
+                .animation(SpringMotion.quick, value: configuration.isPressed)
         }
     }
 }
@@ -380,10 +377,11 @@ struct SettingsPressStyle: ButtonStyle {
 /// Playback-state feedback for the sound preview action. Choice controls use
 /// the native press tracking below instead of this activation-only response.
 struct SettingsActivationFeedback: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let trigger: Int
     func body(content: Content) -> some View {
-        content.keyframeAnimator(initialValue: CGFloat(1), trigger: trigger) { view, scale in
-            view.scaleEffect(RecorderMotion.reduces ? 1 : scale)
+        content.keyframeAnimator(initialValue: CGFloat(1), trigger: trigger) { [reduceMotion] view, scale in
+            view.scaleEffect(reduceMotion || SpringMotion.reducesMotion ? 1 : scale)
         } keyframes: { _ in
             CubicKeyframe(0.90, duration: 0.08)
             SpringKeyframe(1, duration: 0.32, spring: Spring(duration: 0.32, bounce: 0.18))
@@ -408,7 +406,7 @@ private struct SettingsSelectionTrack: View {
                 .shadow(color: SettingsTheme.thumbShadow, radius: 3, y: 1)
                 .frame(width: width)
                 .offset(x: CGFloat(index) * (width + spacing))
-                .animation(RecorderMotion.settle, value: index)
+                .animation(SpringMotion.layout, value: index)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -466,7 +464,7 @@ struct SettingsSegmented<Value: Hashable & Identifiable>: View {
         }
         .padding(3)
         .background(SettingsTheme.track, in: Capsule())
-        .animation(RecorderMotion.fade, value: hovered)
-        .animation(RecorderMotion.fade, value: selection)
+        .animation(SpringMotion.crossfade, value: hovered)
+        .animation(SpringMotion.crossfade, value: selection)
     }
 }

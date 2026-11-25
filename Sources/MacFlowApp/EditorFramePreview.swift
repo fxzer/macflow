@@ -27,16 +27,10 @@ struct EditorFramePreview: View {
                     screen(in: proxy.size)
                 }
             }
-            .animation(SpringMotion.fluid, value: wallpaper?.id)
+            .animation(SpringMotion.layout, value: wallpaper?.id)
         }
-        .animation(SpringMotion.settle, value: canvas.usesNoBackground)
-        .animation(SpringMotion.settle, value: canvas.padding)
-        .animation(SpringMotion.settle, value: canvas.cornerRadius)
-        .animation(SpringMotion.settle, value: canvas.borderWidth)
-        .animation(SpringMotion.settle, value: canvas.shadowStrength)
-        .animation(SpringMotion.settle, value: canvas.screenFrame)
-        .animation(SpringMotion.settle, value: canvas.screenFrameScale)
-        .animation(SpringMotion.settle, value: canvas.contentPosition)
+        .animation(SpringMotion.layout, value: canvas.usesNoBackground)
+        .animation(SpringMotion.layout, value: canvas.screenFrame)
     }
 
     private var frame: ScreenFrameStyle { canvas.usesNoBackground ? .none : canvas.screenFrame }

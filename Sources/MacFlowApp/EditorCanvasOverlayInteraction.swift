@@ -386,14 +386,14 @@ extension CanvasPreview {
                     var right = origin.x + origin.width
                     var bottom = origin.y + origin.height
                     if corner == .topLeft || corner == .bottomLeft {
-                        left = min(max(left + delta.x, 0), right - 0.02)
+                        left = min(max(left + delta.x, 0), right - EditorCanvasEditingLimits.mosaicMinimumSize)
                     } else {
-                        right = max(min(right + delta.x, 1), left + 0.02)
+                        right = max(min(right + delta.x, 1), left + EditorCanvasEditingLimits.mosaicMinimumSize)
                     }
                     if corner == .topLeft || corner == .topRight {
-                        top = min(max(top + delta.y, 0), bottom - 0.02)
+                        top = min(max(top + delta.y, 0), bottom - EditorCanvasEditingLimits.mosaicMinimumSize)
                     } else {
-                        bottom = max(min(bottom + delta.y, 1), top + 0.02)
+                        bottom = max(min(bottom + delta.y, 1), top + EditorCanvasEditingLimits.mosaicMinimumSize)
                     }
                     let snapped = snappedMosaicResize(
                         NormalizedOverlayRect(
@@ -518,7 +518,7 @@ extension CanvasPreview {
                 )
                 let width = min(max(
                     origin.width * Double(radius / origin.handleRadius),
-                    0.03
+                    EditorCanvasEditingLimits.stickerMinimumWidth
                 ), 1.5)
                 editorStore.updateInteraction { project in
                     guard let index = project.timeline.stickerClips.firstIndex(
@@ -742,11 +742,11 @@ extension CanvasPreview {
             if corner == .topLeft || corner == .topRight { top = anchor } else { bottom = anchor }
             guideY = anchor
         }
-        if right - left < 0.02 {
-            if corner == .topLeft || corner == .bottomLeft { left = right - 0.02 } else { right = left + 0.02 }
+        if right - left < EditorCanvasEditingLimits.mosaicMinimumSize {
+            if corner == .topLeft || corner == .bottomLeft { left = right - EditorCanvasEditingLimits.mosaicMinimumSize } else { right = left + EditorCanvasEditingLimits.mosaicMinimumSize }
         }
-        if bottom - top < 0.02 {
-            if corner == .topLeft || corner == .topRight { top = bottom - 0.02 } else { bottom = top + 0.02 }
+        if bottom - top < EditorCanvasEditingLimits.mosaicMinimumSize {
+            if corner == .topLeft || corner == .topRight { top = bottom - EditorCanvasEditingLimits.mosaicMinimumSize } else { bottom = top + EditorCanvasEditingLimits.mosaicMinimumSize }
         }
         return (
             NormalizedOverlayRect(

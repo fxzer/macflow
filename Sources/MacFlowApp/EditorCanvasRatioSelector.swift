@@ -84,7 +84,7 @@ struct EditorCanvasRatioSelector: View {
             controls
         }
         .padding(16).frame(width: 320)
-        .animation(SpringMotion.fluid, value: editingCustom)
+        .animation(SpringMotion.layout, value: editingCustom)
     }
 
     private var controls: some View {
@@ -107,7 +107,7 @@ struct EditorCanvasRatioSelector: View {
                         var updated = canvas
                         updated.customAspectRatio = value
                         updated.aspectRatio = .custom
-                        withAnimation(SpringMotion.fluid) { canvas = updated }
+                        withAnimation(SpringMotion.layout) { canvas = updated }
                     }.buttonStyle(.editorQuiet).disabled(customValue == nil)
                 }
                 Text("输入宽高比例，例如 3:2（支持 1:10 至 10:1）")
@@ -154,7 +154,7 @@ struct EditorCanvasRatioSelector: View {
             editingCustom = false
             var updated = canvas
             updated.aspectRatio = oriented(ratio, portrait: portrait)
-            withAnimation(SpringMotion.fluid) { canvas = updated }
+            withAnimation(SpringMotion.layout) { canvas = updated }
         } label: {
             VStack(spacing: 7) {
                 if ratio == .custom || ratio == .adaptive {
@@ -193,7 +193,7 @@ struct EditorCanvasRatioSelector: View {
         Button {
             var updated = canvas
             updated.aspectRatio = oriented(selectedPreset, portrait: isPortrait)
-            withAnimation(SpringMotion.fluid) { canvas = updated }
+            withAnimation(SpringMotion.layout) { canvas = updated }
         } label: {
             EditorSymbolLabel(appLocalized(title), systemImage: symbol)
                 .font(.appUI(size: 12, weight: .medium))

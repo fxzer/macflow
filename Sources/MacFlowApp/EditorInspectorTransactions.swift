@@ -5,7 +5,7 @@ import SwiftUI
 /// produced pixel values like "38.28" next to ratios like "0.28"; each
 /// semantic family now carries its own precision and unit.
 enum EditorSliderValueFormat: Equatable, Hashable, Sendable {
-    /// Pixel-like values: rounded integer, no unit ("38").
+    /// 像素值：带 px 单位的整数（"38px"）。
     case points
     /// 0...1 ratios presented as a rounded percentage ("38%").
     case percent
@@ -24,7 +24,7 @@ enum EditorSliderValueFormat: Equatable, Hashable, Sendable {
         guard value.isFinite else { return "–" }
         switch self {
         case .points:
-            return "\(Int(value.rounded()))"
+            return "\(Int(value.rounded()))px"
         case .percent:
             return "\(Int((value * 100).rounded()))%"
         case .multiplier:
@@ -70,7 +70,7 @@ enum EditorSliderValueFormat: Equatable, Hashable, Sendable {
             .replacingOccurrences(of: "，", with: ".")
             .replacingOccurrences(of: ",", with: ".")
 
-        for token in ["％", "%", "×", "x", "倍", "秒", "s", "°", "度"] {
+        for token in ["px", "像素", "％", "%", "×", "x", "倍", "秒", "s", "°", "度"] {
             normalized = normalized.replacingOccurrences(of: token, with: "")
         }
         normalized = normalized.trimmingCharacters(in: .whitespacesAndNewlines)

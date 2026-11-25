@@ -19,7 +19,7 @@ struct EditorMockupGrid: View {
                         EditorMockupCard(
                             style: style,
                             screenImage: screenImage,
-                            isSelected: style == selected || (style == .devicePhone && selected.isDeviceFrame)
+                            isSelected: style == selected
                         )
                         Text(appLocalized(style.gridDisplayName))
                             .font(.appUI(size: 11, weight: style == selected ? .medium : .regular))
@@ -29,9 +29,9 @@ struct EditorMockupGrid: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.editorThumbnail)
                 .accessibilityLabel(appLocalized(style.gridDisplayName))
-                .accessibilityAddTraits(style == selected || (style == .devicePhone && selected.isDeviceFrame) ? .isSelected : [])
+                .accessibilityAddTraits(style == selected ? .isSelected : [])
                 .accessibilityIdentifier("editor.mockup.\(style.rawValue)")
                 .help("直接应用此样机")
             }

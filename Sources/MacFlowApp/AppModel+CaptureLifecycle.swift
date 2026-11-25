@@ -284,10 +284,7 @@ extension AppModel {
         recoveryHeartbeatTask = nil
         surfaceVisibilityTask?.cancel()
         surfaceVisibilityTask = nil
-        preparationTask?.cancel()
-        preparationTask = nil
-        finishingTask?.cancel()
-        finishingTask = nil
+        // 活跃采集与归档已在 terminateLater 阶段等待完成，不能取消收尾任务。
         exporter.cancelExport()
         guard purpose == .recording else { return }
         captureDeviceLifecycle.stop()
@@ -433,6 +430,8 @@ extension AppModel {
 
     func chooseProjectSaveDestination() -> URL? {
         guard currentSession != nil else { return nil }
+        do { try ProjectStore.validateSavedProjectsFolder() }
+        catch { errorMessage = error.localizedDescription; return nil }
         try? FileManager.default.createDirectory(
             at: ProjectStore.savedProjectsFolder,
             withIntermediateDirectories: true
@@ -807,7 +806,7 @@ extension AppModel {
     /// configuration still belong to this exact automatic restart request.
     private func requestRecordingRestart(after run: RecordingRun) {
         cancelPendingRecordingRestart()
-        guard !Task.isCancelled,
+        guard !Task.isCancelled, !isApplicationTerminationPending,
               phase == .setup,
               currentSession == nil,
               recordingRuns.active == nil,
@@ -830,7 +829,7 @@ extension AppModel {
             while !Task.isCancelled {
                 guard let self,
                       self.pendingRecordingRestartGeneration == generation,
-                      self.phase == .setup,
+                      self.phase == .setup, !self.isApplicationTerminationPending,
                       self.currentSession == nil,
                       self.recordingRuns.active == nil,
                       self.captureSetup.selectionToken == selectionToken,

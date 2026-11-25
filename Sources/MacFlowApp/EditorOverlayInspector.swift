@@ -131,8 +131,8 @@ extension EditorInspectorView {
                         },
                         snapsToGrid: false
                     )
-                    overlaySlider("宽度", value: mosaicRectBinding(id: id, keyPath: \.width, fallback: clip.sourceRect.width), range: 0.01...1, format: .percent)
-                    overlaySlider("高度", value: mosaicRectBinding(id: id, keyPath: \.height, fallback: clip.sourceRect.height), range: 0.01...1, format: .percent)
+                    overlaySlider("宽度", value: mosaicRectBinding(id: id, keyPath: \.width, fallback: clip.sourceRect.width), range: EditorCanvasEditingLimits.mosaicMinimumSize...1, format: .percent)
+                    overlaySlider("高度", value: mosaicRectBinding(id: id, keyPath: \.height, fallback: clip.sourceRect.height), range: EditorCanvasEditingLimits.mosaicMinimumSize...1, format: .percent)
                 }
 
                 removeOverlayButton(title: clip.style == .spotlight ? "删除突出" : "删除柔化")
@@ -168,7 +168,7 @@ extension EditorInspectorView {
                         },
                         snapsToGrid: false
                     )
-                    overlaySlider("宽度", value: stickerBinding(id: id, keyPath: \.width, fallback: clip.width), range: 0.02...1.5, format: .percent)
+                    overlaySlider("宽度", value: stickerBinding(id: id, keyPath: \.width, fallback: clip.width), range: EditorCanvasEditingLimits.stickerMinimumWidth...1.5, format: .percent)
                     overlaySlider("旋转", value: stickerBinding(id: id, keyPath: \.rotationDegrees, fallback: clip.rotationDegrees), range: -180...180, format: .degrees)
                     overlaySlider("透明度", value: stickerBinding(id: id, keyPath: \.opacity, fallback: clip.opacity), range: 0...1, format: .percent)
                 }

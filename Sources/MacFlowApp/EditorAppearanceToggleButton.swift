@@ -4,7 +4,7 @@ import SwiftUI
 /// (System -> Light -> Dark) and keeps the toolbar glyph in sync.
 struct EditorAppearanceToggleButton: View {
     @AppStorage(AppPreferences.appearancePreferenceKey)
-    private var preference = AppAppearancePreference.dark
+    private var preference = AppAppearancePreference.defaultValue
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     private var actionTitle: String {
@@ -31,7 +31,7 @@ struct EditorAppearanceToggleButton: View {
                         insertion: .scale(scale: 0.6).combined(with: .opacity),
                         removal: .scale(scale: 1.3).combined(with: .opacity)))
             }
-            .animation(SpringMotion.settle ?? .easeOut(duration: 0.18), value: preference)
+            .animation(SpringMotion.animation(.quick, reduceMotion: reducesMotion), value: preference)
         }
         .buttonStyle(EditorToolbarPressButtonStyle(cornerRadius: 16))
         .help(helpText)

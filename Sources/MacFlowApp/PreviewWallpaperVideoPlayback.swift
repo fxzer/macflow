@@ -16,6 +16,7 @@ final class PreviewWallpaperVideoPlayback {
     private var preferredTransform = CGAffineTransform.identity
     private var lastDiscontinuityID: UInt64?
     private var lastCopiedItemTime = CMTime.invalid
+    private var needsForcedFrame = true
     private var latestTick: EditorPlaybackRenderTick?
     private var isPrimed = false
     private var seekIsInFlight = false
@@ -134,12 +135,15 @@ final class PreviewWallpaperVideoPlayback {
             seconds: localTime(for: outputTime),
             preferredTimescale: 600
         )
+        guard needsForcedFrame || output.hasNewPixelBuffer(forItemTime: target) else { return nil }
         var displayTime = CMTime.invalid
         guard let buffer = output.copyPixelBuffer(
             forItemTime: target,
             itemTimeForDisplay: &displayTime
         ) else { return nil }
-        if displayTime.isNumeric, displayTime == lastCopiedItemTime {
+        let wasForced = needsForcedFrame
+        needsForcedFrame = false
+        if !wasForced, displayTime.isNumeric, displayTime == lastCopiedItemTime {
             return nil
         }
         lastCopiedItemTime = displayTime
@@ -161,6 +165,7 @@ final class PreviewWallpaperVideoPlayback {
         preferredTransform = .identity
         lastDiscontinuityID = nil
         lastCopiedItemTime = .invalid
+        needsForcedFrame = true
         latestTick = nil
         isPrimed = false
         seekIsInFlight = false
@@ -177,6 +182,7 @@ final class PreviewWallpaperVideoPlayback {
     private func startAlignedPlayback(at time: TimeInterval) {
         guard let player else { return }
         queuedPausedSeek = nil
+        needsForcedFrame = true
         player.currentItem?.cancelPendingSeeks()
         let target = CMTime(seconds: max(time, 0), preferredTimescale: 600)
         let hostTime = CMClockGetTime(CMClockGetHostTimeClock())
@@ -200,6 +206,7 @@ final class PreviewWallpaperVideoPlayback {
             Task { @MainActor [weak self, weak player] in
                 guard let self, let player, self.player === player else { return }
                 self.seekIsInFlight = false
+                self.needsForcedFrame = true
                 self.onFrameAvailable?()
                 if let queued = self.queuedPausedSeek {
                     self.queuedPausedSeek = nil

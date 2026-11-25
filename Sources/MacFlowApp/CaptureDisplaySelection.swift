@@ -343,8 +343,8 @@ private struct DisplaySelectionOverlay: View {
                 )
                 .compositingGroup()
                 .opacity(shown ? 1 : 0)
-                .offset(y: shown || RecorderMotion.reduces ? 0 : 18)
-                .scaleEffect(shown || RecorderMotion.reduces ? 1 : 0.96)
+                .offset(y: shown || SpringMotion.reducesMotion ? 0 : 18)
+                .scaleEffect(shown || SpringMotion.reducesMotion ? 1 : 0.96)
                 .padding(.bottom, CaptureSelectionStyle.hintBottomPadding)
                 .allowsHitTesting(false)
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -352,8 +352,8 @@ private struct DisplaySelectionOverlay: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
-        .animation(RecorderMotion.fade, value: shown)
-        .animation(RecorderMotion.fade, value: focused)
+        .animation(SpringMotion.crossfade, value: shown)
+        .animation(SpringMotion.crossfade, value: focused)
         .allowsHitTesting(!presentation.retiring)
         .onAppear { arrived = true }
     }

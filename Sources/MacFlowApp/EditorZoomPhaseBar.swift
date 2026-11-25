@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Overview of the authored phases; the same duration bindings below perform
 /// the actual edit, including the existing short-clip transition resolution.
-/// Segments resize with the shared settle spring while duration sliders move.
+/// 连续调整时直接显示当前时长，不对手势值做弹簧插值。
 struct EditorInspectorZoomPhases: View {
     let animation: ZoomAnimationClip
 
@@ -42,7 +42,7 @@ struct EditorInspectorZoomPhases: View {
         }
         .frame(height: 28)
         .accessibilityHidden(true)
-        .animation(SpringMotion.settle, value: animation)
+        .transaction { $0.animation = nil }
     }
 
     private var surface: Color { EditorTheme.timelineZoomSurface }

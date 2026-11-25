@@ -556,9 +556,9 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
 
     /// Alt+悬停主片段轨时的裁剪落点：原始 hover x，或在 7pt 内磁吸到最近的
     /// 片段端点/播放头。
-    func snappedCutX(width: CGFloat, duration: TimeInterval) -> CGFloat? {
+    func snappedCutX(point: CGPoint?, width: CGFloat, duration: TimeInterval) -> CGFloat? {
         guard isOptionHeld,
-              let point = hoveredTimelineCutPoint,
+              let point,
               point.y >= timelineRulerHeight,
               point.y <= timelineRulerHeight + primaryTimelineHeight else { return nil }
         let x = point.x + (timelineScrollView?.documentVisibleRect.origin.x ?? 0)
@@ -811,12 +811,6 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
     }
 
     func prepareEmptyTimelineClick() {
-        switch editorStore.selection {
-        case .primarySegment, .zoom, .screenMotion, .cameraMotion, .mosaic, .sticker:
-            emptyClickClearsSelection = true
-        default:
-            emptyClickClearsSelection = !selectedPrimarySegmentIDs.isEmpty || selectedCameraSyncAnchorID != nil
-        }
         clearTimelineSelection()
     }
 

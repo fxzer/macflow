@@ -187,7 +187,7 @@ struct RequiredRecordingPermissionView: View {
                     if let onOpenSettings { onOpenSettings(permission) }
                     else { model.openRequiredPermissionSettings(permission) }
                 } label: {
-                    Text("打开设置").font(.appUI(size: 12, weight: .medium))
+                    Text("前往系统设置").font(.appUI(size: 12, weight: .medium))
                         .frame(width: 92, height: 34)
                 }
                 .buttonStyle(PermissionActionButtonStyle(focused: focusedPermission == permission))
@@ -196,7 +196,7 @@ struct RequiredRecordingPermissionView: View {
             }
         }
         .padding(.horizontal, 18).frame(height: 76)
-        .animation(SpringMotion.fluid, value: granted)
+        .animation(SpringMotion.layout, value: granted)
         .accessibilityElement(children: .contain)
     }
 }
@@ -208,13 +208,13 @@ private struct PermissionIntroReveal: ViewModifier {
     let isShown: Bool
     let animates: Bool
     let order: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
             .opacity(isShown ? 1 : 0)
-            .offset(y: isShown ? 0 : 16)
-            .animation(animates ? .spring(response: 0.62, dampingFraction: 0.86)
-                .delay(Double(order) * 0.07) : nil, value: isShown)
+            .offset(y: isShown || reduceMotion || SpringMotion.reducesMotion ? 0 : 6)
+            .animation(animates ? SpringMotion.animation(.insertion, reduceMotion: reduceMotion) : nil, value: isShown)
     }
 }
 
@@ -241,8 +241,8 @@ private struct PermissionActionButtonStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .contentShape(RoundedRectangle(cornerRadius: 10))
             .onHover { hovered = $0 }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovered)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : SpringMotion.crossfade, value: hovered)
+            .animation(reduceMotion ? nil : SpringMotion.crossfade, value: configuration.isPressed)
     }
 }
 

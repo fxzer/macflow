@@ -195,8 +195,8 @@ struct EditorTransactionalKnob: View {
                 }
         }
         .frame(width: diameter + 20, height: diameter + 20)
-        .scaleEffect(RecorderMotion.reduces ? 1 : active ? 1.06 : isHovered && isEnabled ? 1.03 : 1)
-        .animation(SpringMotion.snappy, value: active)
+        .scaleEffect(SpringMotion.reducesMotion ? 1 : active ? 1.06 : isHovered && isEnabled ? 1.03 : 1)
+        .animation(SpringMotion.quick, value: active)
         .animation(SpringMotion.hover, value: isHovered)
         .contentShape(Circle())
         .focusable(isEnabled)
@@ -362,7 +362,7 @@ struct EditorMixerStrip: View {
                 .fill(EditorTheme.panelSurface)
         )
         .opacity(muted ? 0.7 : 1)
-        .animation(SpringMotion.settle, value: muted)
+        .animation(SpringMotion.layout, value: muted)
         .accessibilityElement(children: .contain)
     }
 
@@ -375,7 +375,7 @@ struct EditorMixerStrip: View {
                     .frame(width: 7, height: 6)
             }
         }
-        .animation(SpringMotion.hover, value: level)
+        .animation(isDragging ? nil : SpringMotion.hover, value: level)
     }
 
     private func fader(level: Double, muted: Bool) -> some View {
@@ -400,13 +400,13 @@ struct EditorMixerStrip: View {
                 }
                 .shadow(color: EditorChoiceStyle.thumbShadow, radius: 3, y: 1.5)
                 .frame(width: 38, height: capHeight)
-                .scaleEffect(isDragging && !RecorderMotion.reduces ? 1.06 : 1)
+                .scaleEffect(isDragging && !SpringMotion.reducesMotion ? 1.06 : 1)
                 .offset(y: -level * travel)
         }
         .frame(width: 42, height: faderHeight)
         .contentShape(Rectangle())
         .editorCursor(.resizeUpDown)
-        .animation(SpringMotion.snappy, value: isDragging)
+        .animation(SpringMotion.quick, value: isDragging)
         .gesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { drag in
@@ -463,7 +463,7 @@ struct EditorMixerStrip: View {
 
     private func muteKey(muted: Bool) -> some View {
         Button {
-            withAnimation(SpringMotion.snappy) { isMuted.wrappedValue.toggle() }
+            withAnimation(SpringMotion.quick) { isMuted.wrappedValue.toggle() }
         } label: {
             Text(appLocalized(muted ? "已静音" : "静音"))
                 .font(.appUI(size: 12, weight: muted ? .semibold : .medium))

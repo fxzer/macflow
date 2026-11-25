@@ -1,246 +1,72 @@
 import SwiftUI
 
-// MARK: - Page arrival
-
 private struct ConsoleRevealKey: EnvironmentKey {
     static let defaultValue = false
 }
 
 extension EnvironmentValues {
-    /// True for a moment after a page is switched to: its modules rise into
-    /// place and its knobs sweep up to their values. Selecting something else
-    /// inside the same page never replays it.
     var consoleReveal: Bool {
         get { self[ConsoleRevealKey.self] }
         set { self[ConsoleRevealKey.self] = newValue }
     }
 }
 
-extension Animation {
-    /// A little life on arrival, settled well within half a second.
-    static var consoleReveal: Animation { .spring(response: 0.62, dampingFraction: 0.82) }
-}
-
-/// Modules assemble when a page arrives: each rises from below, later ones
-/// a beat after earlier ones (ordered by where they sit in the page).
+/// 页面内容立即可读；只用一次短位移提示切换，不按屏幕位置排队。
 private struct ConsoleRevealModifier: ViewModifier {
     @Environment(\.consoleReveal) private var reveals
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
-    @State private var minY: CGFloat = 0
 
     func body(content: Content) -> some View {
-        let hidden = reveals && !shown && !RecorderMotion.reduces
         content
-            .opacity(hidden ? 0 : 1)
-            .offset(y: hidden ? 40 : 0)
-            .scaleEffect(hidden ? 0.96 : 1, anchor: .top)
-            .onGeometryChange(for: CGFloat.self) {
-                $0.frame(in: .named(EditorConsole.scrollSpace)).minY
-            } action: { newValue in
-                // minY only picks the reveal delay before the animation starts;
-                // once shown, writes during layout only feed a layout/invalidate
-                // feedback loop that can pin the main thread.
-                guard !shown else { return }
-                minY = newValue
-            }
+            .offset(y: reveals && !shown && !reduceMotion && !SpringMotion.reducesMotion ? 6 : 0)
             .onAppear {
-                guard reveals, !RecorderMotion.reduces else { shown = true; return }
-                DispatchQueue.main.async {
-                    // Start once the outgoing page has left (see consolePage),
-                    // so the two pages never show through each other.
-                    let delay = EditorPageTiming.outgoing + Double(min(max(minY, 0), 900)) / 900 * 0.3
-                    withAnimation(Animation.consoleReveal.delay(delay)) { shown = true }
-                }
+                withAnimation(SpringMotion.animation(.insertion, reduceMotion: reduceMotion)) { shown = true }
             }
     }
 }
 
 extension View {
     func consoleReveal() -> some View { modifier(ConsoleRevealModifier()) }
-}
-
-/// One clock for a page change: the outgoing page is fully gone before the
-/// incoming one starts to appear. Overlapping two half-transparent pages
-/// read as a rendering fault, not as motion.
-enum EditorPageTiming {
-    static let outgoing: Double = 0.14
-}
-
-/// The outgoing page drops away: a short accelerating fall and fade.
-private struct ConsoleDropModifier: ViewModifier {
-    let dropped: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(dropped ? 0 : 1)
-            .offset(y: dropped ? 26 : 0)
-            .scaleEffect(dropped ? 0.985 : 1, anchor: .top)
-    }
+    func consolePageArrival() -> some View { modifier(ConsoleRevealModifier()) }
 }
 
 extension AnyTransition {
     static var consolePage: AnyTransition {
-        guard !RecorderMotion.reduces else { return .opacity }
-        return .asymmetric(
-            insertion: .identity,
-            removal: .modifier(
-                active: ConsoleDropModifier(dropped: true),
-                identity: ConsoleDropModifier(dropped: false)
-            )
-            .animation(.timingCurve(0.5, 0, 0.9, 0.5, duration: EditorPageTiming.outgoing))
-        )
+        guard !SpringMotion.reducesMotion else { return .identity }
+        return .opacity.animation(SpringMotion.crossfade)
     }
-}
 
-/// A sub-page inside a section (wallpaper / grid / motion / custom): the
-/// outgoing one slides out toward the side it came from and is gone before
-/// the incoming one slides in from the chosen side and settles with a little
-/// spring — the same "leave first, then arrive" clock as a page change.
-private struct EditorSubpagePhase: ViewModifier {
-    let offset: CGSize
-    let opacity: Double
-    let scale: CGFloat
-
-    func body(content: Content) -> some View {
-        content.opacity(opacity).offset(offset).scaleEffect(scale, anchor: .top)
-    }
-}
-
-extension AnyTransition {
     static func editorSubpage(edge: Edge) -> AnyTransition {
-        guard !RecorderMotion.reduces else { return .opacity }
-        let incoming: CGSize = switch edge {
-        case .leading: CGSize(width: -26, height: 0)
-        case .trailing: CGSize(width: 26, height: 0)
-        case .top: CGSize(width: 0, height: -14)
-        case .bottom: CGSize(width: 0, height: 14)
+        guard !SpringMotion.reducesMotion else { return .identity }
+        let drift: CGSize = switch edge {
+        case .leading: CGSize(width: -6, height: 0)
+        case .trailing: CGSize(width: 6, height: 0)
+        case .top: CGSize(width: 0, height: -6)
+        case .bottom: CGSize(width: 0, height: 6)
         }
-        let outgoing = CGSize(width: -incoming.width * 18 / 26,
-                              height: -incoming.height * 18 / 26)
         return .asymmetric(
-            insertion: .modifier(
-                active: EditorSubpagePhase(offset: incoming, opacity: 0, scale: 0.985),
-                identity: EditorSubpagePhase(offset: .zero, opacity: 1, scale: 1)
-            )
-            .animation(.spring(response: 0.4, dampingFraction: 0.84).delay(EditorPageTiming.outgoing - 0.02)),
-            removal: .modifier(
-                active: EditorSubpagePhase(offset: outgoing, opacity: 0, scale: 0.985),
-                identity: EditorSubpagePhase(offset: .zero, opacity: 1, scale: 1)
-            )
-            .animation(.timingCurve(0.5, 0, 0.9, 0.5, duration: EditorPageTiming.outgoing))
+            insertion: .opacity.combined(with: .offset(drift)).animation(SpringMotion.insertion),
+            removal: .opacity.animation(SpringMotion.removal)
         )
     }
 }
 
-/// The incoming page as a whole waits for the outgoing one, then rises in.
-/// Loose items (notes, buttons) arrive with it; sections additionally
-/// assemble one after another when the task itself changed.
-private struct ConsolePageArrival: ViewModifier {
-    @State private var shown = false
-
-    func body(content: Content) -> some View {
-        let hidden = !shown && !RecorderMotion.reduces
-        content
-            .opacity(hidden ? 0 : 1)
-            .offset(y: hidden ? 14 : 0)
-            .onAppear {
-                guard !RecorderMotion.reduces else { shown = true; return }
-                withAnimation(.spring(response: 0.42, dampingFraction: 0.86).delay(EditorPageTiming.outgoing - 0.02)) {
-                    shown = true
-                }
-            }
-    }
-}
-
-extension View {
-    func consolePageArrival() -> some View { modifier(ConsolePageArrival()) }
-}
-
-// MARK: - Rolling title
-
-/// A page name whose characters roll up and out, then the new ones roll in,
-/// one after another.
+/// 整行文字短淡变；不再逐字错拍、模糊或改变基线。
 struct EditorRollingTitle: View {
     let text: String
     var size: CGFloat = 38
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(text.enumerated()), id: \.offset) { index, character in
-                RollingGlyph(character: String(character), index: index, size: size)
-            }
-        }
-        .frame(height: size * 1.22, alignment: .leading)
-        .clipped()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(text)
-        .accessibilityAddTraits(.isHeader)
-    }
-}
-
-private struct RollingGlyph: View {
-    let character: String
-    let index: Int
-    let size: CGFloat
-    @State private var shown: String
-    @State private var previous: String?
-    @State private var progress: CGFloat = 1
-    @State private var revision = 0
-
-    init(character: String, index: Int, size: CGFloat) {
-        self.character = character
-        self.index = index
-        self.size = size
-        _shown = State(initialValue: character)
-    }
-
-    var body: some View {
-        let travel = size * 1.1
-        // Only the current glyph determines its advance. A transparent old
-        // glyph must not keep a wider Chinese character's layout in English.
-        glyph(shown).opacity(0)
-            .overlay {
-                ZStack {
-                    if let previous {
-                        glyph(previous)
-                            .offset(y: -travel * progress)
-                            .opacity(max(0, 1 - progress * 3))
-                            .blur(radius: 6 * progress)
-                    }
-                    glyph(shown)
-                        .offset(y: travel * (1 - progress))
-                        .opacity(min(1, progress * 2.4))
-                        .blur(radius: 8 * (1 - min(progress, 1)))
-                }
-            }
-        .onChange(of: character) { old, new in
-            guard old != new else { return }
-            revision += 1
-            let currentRevision = revision
-            if RecorderMotion.reduces {
-                shown = new
-                previous = nil
-                progress = 1
-                return
-            }
-            previous = old
-            shown = new
-            progress = 0
-            withAnimation(.spring(response: 0.66, dampingFraction: 0.74).delay(0.04 + Double(index) * 0.07), completionCriteria: .logicallyComplete) {
-                progress = 1
-            } completion: {
-                guard revision == currentRevision else { return }
-                previous = nil
-            }
-        }
-    }
-
-    private func glyph(_ value: String) -> some View {
-        Text(value)
+        Text(text)
             .font(.appUI(size: size, weight: .semibold))
             .tracking(-size * 0.03)
             .foregroundStyle(EditorTheme.primaryText)
-            .fixedSize()
+            .frame(height: size * 1.22, alignment: .leading)
+            .contentTransition(.opacity)
+            .animation(SpringMotion.animation(.crossfade, reduceMotion: reduceMotion), value: text)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -306,7 +132,7 @@ struct EditorConsoleHUDOverlay: View {
                     Text(hud.value)
                         .font(.appUI(size: 12, weight: .semibold).monospacedDigit())
                         .foregroundStyle(.white)
-                        .contentTransition(.numericText())
+                        .contentTransition(SpringMotion.reducesMotion ? .identity : .numericText())
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 28)
@@ -317,7 +143,7 @@ struct EditorConsoleHUDOverlay: View {
                 .offset(y: hud.isActive ? 0 : 6)
             }
             .opacity(hud.isActive ? 1 : 0)
-            .animation(RecorderMotion.reduces ? nil : .spring(response: 0.42, dampingFraction: 0.8), value: hud.isActive)
+            .animation(SpringMotion.reducesMotion ? nil : SpringMotion.quick, value: hud.isActive)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

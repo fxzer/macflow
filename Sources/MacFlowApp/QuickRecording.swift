@@ -19,11 +19,17 @@ extension AppModel {
     func handleQuickRecordingHotKey() {
         guard purpose == .recording else { return }
         if phase == .recording { stopRecording(); return }
-        requestRecording(for: RecordingTargetPreferences.lastRecordedSource())
+        switch phase {
+        case .setup: requestRecording(for: RecordingTargetPreferences.lastRecordedSource())
+        case .editor: WindowCoordinator.startNewRecordingFromMenu(source: nil)
+        case .preparing: cancelRecordingPreparation()
+        case .recordingComplete, .finishing: WindowCoordinator.bringCurrentWindowFront()
+        case .recording: break
+        }
     }
 
     func requestRecording(for source: CaptureSource) {
-        guard purpose == .recording, phase == .setup else { return }
+        guard purpose == .recording, phase == .setup, !isApplicationTerminationPending else { return }
         if quickRecordingTask != nil { cancelQuickRecordingCountdown(); return }
         guard !showsRequiredPermissionGate else {
             WindowCoordinator.bringCurrentWindowFront()
@@ -117,6 +123,8 @@ extension AppModel {
     }
 
     func cancelQuickRecordingCountdown() {
+        if isWaitingForRerecordCamera { cancelPendingRecordingRestart(); isWaitingForRerecordCamera = false }
+        if phase == .preparing { cancelRecordingPreparation() }
         quickRecordingGeneration &+= 1
         let hadCountdown = quickRecordingCountdown != nil || (quickRecordingTask != nil && !recordingTargetIsResolving)
         quickRecordingTask?.cancel()
@@ -127,7 +135,7 @@ extension AppModel {
         if hadCountdown, phase == .setup { captureSetup.cancelCountdown() }
     }
 
-    private func installQuickRecordingEscapeMonitors() {
+    func installQuickRecordingEscapeMonitors() {
         removeQuickRecordingEscapeMonitors()
         quickRecordingEscapeMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) {
             [weak self] event in
@@ -142,7 +150,7 @@ extension AppModel {
         }
     }
 
-    private func removeQuickRecordingEscapeMonitors() {
+    func removeQuickRecordingEscapeMonitors() {
         if let monitor = quickRecordingEscapeMonitor { NSEvent.removeMonitor(monitor) }
         if let monitor = quickRecordingLocalEscapeMonitor { NSEvent.removeMonitor(monitor) }
         quickRecordingEscapeMonitor = nil

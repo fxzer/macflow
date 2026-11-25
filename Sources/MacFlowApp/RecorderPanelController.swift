@@ -20,7 +20,37 @@ final class MacFlowApplicationDelegate: NSObject,
     private var quickRecordingHotKey: QuickRecordingHotKey?
     private var keyWindowObservation: NSObjectProtocol?
     private var languageBinding: AppLanguageBinding?
-    private var isWaitingForRecordingCompletionDecision = false
+    private(set) var isWaitingForRecordingCompletionDecision = false
+    var isWaitingForTerminationReply: Bool { isWaitingForRecordingCompletionDecision }
+
+    static func shouldTriggerSystemTerminate(isWaiting: Bool, terminationPending: Bool,
+                                             dialogPresenting: Bool, phase: AppPhase) -> Bool {
+        !isWaiting && !terminationPending && (!dialogPresenting || phase == .recordingComplete)
+    }
+
+    static func terminationDialogOwner(keyWindow: NSWindow?, mainWindow: NSWindow?) -> NSWindow? {
+        [keyWindow, mainWindow].compactMap { $0 }.first {
+            !($0 is RecorderConfigurationPanel) && $0.isVisible
+        }
+    }
+
+    static func requestApplicationTermination(sender: Any? = nil) {
+        guard let delegate = NSApp.delegate as? MacFlowApplicationDelegate else {
+            NSApp.terminate(sender)
+            return
+        }
+        delegate.requestApplicationTermination(sender: sender)
+    }
+
+    func requestApplicationTermination(sender: Any? = nil) {
+        guard Self.shouldTriggerSystemTerminate(isWaiting: isWaitingForTerminationReply,
+            terminationPending: model?.isApplicationTerminationPending == true,
+            dialogPresenting: AppDialogPresenter.isPresenting, phase: model?.phase ?? .setup) else {
+            if !AppDialogPresenter.bringActiveModalFrontIfNeeded() { WindowCoordinator.bringCurrentWindowFront() }
+            return
+        }
+        NSApp.terminate(sender)
+    }
 
     /// Pure launch-order policy kept separate from AppKit callbacks so a cold
     /// open always consumes the pending project exactly once.
@@ -135,22 +165,31 @@ final class MacFlowApplicationDelegate: NSObject,
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let model,
-              model.phase == .recordingComplete || WindowCoordinator.hasRecordingProjectEditor
+        guard let model else { return .terminateNow }
+        guard model.phase != .setup || WindowCoordinator.hasRecordingProjectEditor
         else { return .terminateNow }
-        guard !isWaitingForRecordingCompletionDecision,
+        guard Self.shouldTriggerSystemTerminate(isWaiting: isWaitingForTerminationReply,
+              terminationPending: model.isApplicationTerminationPending,
+              dialogPresenting: AppDialogPresenter.isPresenting, phase: model.phase),
               !model.isResolvingCompletedRecording,
-              !AppDialogPresenter.isPresenting else {
-            if model.phase == .recordingComplete { WindowCoordinator.bringCurrentWindowFront() }
+              (model.phase == .recordingComplete || !AppDialogPresenter.isPresenting) else {
+            if !AppDialogPresenter.bringActiveModalFrontIfNeeded() { WindowCoordinator.bringCurrentWindowFront() }
             return .terminateCancel
         }
         isWaitingForRecordingCompletionDecision = true
-        let owner = sender.keyWindow
+        let owner = Self.terminationDialogOwner(keyWindow: sender.keyWindow, mainWindow: sender.mainWindow)
         Task { @MainActor [weak self] in
-            var shouldTerminate = await WindowCoordinator.flushRecordingProjectEditorForTermination()
+            var shouldTerminate = await model.prepareForApplicationTermination(relativeTo: owner)
+            if shouldTerminate {
+                shouldTerminate = await WindowCoordinator.flushRecordingProjectEditorForTermination()
+            }
             if shouldTerminate, model.phase == .recordingComplete {
                 let decisionOwner = owner?.isVisible == true ? owner : sender.keyWindow
                 shouldTerminate = await model.confirmCompletedRecordingForTermination(relativeTo: decisionOwner)
+            }
+            if !shouldTerminate {
+                model.isApplicationTerminationPending = false
+                if model.phase == .setup { model.resumeLiveInputIndicatorsForSetup() }
             }
             self?.isWaitingForRecordingCompletionDecision = false
             sender.reply(toApplicationShouldTerminate: shouldTerminate)
@@ -303,7 +342,7 @@ final class MacFlowApplicationDelegate: NSObject,
         }
         applicationMenu.items.first(where: {
             $0.action == #selector(openFirstLaunchGuide(_:))
-        })?.title = appLocalized("首次使用引导…")
+        })?.title = appLocalized("使用引导…")
     }
 
     /// SwiftUI can replace scene-contributed menu items when a sheet becomes
@@ -335,10 +374,14 @@ final class MacFlowApplicationDelegate: NSObject,
     }
 
     @objc private func quitFromStatusItem(_ sender: NSMenuItem) {
+        if isWaitingForTerminationReply || model?.isApplicationTerminationPending == true {
+            requestApplicationTermination(sender: sender)
+            return
+        }
         if EditorMenuBridge.shared.isEditorActive {
             EditorMenuBridge.shared.quitRequest.send()
         } else {
-            NSApplication.shared.terminate(sender)
+            requestApplicationTermination(sender: sender)
         }
     }
 

@@ -6,6 +6,7 @@ struct EditorInspectorDivider: View {
     let onEnd: () -> Void
     let onReset: () -> Void
     @State private var initialWidth: CGFloat?
+    @GestureState private var isDragging = false
     @State private var hovered = false
 
     var body: some View {
@@ -16,12 +17,22 @@ struct EditorInspectorDivider: View {
             .editorCursor(.resizeLeftRight)
             .onHover { hovered = $0 }
             .onTapGesture(count: 2, perform: onReset)
-            .gesture(DragGesture(minimumDistance: 2)
+            .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                .updating($isDragging) { _, dragging, _ in dragging = true }
                 .onChanged { value in
                     if initialWidth == nil { initialWidth = width }
                     onChange((initialWidth ?? width) - value.translation.width)
                 }
                 .onEnded { _ in initialWidth = nil; onEnd() })
+            .onChange(of: isDragging) { wasDragging, dragging in
+                if wasDragging && !dragging, initialWidth != nil {
+                    initialWidth = nil
+                    onEnd()
+                }
+            }
+            .onDisappear {
+                if initialWidth != nil { initialWidth = nil; onEnd() }
+            }
             .accessibilityLabel(appLocalized("调整检查器宽度"))
             .accessibilityValue("\(Int(width))")
             .accessibilityAdjustableAction { direction in

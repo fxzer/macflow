@@ -49,8 +49,10 @@ struct CanvasPreview: View {
     @StateObject private var sleepPresentation = EditorCanvasSleepPresentation()
     @State private var loadedWallpaperSource: BackgroundSource?
     @ObservedObject var editorStore: EditorStore
+    @ObservedObject var liveInteractionUpdates: EditorInteractionUpdates
     @ObservedObject var mediaSession: EditorMediaSession
     @ObservedObject var playbackController: EditorPlaybackController
+    @ObservedObject var playbackPreviewState: EditorPlaybackPreviewState
     let renderProject: RecorderProject
     @Binding var previewResolutionMode: EditorPreviewResolutionMode
     let isCropping: Bool
@@ -131,8 +133,10 @@ struct CanvasPreview: View {
         onError: @escaping (String) -> Void
     ) {
         self.editorStore = editorStore
+        _liveInteractionUpdates = ObservedObject(wrappedValue: editorStore.interactionUpdates)
         self.mediaSession = mediaSession
         self.playbackController = playbackController
+        _playbackPreviewState = ObservedObject(wrappedValue: playbackController.previewState)
         self.renderProject = renderProject
         _previewResolutionMode = previewResolutionMode
         self.isCropping = isCropping
@@ -159,7 +163,7 @@ struct CanvasPreview: View {
         )
     }
 
-    var project: RecorderProject { renderProject }
+    var project: RecorderProject { showsEditingControls ? editorStore.previewProject : renderProject }
 
     var sourcePixelSize: CGSize { mediaSession.sourceDisplaySize }
 
@@ -488,6 +492,7 @@ struct CanvasPreview: View {
             screenInteractionOverlay(
                 scene: layout.frameScene.screen,
                 canvasSize: canvasSize,
+                baseBorderWidth: CGFloat(layout.scene.screen.baseBorderWidth),
                 contentPosition: contentPosition,
                 contentScale: contentScale,
                 scope: editScope
@@ -511,8 +516,9 @@ struct CanvasPreview: View {
 
         if showsEditingOverlays,
            hasCameraTrack,
-           !project.camera.isHidden,
-           let cameraEvaluation = layout.scene.camera {
+           (!project.camera.isHidden || cameraInteractionScope != .camera(.base)),
+           let cameraEvaluation = layout.scene.camera,
+           cameraEvaluation.opacity > 0.001 {
             cameraInteractionOverlay(
                 in: canvasSize,
                 evaluation: cameraEvaluation,
@@ -560,7 +566,7 @@ struct CanvasPreview: View {
             }
         }
         .shadow(color: chrome.glowColor, radius: chrome.glowRadius)
-                .animation(.easeOut(duration: 0.18), value: chrome.phase)
+        .animation(editorStore.interaction == nil ? SpringMotion.crossfade : nil, value: chrome.phase)
         .frame(width: canvasSize.width, height: canvasSize.height)
         .onTapGesture {
             onCanvasFocused()
@@ -616,7 +622,7 @@ struct CanvasPreview: View {
                         }
                     }
                     .stroke(.white.opacity(cropDragOrigin == nil ? 0.28 : 0.6), lineWidth: 0.5)
-                    .animation(SpringMotion.hover, value: cropDragOrigin == nil)
+                    .animation(nil, value: cropDragOrigin == nil)
                     .allowsHitTesting(false)
                 }
                 .frame(width: selectionRect.width, height: selectionRect.height)
@@ -882,6 +888,7 @@ struct CanvasPreview: View {
     func screenInteractionOverlay(
         scene: FrameScreenScene,
         canvasSize: CGSize,
+        baseBorderWidth: CGFloat,
         contentPosition: NormalizedPoint,
         contentScale: Double,
         scope: EditorCanvasEditScope
@@ -917,7 +924,7 @@ struct CanvasPreview: View {
                     shape.stroke(chrome.strokeColor, lineWidth: chrome.lineWidth)
                 }
                 .shadow(color: chrome.glowColor, radius: chrome.glowRadius)
-                .animation(.easeOut(duration: 0.18), value: chrome.phase)
+        .animation(editorStore.interaction == nil ? SpringMotion.crossfade : nil, value: chrome.phase)
                 .gesture(
                     DragGesture(minimumDistance: 1, coordinateSpace: .global)
                         .onChanged { value in
@@ -929,20 +936,7 @@ struct CanvasPreview: View {
                                 ) else { return }
                                 screenDragOrigin = contentPosition
                                 screenDragScope = scope
-                                screenDragPreviewImage = pausedScreenDragImage(
-                                    scope: scope,
-                                    scene: scene,
-                                    canvasSize: canvasSize
-                                )
-                                screenCompositorSuppressed = screenDragPreviewImage != nil
-                                // 摄像头也改由覆盖层绘制（位于屏幕预览之上），
-                                // 否则屏幕预览会盖住合成帧里的摄像头，层级错乱。
-                                if screenCompositorSuppressed {
-                                    cameraDragPreviewImage = pausedCameraDragImage(
-                                        canvasSize: canvasSize
-                                    )
-                                    cameraCompositorSuppressed = cameraDragPreviewImage != nil
-                                }
+                                beginScreenDragPreview(scope: scope, scene: scene, canvasSize: canvasSize)
                             }
                             guard let origin = screenDragOrigin,
                                   let interactionScope = screenDragScope else { return }
@@ -950,15 +944,11 @@ struct CanvasPreview: View {
                             // 的几分之几）配套：像素位移按 offset 对 pos 的导数
                             // （画布尺寸 − 内容尺寸）换算；放大时为负值——抓取内容
                             // 右拖等于可见区域左移，始终跟手。
-                            let xTravel = abs(canvasSize.width - CGFloat(scene.baseRect.width)) < 1
-                                ? 1
-                                : canvasSize.width - CGFloat(scene.baseRect.width)
-                            let yTravel = abs(canvasSize.height - CGFloat(scene.baseRect.height)) < 1
-                                ? 1
-                                : canvasSize.height - CGFloat(scene.baseRect.height)
+                            let xTravel = canvasSize.width - CGFloat(scene.baseRect.width) - baseBorderWidth * 2
+                            let yTravel = canvasSize.height - CGFloat(scene.baseRect.height) - baseBorderWidth * 2
                             let proposed = NormalizedPoint(
-                                x: min(max(origin.x + Double(value.translation.width / xTravel), 0), 1),
-                                y: min(max(origin.y + Double(value.translation.height / yTravel), 0), 1)
+                                x: min(max(origin.x + EditorCanvasEditingLimits.positionDelta(pixels: value.translation.width, travel: xTravel), 0), 1),
+                                y: min(max(origin.y + EditorCanvasEditingLimits.positionDelta(pixels: value.translation.height, travel: yTravel), 0), 1)
                             )
                             // 屏幕素材吸附画布中心
                             let snapped = CanvasSnapMath.snapped(
@@ -1034,18 +1024,7 @@ struct CanvasPreview: View {
                                 ) else { return }
                                 screenScaleOrigin = contentScale
                                 screenScaleScope = scope
-                                screenDragPreviewImage = pausedScreenDragImage(
-                                    scope: scope,
-                                    scene: scene,
-                                    canvasSize: canvasSize
-                                )
-                                screenCompositorSuppressed = screenDragPreviewImage != nil
-                                if screenCompositorSuppressed {
-                                    cameraDragPreviewImage = pausedCameraDragImage(
-                                        canvasSize: canvasSize
-                                    )
-                                    cameraCompositorSuppressed = cameraDragPreviewImage != nil
-                                }
+                                beginScreenDragPreview(scope: scope, scene: scene, canvasSize: canvasSize)
                             }
                             guard let origin = screenScaleOrigin,
                                   let interactionScope = screenScaleScope else { return }
@@ -1056,9 +1035,7 @@ struct CanvasPreview: View {
                                 ),
                                 referenceLength: scaleReference
                             )
-                            let limits = scope == .screen(.base)
-                                ? 0.7...2.2
-                                : 0.25...4
+                            let limits = EditorCanvasEditingLimits.screenScale
                             editorStore.updateCanvasScale(
                                 min(
                                     max(origin + delta * 1.35, limits.lowerBound),
@@ -1171,10 +1148,7 @@ struct CanvasPreview: View {
                             ) else { return }
                             cameraDragOrigin = effectivePosition
                             cameraDragScope = scope
-                            cameraDragPreviewImage = pausedCameraDragImage(
-                                canvasSize: size
-                            )
-                            cameraCompositorSuppressed = cameraDragPreviewImage != nil
+                            beginCameraDragPreview(canvasSize: size)
                         }
                         guard let origin = cameraDragOrigin,
                               let interactionScope = cameraDragScope else { return }
@@ -1182,7 +1156,7 @@ struct CanvasPreview: View {
                             x: min(
                                 max(
                                     origin.x
-                                        + Double(value.translation.width / max(size.width - width, 1)),
+                                        + EditorCanvasEditingLimits.positionDelta(pixels: value.translation.width, travel: size.width - width),
                                     0
                                 ),
                                 1
@@ -1190,7 +1164,7 @@ struct CanvasPreview: View {
                             y: min(
                                 max(
                                     origin.y
-                                        + Double(value.translation.height / max(size.height - height, 1)),
+                                        + EditorCanvasEditingLimits.positionDelta(pixels: value.translation.height, travel: size.height - height),
                                     0
                                 ),
                                 1
@@ -1256,7 +1230,7 @@ struct CanvasPreview: View {
                 }
             }
 
-            if isSelected {
+            if isSelected, (scope.cameraLayout(in: project) ?? .shape(project.camera.shape)) != .fullscreen {
                 EditorCanvasHandle(
                     color: EditorConsole.palette(for: scope.selection ?? .screen).fill,
                     active: isResizing
@@ -1276,10 +1250,7 @@ struct CanvasPreview: View {
                                     ) else { return }
                                     cameraSizeOrigin = effectiveSize
                                     cameraSizeScope = scope
-                                    cameraDragPreviewImage = pausedCameraDragImage(
-                                        canvasSize: size
-                                    )
-                                    cameraCompositorSuppressed = cameraDragPreviewImage != nil
+                                    beginCameraDragPreview(canvasSize: size)
                                 }
                                 guard let origin = cameraSizeOrigin,
                                       let interactionScope = cameraSizeScope else { return }
@@ -1318,7 +1289,7 @@ struct CanvasPreview: View {
         .offset(x: x, y: y)
         .opacity(isAvailable ? evaluation.opacity : 0)
         // 摄像头不可用/隐藏的时间段：透明 overlay 不得继续拦截画布拖拽与点选。
-        .allowsHitTesting(isAvailable)
+        .allowsHitTesting(isAvailable && evaluation.opacity > 0.001)
     }
 
     private func clearCameraDragPreviewIfIdle() {
@@ -1512,10 +1483,10 @@ private struct EditorCropReveal: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .opacity(shown || RecorderMotion.reduces ? 1 : 0)
-            .scaleEffect(shown || RecorderMotion.reduces ? 1 : 1.035)
+            .opacity(shown || SpringMotion.reducesMotion ? 1 : 0)
+            .scaleEffect(shown || SpringMotion.reducesMotion ? 1 : 1.035)
             .onAppear {
-                withAnimation(.spring(response: 0.42, dampingFraction: 0.86).delay(0.12)) { shown = true }
+                withAnimation(SpringMotion.quick) { shown = true }
             }
     }
 }

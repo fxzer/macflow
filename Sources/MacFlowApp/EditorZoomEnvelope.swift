@@ -7,6 +7,7 @@ import SwiftUI
 /// takes and how far it goes, the middle node to set how far, and the last
 /// node to set how long the pull-out takes. The dot follows the playhead.
 struct EditorZoomEnvelope: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var editorStore: EditorStore
     let animation: ZoomAnimationClip
     let track: ZoomAnimationTrack
@@ -95,9 +96,9 @@ struct EditorZoomEnvelope: View {
         .frame(height: height)
         .animation(SpringMotion.hover, value: hoveredNode)
         .onAppear {
-            guard reveals, !RecorderMotion.reduces else { return }
+            guard reveals, !reduceMotion, !SpringMotion.reducesMotion else { return }
             wipe = 0
-            withAnimation(.timingCurve(0.3, 0.8, 0.3, 1, duration: 1.1).delay(0.45)) { wipe = 1 }
+            withAnimation(SpringMotion.insertion) { wipe = 1 }
         }
         .onDisappear {
             if activeNode != nil {

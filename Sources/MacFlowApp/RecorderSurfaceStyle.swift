@@ -65,21 +65,6 @@ enum RecorderStyle {
 
 /// Shared timing. Shapes travel on a soft spring; content follows a beat later
 /// so a surface never arrives empty.
-enum RecorderMotion {
-    // AppKit card transitions sample these same springs on their frame clock.
-    static let morphSpring = Spring(response: 0.5, dampingRatio: 0.82)
-    static let settleSpring = Spring(response: 0.36, dampingRatio: 0.84)
-    static var reduces: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-    static var morph: Animation? {
-        reduces ? nil : .spring(response: morphSpring.response, dampingFraction: morphSpring.dampingRatio)
-    }
-    static var settle: Animation? {
-        reduces ? nil : .spring(response: settleSpring.response, dampingFraction: settleSpring.dampingRatio)
-    }
-    static var quick: Animation? { reduces ? nil : .spring(response: 0.26, dampingFraction: 0.86) }
-    static var fade: Animation { .easeOut(duration: 0.18) }
-}
-
 /// The one surface: a solid shape with a machined top edge.
 struct RecorderSurface: ViewModifier {
     let radius: CGFloat
@@ -190,11 +175,11 @@ struct RecorderPillButtonStyle: ButtonStyle {
                 .background(fill(hovered: hovered && isEnabled, pressed: pressed), in: Capsule())
                 .contentShape(Capsule())
                 .appKeyboardFocus(in: Capsule(), color: (kind == .primary ? RecorderStyle.onPrimary : RecorderStyle.chrome).opacity(0.7))
-                .scaleEffect(pressed && !RecorderMotion.reduces ? 0.96 : 1)
+                .scaleEffect(pressed && !SpringMotion.reducesMotion ? 0.96 : 1)
                 .opacity(isEnabled ? 1 : 0.4)
                 .onHover { hovered = $0 }
-                .animation(RecorderMotion.quick, value: pressed)
-                .animation(RecorderMotion.fade, value: hovered)
+                .animation(SpringMotion.quick, value: pressed)
+                .animation(SpringMotion.crossfade, value: hovered)
         }
 
         private var foreground: Color {
@@ -312,9 +297,9 @@ struct RecorderPressFeedback: ViewModifier {
     func body(content: Content) -> some View {
         let pressed = isPressed && isEnabled
         return content
-            .scaleEffect(pressed && !reduceMotion ? 0.92 : 1)
-            .opacity(pressed ? 0.62 : 1)
-            .animation(reduceMotion ? nil : .spring(response: pressed ? 0.14 : 0.3, dampingFraction: 0.7), value: pressed)
+            .scaleEffect(EditorControlFeedback.scale(pressed: pressed, enabled: isEnabled, reduceMotion: reduceMotion))
+            .opacity(pressed ? 0.85 : 1)
+            .animation(SpringMotion.animation(.quick, reduceMotion: reduceMotion), value: pressed)
             .animation(nil, value: reduceMotion)
     }
 }
@@ -358,16 +343,16 @@ struct RecorderSelectionEntrance: ViewModifier {
         content.opacity(appeared ? 1 : 0)
             .offset(y: appeared || reduceMotion ? 0 : 7)
             .scaleEffect(appeared || reduceMotion ? 1 : 0.985)
-            .onAppear { withAnimation(.easeOut(duration: reduceMotion ? 0.1 : 0.2)) { appeared = true } }
+            .onAppear { withAnimation(SpringMotion.animation(.insertion, reduceMotion: reduceMotion)) { appeared = true } }
     }
 }
 
 @MainActor
 func animateRecorderOverlayIn(_ window: NSWindow) {
-    guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+    guard !SpringMotion.reducesMotion else { window.alphaValue = 1; return }
     window.alphaValue = 0
     NSAnimationContext.runAnimationGroup { context in
-        context.duration = 0.18
+        context.duration = SpringMotion.Kind.insertion.duration
         context.timingFunction = CAMediaTimingFunction(name: .easeOut)
         window.animator().alphaValue = 1
     }
@@ -394,7 +379,7 @@ struct RecorderCirclePressStyle: ButtonStyle {
                 .modifier(RecorderPressFeedback(isPressed: configuration.isPressed, isEnabled: isEnabled,
                                                cornerRadius: 18))
                 .onHover { hovered = $0 }
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovered)
+                .animation(reduceMotion ? nil : SpringMotion.crossfade, value: hovered)
         }
     }
 }

@@ -93,11 +93,16 @@ enum EditorPreviewResolutionMode: String, CaseIterable, Identifiable {
 
     static let defaultValue: Self = .full
 
+    var maximumDecodeSize: CGSize {
+        let edge: CGFloat = self == .low ? 1_280 : 2_560
+        return CGSize(width: edge, height: edge)
+    }
+
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .low: return appLocalized("清晰预览")
+        case .low: return appLocalized("流畅预览")
         case .full: return appLocalized("完整分辨率")
         }
     }
@@ -193,9 +198,13 @@ final class ImmutablePreviewAsset: @unchecked Sendable {
 final class PausedPreviewFrameRequest: @unchecked Sendable {
     private let generator: AVAssetImageGenerator
 
-    init(_ asset: AVAsset, videoComposition: AVVideoComposition? = nil) {
+    var maximumSize: CGSize { generator.maximumSize }
+
+    init(_ asset: AVAsset, videoComposition: AVVideoComposition? = nil,
+         maximumSize: CGSize = EditorPreviewResolutionMode.defaultValue.maximumDecodeSize) {
         generator = AVAssetImageGenerator(asset: asset)
         generator.videoComposition = videoComposition
+        generator.maximumSize = maximumSize
         // Multi-source instructions already orient every layer into the
         // canonical render size. Applying a track transform a second time can
         // rotate imported portrait clips only in paused/thumbnail frames.

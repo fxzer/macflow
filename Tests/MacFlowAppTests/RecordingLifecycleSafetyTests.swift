@@ -1,0 +1,322 @@
+import AppKit
+import AVFoundation
+import Carbon
+import RecorderCore
+import XCTest
+@testable import MacFlowApp
+
+@MainActor
+final class RecordingLifecycleSafetyTests: XCTestCase {
+    private func makeModel() -> AppModel {
+        _ = NSApplication.shared
+        return AppModel(workspace: ProjectWorkspace(), purpose: .editing)
+    }
+
+    private func makePlan() throws -> RecordingPlan {
+        let target = CaptureSelectionTarget.display(id: 1, name: "测试屏幕")
+        var configuration = target.materializing(in: CaptureConfiguration())
+        configuration.recordsCamera = false
+        configuration.recordsMicrophone = false
+        configuration.recordsSystemAudio = false
+        return try RecordingPlan(target: target, configuration: configuration,
+            pointerCaptureFrame: CGRect(x: 0, y: 0, width: 64, height: 64))
+    }
+
+    func testModalDialogCannotHideAndStaysAboveItsOwner() {
+        _ = NSApplication.shared
+        let owner = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 100, height: 80),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        let modal = NSPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
+        owner.level = .floating
+        AppDialogPresenter.configureModalPanel(modal, owner: owner)
+        XCTAssertFalse(modal.hidesOnDeactivate)
+        XCTAssertGreaterThan(modal.level.rawValue, owner.level.rawValue)
+        modal.close()
+        owner.close()
+    }
+
+    func testClosingRecorderPopoverIsNotUsedAsTerminationDialogOwner() {
+        let popover = RecorderConfigurationPanel(contentRect: .zero,
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        XCTAssertNil(MacFlowApplicationDelegate.terminationDialogOwner(keyWindow: popover, mainWindow: nil))
+        popover.close()
+    }
+
+    func testRepeatedQuitDoesNotTriggerSystemTerminationWhileReplyIsPending() {
+        XCTAssertFalse(MacFlowApplicationDelegate.shouldTriggerSystemTerminate(
+            isWaiting: true, terminationPending: false, dialogPresenting: true, phase: .recording))
+        XCTAssertFalse(MacFlowApplicationDelegate.shouldTriggerSystemTerminate(
+            isWaiting: false, terminationPending: true, dialogPresenting: true, phase: .recording))
+        XCTAssertFalse(MacFlowApplicationDelegate.shouldTriggerSystemTerminate(
+            isWaiting: false, terminationPending: false, dialogPresenting: true, phase: .recording))
+        XCTAssertTrue(MacFlowApplicationDelegate.shouldTriggerSystemTerminate(
+            isWaiting: false, terminationPending: false, dialogPresenting: false, phase: .recording))
+    }
+
+    func testTerminationWaitsForExistingFinalizationWithoutCancellingIt() async {
+        let model = makeModel()
+        model.phase = .finishing
+        let entered = expectation(description: "收尾任务已开始")
+        var release: CheckedContinuation<Void, Never>?
+        var wasCancelled = true
+        model.finishingTask = Task { @MainActor in
+            await withCheckedContinuation { continuation in
+                release = continuation
+                entered.fulfill()
+            }
+            wasCancelled = Task.isCancelled
+            model.finishingTask = nil
+            model.phase = .setup
+        }
+        await fulfillment(of: [entered], timeout: 2)
+        var replied = false
+        let termination = Task { @MainActor in
+            let result = await model.prepareForApplicationTermination(relativeTo: nil)
+            replied = true
+            return result
+        }
+        await Task.yield()
+        XCTAssertFalse(replied)
+        release?.resume()
+        let result = await termination.value
+        XCTAssertTrue(result)
+        XCTAssertFalse(wasCancelled)
+        XCTAssertNil(model.finishingTask)
+    }
+
+    func testPreparingTerminationCancelsThenWaitsForCleanup() async {
+        let model = makeModel()
+        model.phase = .preparing
+        let entered = expectation(description: "准备任务已开始")
+        let cleaned = expectation(description: "清理完成")
+        var sawCancellation = false
+        model.preparationTask = Task { @MainActor in
+            entered.fulfill()
+            do { try await Task.sleep(for: .seconds(30)) }
+            catch { sawCancellation = Task.isCancelled }
+            await Task { @MainActor in
+                XCTAssertFalse(Task.isCancelled)
+                model.phase = .setup
+                model.preparationTask = nil
+                model.isCancellingPreparation = false
+                cleaned.fulfill()
+            }.value
+        }
+        await fulfillment(of: [entered], timeout: 2)
+        let result = await model.prepareForApplicationTermination(relativeTo: nil)
+        XCTAssertTrue(result)
+        XCTAssertTrue(sawCancellation)
+        await fulfillment(of: [cleaned], timeout: 2)
+        XCTAssertEqual(model.phase, .setup)
+        XCTAssertNil(model.preparationTask)
+    }
+
+    func testCancellingTerminationKeepsRecordingAndDoesNotStopTracks() async throws {
+        let model = makeModel()
+        let run = model.recordingRuns.begin(try makePlan())
+        model.phase = .recording
+        let panel = LifecycleDecisionPanel(response: "cancel")
+        panel.orderFront(nil)
+        defer { panel.close() }
+        let result = await model.prepareForApplicationTermination(relativeTo: panel)
+        XCTAssertFalse(result)
+        XCTAssertFalse(model.isApplicationTerminationPending)
+        XCTAssertEqual(model.phase, .recording)
+        XCTAssertTrue(model.recordingRuns.isCurrent(run.id))
+        XCTAssertNil(model.finishingTask)
+    }
+
+    func testConfirmedTerminationStopsAndArchivesBeforeReturning() async throws {
+        let model = makeModel()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "cn.laogou.macflow"))
+        let keys = ["editor-last-used-style-v1", "cn.laogou.macflow.recent-project-paths"]
+        let previous = keys.map { defaults.object(forKey: $0) }
+        defer {
+            for (key, value) in zip(keys, previous) {
+                if let value { defaults.set(value, forKey: key) }
+                else { defaults.removeObject(forKey: key) }
+            }
+        }
+        let plan = try makePlan()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = RecordingSession(packageURL: root.appendingPathComponent("Saved.macflowproject"))
+        let video = session.recordingURL(relativePath: plan.primaryRecordingRelativePath)
+        try FileManager.default.createDirectory(at: video.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: session.recoveryManifestURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try await writeVideo(to: video)
+        model.workspace.activate(session: session, isSaved: true)
+        model.project.capture = plan.configuration
+        model.project.media = plan.initialMediaManifest
+        let run = model.recordingRuns.begin(plan)
+        model.recordingRuns.markStarted(.screen, for: run.id)
+        model.phase = .recording
+        var stops = 0
+        model.trackFinalizer = RecordingTrackFinalizer(operations: RecordingTrackFinalizerOperations(
+            freezePointer: { _ in [] },
+            stopScreen: { _ in
+                stops += 1
+                XCTAssertFalse(Task.isCancelled)
+                return video
+            },
+            stopIOSDevice: { _ in }, stopCamera: { _ in }, stopMicrophone: { _ in }
+        ))
+        let panel = LifecycleDecisionPanel(response: "save-and-quit")
+        panel.orderFront(nil)
+        defer { panel.close() }
+        let result = await model.prepareForApplicationTermination(relativeTo: panel)
+        XCTAssertTrue(result)
+        XCTAssertEqual(stops, 1)
+        XCTAssertEqual(model.phase, .recordingComplete)
+        XCTAssertNil(model.finishingTask)
+        XCTAssertNil(model.recordingRuns.active)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: session.packageURL.appendingPathComponent("project.json").path))
+        let isUsable = await model.isUsableVideoFile(video)
+        XCTAssertTrue(isUsable)
+        let recovery = try String(contentsOf: session.recoveryManifestURL, encoding: .utf8)
+        XCTAssertTrue(recovery.contains("complete"))
+        // 退出仍须跨过完成卡的最终 flush/invalidate 边界。
+        let persisted = await model.confirmCompletedRecordingForTermination()
+        XCTAssertTrue(persisted)
+        ProjectStore.forgetRecentProject(session.packageURL)
+    }
+
+    func testDestructiveCompletionDialogsDefaultToKeepingTheTake() {
+        for restart in [false, true] {
+            let dialog = AppModel.completedRecordingDiscardDialog(restart: restart, title: "测试项目")
+            XCTAssertEqual(dialog.defaultActionID, "cancel")
+            XCTAssertEqual(dialog.cancelActionID, "cancel")
+            XCTAssertEqual(dialog.actions.first(where: { $0.id == "discard" })?.role, .destructive)
+        }
+    }
+
+    func testPreparingCancelIsIdempotentAndDoesNotAffectRecording() {
+        let model = makeModel()
+        model.phase = .preparing
+        model.cancelRecordingPreparation()
+        model.cancelRecordingPreparation()
+        XCTAssertTrue(model.isCancellingPreparation)
+        model.isCancellingPreparation = false
+        model.phase = .recording
+        model.cancelRecordingPreparation()
+        XCTAssertFalse(model.isCancellingPreparation)
+    }
+
+    func testShortcutCaptureShowsInvalidAndConflictingErrorsInline() throws {
+        let view = RecordingHotKeyCaptureNativeView(frame: NSRect(x: 0, y: 0, width: 250, height: 36))
+        view.update(shortcut: .standard, onCapture: { _ in false })
+        XCTAssertTrue(view.becomeFirstResponder())
+        defer { _ = view.resignFirstResponder() }
+        let invalid = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: 0, context: nil, characters: "r", charactersIgnoringModifiers: "r",
+            isARepeat: false, keyCode: UInt16(kVK_ANSI_R)))
+        view.keyDown(with: invalid)
+        XCTAssertNotNil(view.validationError)
+        let conflict = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.control],
+            timestamp: 0, windowNumber: 0, context: nil, characters: "r", charactersIgnoringModifiers: "r",
+            isARepeat: false, keyCode: UInt16(kVK_ANSI_R)))
+        view.keyDown(with: conflict)
+        XCTAssertTrue(view.validationError?.contains("冲突") == true)
+        view.update(shortcut: .standard, onCapture: { _ in true })
+        view.keyDown(with: conflict)
+        XCTAssertNil(view.validationError)
+    }
+
+    func testQuitDuringDiscardWaitsForDisposalAndDoesNotRequireACompletedTake() async throws {
+        let model = makeModel()
+        let run = model.recordingRuns.begin(try makePlan())
+        model.phase = .finishing
+        model.recorderTransitionStage = .discardingRecording
+        model.finishingTask = Task { @MainActor in
+            await Task.yield()
+            XCTAssertTrue(model.isApplicationTerminationPending)
+            model.recordingRuns.end(run.id)
+            model.finishingTask = nil
+            model.phase = .setup
+        }
+        let result = await model.prepareForApplicationTermination(relativeTo: nil)
+        XCTAssertTrue(result)
+        XCTAssertNil(model.recordingRuns.active)
+    }
+
+    func testPauseFailureReportsAnErrorAndKeepsRecordingRunning() async throws {
+        let model = makeModel()
+        let run = model.recordingRuns.begin(try makePlan())
+        model.recordingRuns.markStarted(.screen, for: run.id)
+        model.phase = .recording
+        let failed = expectation(description: "暂停错误可见")
+        let subscription = model.$errorMessage.sink { if $0 != nil { failed.fulfill() } }
+        // 记录器未启动时拒绝暂停，上层必须显示错误，不能把界面改成已暂停。
+        model.toggleRecordingPause()
+        await fulfillment(of: [failed], timeout: 2)
+        XCTAssertFalse(model.isRecordingPaused)
+        XCTAssertEqual(model.phase, .recording)
+        withExtendedLifetime(subscription) {}
+    }
+
+    func testReduceMotionTransitionCompletesWithoutAFrameClockAndKeepsShadowMargins() {
+        let outgoing = NSView(frame: NSRect(x: 0, y: 0, width: 392, height: 300))
+        let incoming = NSView(frame: NSRect(x: 0, y: 0, width: 392, height: 180))
+        let surface = RecordingCompletionSurfaceView(resultView: outgoing)
+        surface.setDecisionView(incoming)
+        let canvas = RecordingCompletionSurfaceView.canvasSize(for: incoming.frame.size)
+        let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.hasShadow = false
+        window.contentView = surface
+        defer { window.close() }
+        let target = NSRect(origin: CGPoint(x: -10000, y: -10000), size: canvas)
+        var completed = false
+        let transition = RecordingCompletionTransition()
+        transition.start(window: window, surface: surface, from: outgoing, to: incoming,
+            targetFrame: target, reducesMotion: true) { completed = true }
+        XCTAssertTrue(completed)
+        XCTAssertEqual(window.frame, target)
+        XCTAssertEqual(incoming.alphaValue, 1)
+        XCTAssertEqual(outgoing.alphaValue, 0)
+        XCTAssertEqual(incoming.superview?.frame, surface.bounds.insetBy(dx: 22, dy: 22))
+        XCTAssertFalse(window.hasShadow)
+    }
+
+    private func writeVideo(to url: URL) async throws {
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64
+        ])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input,
+            sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 64])
+        writer.add(input)
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        var buffer: CVPixelBuffer?
+        XCTAssertEqual(CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, nil, &buffer), kCVReturnSuccess)
+        let pixel = try XCTUnwrap(buffer)
+        CVPixelBufferLockBaseAddress(pixel, [])
+        memset(try XCTUnwrap(CVPixelBufferGetBaseAddress(pixel)), 0x60, CVPixelBufferGetDataSize(pixel))
+        CVPixelBufferUnlockBaseAddress(pixel, [])
+        XCTAssertTrue(adaptor.append(pixel, withPresentationTime: .zero))
+        XCTAssertTrue(adaptor.append(pixel, withPresentationTime: CMTime(value: 30, timescale: 30)))
+        input.markAsFinished()
+        await writer.finishWriting()
+        XCTAssertEqual(writer.status, .completed)
+    }
+}
+
+@MainActor
+private final class LifecycleDecisionPanel: NSPanel, RecordingDecisionHosting {
+    let response: String
+    init(response: String) {
+        self.response = response
+        super.init(contentRect: NSRect(x: -10000, y: -10000, width: 100, height: 50),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+    }
+    func presentRecordingDecision(_ dialog: AppDialog,
+        respond: @escaping @MainActor (AppDialog.Response) -> Void) -> Bool {
+        respond(.init(actionID: response))
+        return true
+    }
+    func cancelRecordingDecision() {}
+    func finishRecordingDecision() {}
+}

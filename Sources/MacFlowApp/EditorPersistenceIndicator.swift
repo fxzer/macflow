@@ -44,17 +44,20 @@ enum EditorPersistenceBadgeState: CaseIterable, Hashable {
 /// Compact status capsule beside the centered project title.
 struct EditorPersistenceBadge: View {
     let state: EditorPersistenceBadgeState
+    var compact = false
     @ObservedObject private var languageSettings = AppLanguageSettings.shared
 
     var body: some View {
         HStack(spacing: 5) {
             marker.frame(width: 12, height: 12)
-            Text(appLocalized(state.titleKey))
-                .contentTransition(.opacity)
-                .font(.appUI(size: 12, weight: .medium))
-                .foregroundStyle(state == .failed ? RecorderStyle.amberInk : EditorTheme.secondaryText)
+            if !compact {
+                Text(appLocalized(state.titleKey))
+                    .contentTransition(.opacity)
+                    .font(.appUI(size: 12, weight: .medium))
+                    .foregroundStyle(state == .failed ? RecorderStyle.amberInk : EditorTheme.secondaryText)
+            }
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, compact ? 6 : 8)
         .frame(height: 24)
         .fixedSize(horizontal: true, vertical: false)
         .background(state == .failed ? RecorderStyle.amberInk.opacity(0.10) : EditorTheme.chrome(0.045),
@@ -66,6 +69,7 @@ struct EditorPersistenceBadge: View {
         }
         .animation(SpringMotion.crossfade, value: state)
         .accessibilityElement(children: .ignore)
+        .help(appLocalized(state.accessibilityKey))
         .accessibilityLabel(appLocalized(state.accessibilityKey))
         .accessibilityIdentifier(state.identifier)
     }
@@ -88,14 +92,15 @@ struct EditorPersistenceBadge: View {
 }
 
 private struct EditorSaveProgressDot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var breathing = false
     var body: some View {
         Circle().fill(EditorTheme.platinumAccent)
             .frame(width: 6, height: 6)
-            .scaleEffect(breathing ? 1 : 0.6)
-            .opacity(breathing ? 1 : 0.45)
+            .scaleEffect(reduceMotion || SpringMotion.reducesMotion ? 1 : breathing ? 1 : 0.6)
+            .opacity(reduceMotion || SpringMotion.reducesMotion ? 1 : breathing ? 1 : 0.45)
             .onAppear {
-                guard !RecorderMotion.reduces else { breathing = true; return }
+                guard !reduceMotion, !SpringMotion.reducesMotion else { breathing = true; return }
                 withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { breathing = true }
             }
     }

@@ -54,7 +54,7 @@ struct AppSettingsView: View {
     @AppStorage(AppPreferences.recordingCameraPreviewShapeKey)
     private var recordingCameraPreviewShape = RecordingCameraPreviewShape.circle
     @AppStorage(AppPreferences.appearancePreferenceKey)
-    private var appearancePreference = AppAppearancePreference.dark
+    private var appearancePreference = AppAppearancePreference.defaultValue
     @AppStorage(CaptureDevicePreferenceKey.systemAudioEnabled)
     private var recordsSystemAudioByDefault = true
     @AppStorage(CaptureDevicePreferenceKey.microphoneEnabled)
@@ -112,6 +112,7 @@ struct AppSettingsView: View {
         .ignoresSafeArea(.container, edges: .top)
         .tint(RecorderStyle.switchTint)
         .appControlFocusAppearance()
+        .appMotionSafety()
         .onChange(of: appearancePreference) { _, _ in
             AppPreferences.applyAppearancePreferenceToOpenWindows()
         }
@@ -130,7 +131,13 @@ struct AppSettingsView: View {
         .onAppear {
             languageSettings.refreshFromPreferences()
             refreshPermissionStates()
+            projectsFolder = ProjectStore.savedProjectsFolder
+            do { try ProjectStore.validateSavedProjectsFolder() }
+            catch { fileLocationError = error.localizedDescription }
             updateController.startIfEligible()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .projectFolderDidChange)) { _ in
+            projectsFolder = ProjectStore.savedProjectsFolder
         }
         .onChange(of: navigation.selectedSection) { _, section in
             if section == .permissions { refreshPermissionStates() }
@@ -160,8 +167,8 @@ struct AppSettingsView: View {
                 .strokeBorder(SettingsTheme.navTrackBorder, lineWidth: 0.5)
                 .allowsHitTesting(false)
         }
-        .animation(RecorderMotion.fade, value: hoveredSection)
-        .animation(RecorderMotion.settle, value: navigation.selectedSection)
+        .animation(SpringMotion.crossfade, value: hoveredSection)
+        .animation(SpringMotion.layout, value: navigation.selectedSection)
     }
 
     private func navigationItem(_ section: AppSettingsSection) -> some View {
@@ -241,7 +248,7 @@ struct AppSettingsView: View {
                 didResetWindowState: didResetWindowState
             ) {
                 AppPreferences.resetRememberedEditorWindowState()
-                withAnimation(SettingsMotion.springMorph) { didResetWindowState = true }
+                withAnimation(SpringMotion.layout) { didResetWindowState = true }
             }
         case .recording:
             SettingsRecordingPage(
@@ -321,10 +328,10 @@ struct AppSettingsView: View {
     // MARK: - 操作方法
 
     private func playSampleSound() {
-        withAnimation(SettingsMotion.springSnappy) { isPlayingSoundPreview = true }
+        withAnimation(SpringMotion.quick) { isPlayingSoundPreview = true }
         NSSound(named: NSSound.Name("Glass"))?.play()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-            withAnimation(SettingsMotion.springSnappy) { isPlayingSoundPreview = false }
+            withAnimation(SpringMotion.quick) { isPlayingSoundPreview = false }
         }
     }
 
@@ -336,7 +343,7 @@ struct AppSettingsView: View {
     }
 
     private func refreshPermissionStates() {
-        withAnimation(RecorderMotion.settle) {
+        withAnimation(SpringMotion.layout) {
             hasScreenRecordingPermission = CGPreflightScreenCaptureAccess()
             hasAccessibilityPermission = AXIsProcessTrusted()
             cameraPermission = CapturePermissionState(
@@ -349,14 +356,11 @@ struct AppSettingsView: View {
     }
 
     private func chooseProjectsFolder() {
-        guard let url = chooseDirectory(
-            title: "选择项目自动保存位置",
-            initialURL: projectsFolder
-        ) else { return }
         do {
-            try ProjectStore.setSavedProjectsFolder(url)
-            projectsFolder = ProjectStore.savedProjectsFolder
-            fileLocationError = nil
+            if try ProjectFolderSelection.choose() {
+                projectsFolder = ProjectStore.savedProjectsFolder
+                fileLocationError = nil
+            }
         } catch {
             fileLocationError = String(format: appLocalized("无法设置项目位置：%@"), error.localizedDescription)
         }

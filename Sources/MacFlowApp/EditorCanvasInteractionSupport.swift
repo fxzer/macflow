@@ -107,37 +107,12 @@ final class EditorCanvasDragPreviewRenderer {
         )
     }
 
-    func image(
-        from source: CIImage,
-        maximumPixelSize: CGSize
-    ) -> NSImage? {
-        guard !source.extent.isEmpty, !source.extent.isInfinite else { return nil }
-        var normalized = source.transformed(by: CGAffineTransform(
-            translationX: -source.extent.minX,
-            y: -source.extent.minY
-        ))
-        let scale = Self.rasterScale(
-            sourceSize: normalized.extent.size,
-            maximumPixelSize: maximumPixelSize
-        )
-        if scale < 0.999_9 {
-            normalized = normalized.applyingFilter(
-                "CILanczosScaleTransform",
-                parameters: [
-                    kCIInputScaleKey: scale,
-                    kCIInputAspectRatioKey: 1,
-                ]
-            )
-        }
-        let bounds = normalized.extent.integral
-        guard let output = context.createCGImage(normalized, from: bounds) else {
-            return nil
-        }
-        return NSImage(
-            cgImage: output,
-            size: NSSize(width: output.width, height: output.height)
-        )
+    func image(from source: CIImage, maximumPixelSize: CGSize) async -> NSImage? {
+        guard let output = await PreviewImageRasterizer.image(source, context: context,
+            maximumSize: maximumPixelSize), !Task.isCancelled else { return nil }
+        return NSImage(cgImage: output, size: NSSize(width: output.width, height: output.height))
     }
+
 }
 
 extension CanvasPreview {
@@ -168,7 +143,7 @@ extension CanvasPreview {
             }
             return
         }
-        withAnimation(SpringMotion.interactive) {
+        withAnimation(editorStore.interaction == nil ? SpringMotion.quick : nil) {
             if hovering {
                 hoveredCanvasSelection = selection
             } else if hoveredCanvasSelection == selection {
@@ -177,10 +152,38 @@ extension CanvasPreview {
         }
     }
 
-/// 拖动摄像头用的即时预览图：取播放控制器的暂停摄像头帧，
+    func beginScreenDragPreview(scope: EditorCanvasEditScope, scene: FrameScreenScene, canvasSize: CGSize) {
+        let interactionID = editorStore.interaction?.id
+        Task {
+            async let screen = pausedScreenDragImage(scope: scope, scene: scene, canvasSize: canvasSize)
+            async let camera = pausedCameraDragImage(canvasSize: canvasSize)
+            let images = await (screen, camera)
+            guard let interactionID, editorStore.interaction?.id == interactionID,
+                  screenDragOrigin != nil || screenScaleOrigin != nil else { return }
+            screenDragPreviewImage = images.0
+            screenCompositorSuppressed = images.0 != nil
+            if screenCompositorSuppressed {
+                cameraDragPreviewImage = images.1
+                cameraCompositorSuppressed = images.1 != nil
+            }
+        }
+    }
+
+    func beginCameraDragPreview(canvasSize: CGSize) {
+        let interactionID = editorStore.interaction?.id
+        Task {
+            let image = await pausedCameraDragImage(canvasSize: canvasSize)
+            guard let interactionID, editorStore.interaction?.id == interactionID,
+                  cameraDragOrigin != nil || cameraSizeOrigin != nil else { return }
+            cameraDragPreviewImage = image
+            cameraCompositorSuppressed = image != nil
+        }
+    }
+
+    /// 拖动摄像头用的即时预览图：取播放控制器的暂停摄像头帧，
     /// 按黑边检测裁剪，并按项目设置水平镜像——合成器在渲染时才做镜像，
     /// 暂停帧本身是未镜像的原始方向，漏掉这一步拖动时画面会左右翻转。
-    func pausedCameraDragImage(canvasSize: CGSize) -> NSImage? {
+    func pausedCameraDragImage(canvasSize: CGSize) async -> NSImage? {
         guard !playbackController.isPlaying,
               abs(project.camera.contentPosition.x - 0.5) < 0.000_1,
               abs(project.camera.contentPosition.y - 0.5) < 0.000_1,
@@ -203,7 +206,7 @@ extension CanvasPreview {
                 y: -frame.extent.minY
             ))
         }
-        return dragPreviewRenderer.image(
+        return await dragPreviewRenderer.image(
             from: frame,
             maximumPixelSize: CGSize(
                 width: canvasSize.width * max(displayScale, 1),
@@ -218,7 +221,7 @@ extension CanvasPreview {
         scope: EditorCanvasEditScope,
         scene: FrameScreenScene,
         canvasSize: CGSize
-    ) -> NSImage? {
+    ) async -> NSImage? {
         guard !playbackController.isPlaying,
               let paused = playbackController.pausedScreenImage else { return nil }
         // 视口恒等（无缩放/平移）时 finalRect 与 baseRect 完全重合
@@ -249,7 +252,7 @@ extension CanvasPreview {
             width: width * crop.width,
             height: height * crop.height
         ))
-        return dragPreviewRenderer.image(
+        return await dragPreviewRenderer.image(
             from: frame,
             maximumPixelSize: CGSize(
                 width: canvasSize.width * max(displayScale, 1),

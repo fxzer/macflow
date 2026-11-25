@@ -137,7 +137,7 @@ struct EditorHexColorInput: View {
                     }
                 }
                 .accessibilityLabel(String(format: appLocalized("%@十六进制值"), appLocalized(title)))
-                .animation(SpringMotion.interactive, value: textIsFocused)
+                .animation(SpringMotion.quick, value: textIsFocused)
             }
 
             if draft.isDirty, !draft.isValid {

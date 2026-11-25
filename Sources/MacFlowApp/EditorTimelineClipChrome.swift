@@ -120,7 +120,7 @@ extension View {
                 )
                 // Only the ink fades; geometry and media stay at their exact
                 // edit positions, including selection changes during a cut.
-                .animation(.easeOut(duration: 0.14)) { border in
+                .animation(SpringMotion.crossfade) { border in
                     border.opacity(active ? 1 : restOpacity)
                 }
                 .allowsHitTesting(false)

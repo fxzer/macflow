@@ -131,7 +131,7 @@ extension CanvasPreview {
                 EmptyView()
             }
         }
-        .animation(SpringMotion.fluid, value: editorStore.selection)
+        .animation(SpringMotion.layout, value: editorStore.selection)
     }
 
     func quickEditorTransition(anchor: UnitPoint) -> AnyTransition {
@@ -351,7 +351,7 @@ extension CanvasPreview {
         action: @escaping () -> Void
     ) -> some View {
         Button {
-            withAnimation(SpringMotion.interactive) {
+            withAnimation(SpringMotion.quick) {
                 action()
             }
         } label: {
@@ -359,7 +359,7 @@ extension CanvasPreview {
                 .modifier(CanvasQuickControlSurface(isSelected: isSelected))
         }
         .buttonStyle(EditorToolbarPressButtonStyle(showsHover: false))
-        .animation(SpringMotion.settle, value: isSelected)
+        .animation(SpringMotion.layout, value: isSelected)
         .accessibilityLabel(appLocalized(title))
         .accessibilityValue(appLocalized(isSelected ? "已选择" : "未选择"))
         .accessibilityAddTraits(isSelected ? .isSelected : [])

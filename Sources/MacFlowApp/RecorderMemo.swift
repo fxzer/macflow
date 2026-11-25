@@ -230,7 +230,7 @@ struct RecorderMemoButton: View {
                 accessibilityIdentifier: "recorder.memo.toggle", cornerRadius: size / 2, highlightOpacity: 0.05)
         }
         .frame(width: size, height: size)
-        .animation(RecorderMotion.quick, value: memo.isVisible)
+        .animation(SpringMotion.quick, value: memo.isVisible)
         .help("备忘录")
     }
 }
@@ -296,7 +296,7 @@ private struct RecorderMemoView: View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: symbol.hasPrefix("textformat") ? 15 : 12, weight: .semibold))
                 .foregroundStyle(RecorderStyle.muted)
-                .contentTransition(.symbolEffect(.replace))
+                .contentTransition(SpringMotion.reducesMotion ? .identity : .symbolEffect(.replace))
                 .frame(width: 30, height: 30)
         }
         .buttonStyle(RecorderCirclePressStyle()).disabled(!enabled).opacity(enabled ? 1 : 0.35)

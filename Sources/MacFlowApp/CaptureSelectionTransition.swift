@@ -79,7 +79,7 @@ final class CaptureSelectionTransition {
         let id = UUID()
         transitions[key] = Transition(id: id, window: window)
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = retiring ? 0.16 : 0.18
+            context.duration = retiring ? SpringMotion.Kind.removal.duration : SpringMotion.Kind.insertion.duration
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             window.animator().alphaValue = target
         } completionHandler: { [weak self, window] in
@@ -211,7 +211,7 @@ struct CaptureSelectionCardMotion: ViewModifier {
         content
             .offset(y: visible || reduceMotion ? 0 : 6)
             .scaleEffect(visible || reduceMotion ? 1 : 0.985)
-            .animation(reduceMotion ? nil : .easeOut(duration: retiring ? 0.16 : 0.2), value: visible)
+            .animation(SpringMotion.animation(retiring ? .removal : .insertion, reduceMotion: reduceMotion), value: visible)
             .onAppear { appeared = true }
     }
 }

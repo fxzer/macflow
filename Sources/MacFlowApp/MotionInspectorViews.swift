@@ -863,7 +863,7 @@ struct CameraShapeIconPicker: View {
         }
         .padding(3)
         .background(EditorChoiceStyle.track, in: Capsule(style: .continuous))
-        .animation(SpringMotion.settle, value: selection)
+        .animation(SpringMotion.layout, value: selection)
         .accessibilityElement(children: .contain)
     }
 }

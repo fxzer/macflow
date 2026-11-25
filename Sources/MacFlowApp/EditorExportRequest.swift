@@ -5,6 +5,10 @@ enum ExportOutputKind: String, CaseIterable, Identifiable, Equatable, Sendable {
     case video
     case audio
 
+    static func preferred(_ remembered: Self, hasAudio: Bool) -> Self {
+        remembered == .audio && !hasAudio ? .video : remembered
+    }
+
     var id: Self { self }
     var fileExtension: String { self == .video ? "mp4" : "m4a" }
 }
@@ -283,7 +287,8 @@ enum EditorExportRequestBuilder {
 
         let resolvedOutputURL = try (outputURL ?? makeDefaultOutputURL(
             for: project,
-            outputKind: outputKind
+            outputKind: outputKind,
+            sourceDisplaySize: preparedMedia.sourceDisplaySize
         ))
             .standardizedFileURL
         guard resolvedOutputURL.isFileURL else {
@@ -349,7 +354,8 @@ enum EditorExportRequestBuilder {
         for project: RecorderProject,
         preferredProjectName: String? = nil,
         outputKind: ExportOutputKind = .video,
-        directoryURL: URL? = nil
+        directoryURL: URL? = nil,
+        sourceDisplaySize: CGSize? = nil
     ) throws -> URL {
         let folder = directoryURL ?? AppPreferences.exportDirectoryURL
         let formatter = DateFormatter()
@@ -359,9 +365,20 @@ enum EditorExportRequestBuilder {
         switch outputKind {
         case .video:
             let frameRate = project.exportSettings.frameRate
+            let resolutionLabel: String
+            if project.exportSettings.resolution == .source, let size = sourceDisplaySize,
+               size.width > 0, size.height > 0 {
+                let crop = project.canvas.crop.clamped()
+                let dimensions = project.canvas.pixelDimensions(resolution: .source,
+                    sourceAspectRatio: Double(size.width / size.height) * crop.width / crop.height,
+                    sourcePixelSize: CanvasDimensions(width: Int(size.width), height: Int(size.height)))
+                resolutionLabel = "\(dimensions.width)x\(dimensions.height)"
+            } else {
+                resolutionLabel = project.exportSettings.resolution.fileNameLabel
+            }
             baseName = projectName.map {
-                "\($0)-\(frameRate.rawValue)fps"
-            } ?? "\(appLocalized("成片"))-\(formatter.string(from: Date()))-\(frameRate.rawValue)fps"
+                "\($0)-\(resolutionLabel)-\(frameRate.rawValue)fps"
+            } ?? "\(appLocalized("成片"))-\(formatter.string(from: Date()))-\(resolutionLabel)-\(frameRate.rawValue)fps"
         case .audio:
             baseName = projectName.map { "\($0)-\(appLocalized("音频"))" }
                 ?? "\(appLocalized("音频"))-\(formatter.string(from: Date()))"
@@ -440,4 +457,8 @@ enum EditorExportRequestBuilder {
         return try? EditorExportAsset(url: url, role: .wallpaper)
     }
 
+}
+
+extension CanvasResolution {
+    var fileNameLabel: String { self == .source ? "source" : rawValue }
 }

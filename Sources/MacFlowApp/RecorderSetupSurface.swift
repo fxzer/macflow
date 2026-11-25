@@ -140,7 +140,7 @@ struct RecorderSetupSurface: View {
                     height: Self.itemSize,
                     cornerRadius: Self.itemCornerRadius
                 ) {
-                    RecorderStackedItem(title: "系统声", active: model.configuration.recordsSystemAudio) {
+                    RecorderStackedItem(title: "系统声音", active: model.configuration.recordsSystemAudio) {
                         RecorderInputGlyph(
                             on: "speaker.wave.2.fill",
                             off: "speaker.slash.fill",
@@ -288,7 +288,7 @@ private struct RecorderSourceTriggerButton: View {
             )
         }
         .frame(width: width, height: height)
-        .animation(RecorderMotion.quick, value: isActive)
+        .animation(SpringMotion.quick, value: isActive)
         .help(appLocalized(isActive ? "再次点击退出当前选择" : Self.helpText(for: source)))
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
@@ -355,9 +355,9 @@ struct RecorderInputGlyph: View {
         Image(systemName: enabled ? on : off)
             .font(.system(size: size, weight: .medium))
             .foregroundStyle(enabled ? RecorderStyle.ink : RecorderStyle.faint)
-            .contentTransition(.symbolEffect(.replace))
+            .contentTransition(SpringMotion.reducesMotion ? .identity : .symbolEffect(.replace))
             .frame(width: frameSize, height: frameSize)
-            .animation(RecorderMotion.quick, value: enabled)
+            .animation(SpringMotion.quick, value: enabled)
     }
 }
 
@@ -377,7 +377,7 @@ struct RecorderMicrophoneGlyph: View {
                 .frame(width: ringSize, height: ringSize)
                 .scaleEffect(0.78 + 0.30 * level)
                 .opacity(min(1, level * 4))
-                .animation(RecorderMotion.reduces ? nil : .spring(response: 0.2, dampingFraction: 0.62), value: level)
+                .animation(SpringMotion.reducesMotion ? nil : SpringMotion.quick, value: level)
             RecorderInputGlyph(on: "mic.fill", off: "mic.slash.fill", enabled: enabled, size: iconSize, frameSize: ringSize)
         }
         .frame(width: ringSize, height: ringSize)
@@ -406,7 +406,7 @@ struct RecorderLevelBars: View {
             }
         }
         .frame(height: height)
-        .animation(RecorderMotion.reduces ? nil : .spring(response: 0.18, dampingFraction: 0.6), value: level)
+        .animation(SpringMotion.reducesMotion ? nil : SpringMotion.quick, value: level)
         .accessibilityHidden(true)
     }
 }

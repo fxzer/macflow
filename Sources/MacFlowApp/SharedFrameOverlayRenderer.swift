@@ -34,13 +34,7 @@ enum SharedFrameOverlayRenderer {
             // screen source.
             let sampleRect = rect.insetBy(dx: -radius * 3, dy: -radius * 3)
                 .intersection(extent)
-            let affected = result.cropped(to: sampleRect)
-                .clampedToExtent()
-                .applyingFilter(
-                    "CIGaussianBlur",
-                    parameters: [kCIInputRadiusKey: radius]
-                )
-                .cropped(to: sampleRect)
+            let affected = SharedGaussianBlur.apply(result, radius: radius, bounds: sampleRect)
             let cornerRadius = min(rect.width, rect.height) * mosaic.cornerRadius
             let mask = roundedMask(rect: rect, radius: cornerRadius)
             result = affected.applyingFilter(
@@ -121,15 +115,15 @@ enum SharedFrameOverlayRenderer {
         var card = image
         if scene.shadowOpacity > 0.001 {
             let shadowRadius = scene.shadowRadius * canvasRect.width / 1_920
-            let shadowMask = mask
+            let unblurredShadow = mask
                 .transformed(by: CGAffineTransform(
                     translationX: scene.shadowOffset.x * canvasRect.width / 1_920,
                     y: -scene.shadowOffset.y * canvasRect.width / 1_920
                 ))
-                .applyingFilter(
-                    "CIGaussianBlur",
-                    parameters: [kCIInputRadiusKey: shadowRadius]
-                )
+
+            let shadowBounds = canvasRect.union(target).insetBy(dx: -shadowRadius * 3, dy: -shadowRadius * 3)
+            let shadowMask = SharedGaussianBlur.apply(unblurredShadow, radius: shadowRadius,
+                bounds: shadowBounds, clampsEdges: false)
             let shadow = coloredLayer(
                 color: color(.black, alpha: scene.shadowOpacity),
                 mask: shadowMask,

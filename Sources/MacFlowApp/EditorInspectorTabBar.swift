@@ -25,6 +25,7 @@ struct EditorInspectorTabBar: View {
         .frame(maxWidth: .infinity)
         .frame(height: Self.height)
         .animation(SpringMotion.hover, value: hoveredTab)
+        .animation(SpringMotion.layout, value: selection)
         .disabled(isCropping)
         .opacity(isCropping ? 0.45 : 1)
     }
@@ -34,7 +35,7 @@ struct EditorInspectorTabBar: View {
         let hovered = hoveredTab == tab && !selected
         return AppChoiceButton(isSelected: selected) {
             guard selection != tab else { return }
-            withAnimation(SpringMotion.settle) { selection = tab }
+            withAnimation(SpringMotion.layout) { selection = tab }
         } label: {
             VStack(spacing: 4) {
                 AppLineIcon(kind: tab.lineIcon, size: 17)

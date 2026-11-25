@@ -5,6 +5,7 @@ import SwiftUI
 /// total duration, later rows adjust the common stagger, and any right grip
 /// adjusts duration. Artwork can resize; the input coordinate system cannot.
 struct EditorOpeningTimeline: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var editorStore: EditorStore
     let sequence: OpeningSequence
     let elements: [OpeningSequenceElement]
@@ -46,15 +47,15 @@ struct EditorOpeningTimeline: View {
                     row(index: index, element: element, trackWidth: trackWidth, geometry: geometry)
                 }
             }
-            .animation(activeIndex == nil && !RecorderMotion.reduces
-                ? .spring(response: 0.5, dampingFraction: 0.82) : nil, value: domain)
+            .animation(activeIndex == nil && !SpringMotion.reducesMotion
+                ? SpringMotion.layout : nil, value: domain)
         }
         .coordinateSpace(name: coordinateSpaceID)
         .frame(height: 20 + CGFloat(elements.count) * (rowHeight + 6))
         .onAppear {
-            guard reveals, !RecorderMotion.reduces else { return }
+            guard reveals, !reduceMotion, !SpringMotion.reducesMotion else { return }
             grown = false
-            withAnimation(.spring(response: 0.7, dampingFraction: 0.8).delay(0.45)) { grown = true }
+            withAnimation(SpringMotion.insertion) { grown = true }
         }
         .onChange(of: editorStore.interaction?.id) { _, id in
             if activeIndex != nil, id != interactionID { reset() }

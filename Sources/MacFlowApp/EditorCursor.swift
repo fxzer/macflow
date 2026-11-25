@@ -46,7 +46,7 @@ struct EditorTrimGrip: View {
         Capsule(style: .continuous)
             .fill(color)
             .frame(width: 2, height: height)
-            .animation(.easeOut(duration: 0.12)) { grip in
+            .animation(SpringMotion.hover) { grip in
                 grip.opacity(hovered ? 1 : 0.75)
             }
             .padding(1)
@@ -72,8 +72,8 @@ struct EditorCanvasHandle: View {
             .overlay(Circle().strokeBorder(.white, lineWidth: 2))
             .frame(width: size, height: size)
             .shadow(color: active ? color.opacity(0.5) : .black.opacity(0.32), radius: active ? 6 : 2, y: active ? 0 : 1)
-            .scaleEffect(RecorderMotion.reduces ? 1 : active ? 1.2 : hovered ? 1.12 : 1)
-            .animation(SpringMotion.snappy, value: active)
+            .scaleEffect(SpringMotion.reducesMotion ? 1 : active ? 1.2 : hovered ? 1.12 : 1)
+            .animation(SpringMotion.quick, value: active)
             .animation(SpringMotion.hover, value: hovered)
             .frame(width: 30, height: 30)
             .contentShape(Rectangle())
@@ -89,7 +89,7 @@ extension View {
     /// Fade only the ink: a centre-anchored scale moves both endpoints away
     /// from the snapping guide and a drag shadow spills into the next lane.
     func editorClipDragFeedback(_ dragged: Bool) -> some View {
-        animation(RecorderMotion.reduces ? nil : .easeOut(duration: 0.12)) { clip in
+        animation(SpringMotion.reducesMotion ? nil : SpringMotion.crossfade) { clip in
             clip.opacity(dragged ? 0.9 : 1)
         }
     }

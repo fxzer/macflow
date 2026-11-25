@@ -30,7 +30,7 @@ struct EditorPositionPad: View {
                 Spacer(minLength: 8)
 
                 Button {
-                    withAnimation(SpringMotion.snappy) {
+                    withAnimation(SpringMotion.quick) {
                         onChanged(NormalizedPoint(x: 0.5, y: 0.5))
                         onEnded()
                     }
@@ -144,10 +144,10 @@ struct EditorPositionPad: View {
                         .fill(palette?.ink ?? EditorTheme.onAccent)
                         .frame(width: 6, height: 6)
                 }
-                .scaleEffect(isDirectlyEditing && !RecorderMotion.reduces ? 1.1 : 1)
-                .animation(SpringMotion.snappy, value: isDirectlyEditing)
+                .scaleEffect(isDirectlyEditing && !SpringMotion.reducesMotion ? 1.1 : 1)
+                .animation(SpringMotion.quick, value: isDirectlyEditing)
                 .position(x: x, y: y)
-                .animation(isDirectlyEditing ? nil : SpringMotion.fluid, value: point)
+                .animation(isDirectlyEditing ? nil : SpringMotion.layout, value: point)
             }
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .gesture(
@@ -226,7 +226,7 @@ struct EditorPositionPad: View {
         .foregroundStyle(EditorTheme.primaryText)
         .frame(height: 28, alignment: .trailing)
         .clipped()
-        .animation(RecorderMotion.reduces ? nil : .spring(response: 0.45, dampingFraction: 0.8), value: regionName)
+        .animation(SpringMotion.reducesMotion ? nil : SpringMotion.quick, value: regionName)
         .accessibilityHidden(true)
     }
 

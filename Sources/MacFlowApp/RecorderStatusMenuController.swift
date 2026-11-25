@@ -128,11 +128,12 @@ final class RecorderStatusMenuController: NSObject, NSMenuDelegate {
 
         // 1. 录制主入口与分模式直达
         let newRecording = makeItem(
-            title: appLocalized("新建录制…"),
+            title: appLocalized(phase == .recording ? "结束录制" : phase == .preparing ? "取消准备录制" : "新建录制…"),
             symbol: "record.circle",
             action: #selector(startNewRecording(_:)),
-            enabled: policy.canStartRecording
+            enabled: policy.canStartRecording || phase == .recording || phase == .preparing
         )
+        newRecording.toolTip = appLocalized("待机时按上次目标开始录制；录制时结束并保存；编辑时先保存当前项目再新建录制。")
         let shortcut = AppPreferences.recordingHotKeyShortcut
         if let equiv = Self.menuKeyEquivalent(for: shortcut) {
             newRecording.keyEquivalent = equiv.key
@@ -218,7 +219,7 @@ final class RecorderStatusMenuController: NSObject, NSMenuDelegate {
 
         // 4. 应用管理
         let settings = makeItem(
-            title: appLocalized("偏好设置…"),
+            title: appLocalized("设置…"),
             symbol: "gearshape",
             action: #selector(openSettings(_:)),
             keyEquivalent: ",",

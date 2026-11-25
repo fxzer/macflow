@@ -32,7 +32,7 @@ struct EditorTiltPad: View {
                 Spacer(minLength: 8)
 
                 Button {
-                    withAnimation(SpringMotion.snappy) {
+                    withAnimation(SpringMotion.quick) {
                         onChanged(0, 0)
                         onEnded()
                     }
@@ -86,8 +86,8 @@ struct EditorTiltPad: View {
                     .fill(
                         LinearGradient(
                             colors: [
-                                Color.black.opacity(0.38),
-                                Color.black.opacity(0.20),
+                                EditorTheme.backgroundDeep,
+                                EditorTheme.panelRaised,
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -178,7 +178,7 @@ struct EditorTiltPad: View {
                         .overlay {
                             Circle().stroke(EditorTheme.chrome(0.78), lineWidth: 0.75)
                         }
-                        .shadow(color: Color.black.opacity(0.42), radius: 3, y: 1.5)
+                        .shadow(color: EditorTheme.contactShadow, radius: 3, y: 1.5)
                 }
                 .position(point)
                 .transaction { $0.animation = nil }

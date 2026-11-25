@@ -183,7 +183,7 @@ public struct RecorderProject: Codable, Equatable, Sendable {
         motion: MotionStyle = MotionStyle(),
         openingSequence: OpeningSequence = OpeningSequence(),
         cursorStyle: CursorStyle = CursorStyle(),
-        exportSettings: ExportSettings = ExportSettings(),
+        exportSettings: ExportSettings? = nil,
         zoomAnimations: [ZoomAnimationClip] = [],
         timeline: ProjectTimeline? = nil,
         media: ProjectMediaManifest? = nil,
@@ -199,7 +199,9 @@ public struct RecorderProject: Codable, Equatable, Sendable {
         self.motion = motion
         self.openingSequence = openingSequence
         self.cursorStyle = cursorStyle
-        self.exportSettings = exportSettings
+        var resolvedExport = exportSettings ?? ExportSettings()
+        resolvedExport.inheritSourceFrameRate(capture.captureFrameRate)
+        self.exportSettings = resolvedExport
         self.timeline = timeline ?? ProjectTimeline(zoomClips: zoomAnimations)
         self.media = media
         self.recordingMarkers = recordingMarkers

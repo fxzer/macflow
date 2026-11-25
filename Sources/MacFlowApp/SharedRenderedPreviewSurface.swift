@@ -780,7 +780,7 @@ final class SharedRenderedPreviewNSView: NSView {
     /// SwiftUI to lay out the complete editor window (including the timeline)
     /// on every display refresh. The raster compositor still owns the cursor
     /// whenever perspective or camera overlap makes separation inequivalent.
-    private func updateCursorOverlay(
+    func updateCursorOverlay(
         scene: FrameScene,
         separatesCursor: Bool
     ) {
@@ -893,6 +893,8 @@ final class SharedRenderedPreviewNSView: NSView {
             cursorImageLayer.contentsScale = backingScale
             cursorContentsSignature = contentsSignature
         }
+        // 光标贴图依赖透明通道抠出箭头轮廓；若设矩形 shadowPath 会把透明边框画成实心灰方块阴影。
+        cursorImageLayer.shadowPath = nil
         cursorImageLayer.isHidden = false
 
         if cursor.isClicking {
@@ -990,6 +992,11 @@ final class SharedRenderedPreviewNSView: NSView {
                                 ellipseIn: CGRect(x: 0, y: 0, width: primaryDiameter, height: primaryDiameter),
                                 transform: nil
                             )
+                            cursorClickLayer.shadowPath = clickGeom.primaryGlowRadius > 0
+                                ? (cursorClickLayer.lineWidth > 0
+                                    ? cursorClickLayer.path?.copy(strokingWithWidth: cursorClickLayer.lineWidth,
+                                        lineCap: .round, lineJoin: .round, miterLimit: 1)
+                                    : cursorClickLayer.path) : nil
                             cursorClickLayer.isHidden = false
                         } else {
                             cursorClickLayer.isHidden = true
@@ -1050,6 +1057,11 @@ final class SharedRenderedPreviewNSView: NSView {
                                 ellipseIn: CGRect(x: 0, y: 0, width: secDiameter, height: secDiameter),
                                 transform: nil
                             )
+                            cursorClickSecondaryLayer.shadowPath = clickGeom.secondaryGlowRadius > 0
+                                ? (cursorClickSecondaryLayer.lineWidth > 0
+                                    ? cursorClickSecondaryLayer.path?.copy(strokingWithWidth: cursorClickSecondaryLayer.lineWidth,
+                                        lineCap: .round, lineJoin: .round, miterLimit: 1)
+                                    : cursorClickSecondaryLayer.path) : nil
                             cursorClickSecondaryLayer.isHidden = false
                         } else {
                             cursorClickSecondaryLayer.isHidden = true

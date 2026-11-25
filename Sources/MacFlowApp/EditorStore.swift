@@ -727,7 +727,30 @@ final class EditorStore: ObservableObject {
             resolveInteractionBeforeReplacement()
         }
     }
-    @Published private(set) var interaction: EditorInteractionDraft?
+    let interactionUpdates = EditorInteractionUpdates()
+    let timelineInteractionUpdates = EditorInteractionUpdates()
+    let audioPreviewUpdates = PassthroughSubject<EditorAudioPreview, Never>()
+    private var interactionDraft: EditorInteractionDraft?
+    private(set) var interaction: EditorInteractionDraft? {
+        get { interactionDraft }
+        set { publishInteraction(newValue) }
+    }
+
+    private func publishInteraction(_ newValue: EditorInteractionDraft?, committedProject: RecorderProject? = nil) {
+        guard interactionDraft != newValue else { return }
+        let oldProject = previewProject
+        let nextProject = newValue?.previewProject ?? committedProject ?? project
+        let lifecycleChanged = interactionDraft?.id != newValue?.id
+            || interactionDraft?.selection != newValue?.selection
+        if lifecycleChanged { objectWillChange.send() }
+        interactionUpdates.notify()
+        if oldProject.timeline != nextProject.timeline || oldProject.motion != nextProject.motion {
+            timelineInteractionUpdates.notify()
+        }
+        interactionDraft = newValue
+        let audio = EditorAudioPreview(nextProject)
+        if EditorAudioPreview(oldProject) != audio { audioPreviewUpdates.send(audio) }
+    }
 
     private(set) var revision: UInt64
     private weak var undoManager: UndoManager?
@@ -743,7 +766,7 @@ final class EditorStore: ObservableObject {
         self.sessionID = sessionID
         self.document = document
         self.selection = nil
-        self.interaction = nil
+        self.interactionDraft = nil
         self.revision = 0
         self.undoManager = undoManager
         self.projectSink = projectSink
@@ -1361,7 +1384,7 @@ final class EditorStore: ObservableObject {
 
         // End the preview transaction before publishing the persisted snapshot,
         // so observers can never render a new project through an old draft.
-        endInteraction()
+        publishInteraction(nil, committedProject: nextProject)
         document.replace(with: nextProject)
         projectSink?(nextProject)
         revision &+= 1

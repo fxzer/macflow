@@ -192,9 +192,9 @@ struct ProjectHistoryCardView: View {
                 radius: isHovered ? 8 : 3,
                 y: isHovered ? 3 : 1
             )
-            .scaleEffect(isHovered && !isRenaming && !RecorderMotion.reduces ? 1.015 : 1)
-            .animation(RecorderMotion.fade, value: isHovered)
-            .animation(RecorderMotion.fade, value: previewImage != nil)
+            .scaleEffect(isHovered && !isRenaming && !SpringMotion.reducesMotion ? 1.015 : 1)
+            .animation(SpringMotion.crossfade, value: isHovered)
+            .animation(SpringMotion.crossfade, value: previewImage != nil)
 
             VStack(alignment: .leading, spacing: 1) {
                 titleEditor
@@ -245,8 +245,8 @@ struct ProjectHistoryCardView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(RecorderPlainPressButtonStyle(cornerRadius: 12))
-            .help(appLocalized("在 Finder 中显示"))
-            .accessibilityLabel(appLocalized("在 Finder 中显示"))
+            .help(appLocalized("在访达中显示"))
+            .accessibilityLabel(appLocalized("在访达中显示"))
 
             Button(action: onTrash) {
                 Image(systemName: "trash")
@@ -357,7 +357,7 @@ struct ProjectHistoryCardView: View {
     @ViewBuilder
     private var menuActions: some View {
         Button(appLocalized("打开项目"), action: onOpen)
-        Button(appLocalized("在 Finder 中显示"), action: onRevealInFinder)
+        Button(appLocalized("在访达中显示"), action: onRevealInFinder)
         Divider()
         Button(appLocalized("重命名…"), action: beginRename)
         Button(appLocalized("移到废纸篓…"), role: .destructive, action: onTrash)

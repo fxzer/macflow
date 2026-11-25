@@ -20,6 +20,7 @@ struct RecordingHotKeyCaptureField: NSViewRepresentable {
 final class RecordingHotKeyCaptureNativeView: NSView {
     private var shortcut = RecordingHotKeyShortcut.standard
     private var onCapture: ((RecordingHotKeyShortcut) -> Bool)?
+    private(set) var validationError: String?
     private var isCapturing = false {
         didSet { needsDisplay = true }
     }
@@ -51,11 +52,21 @@ final class RecordingHotKeyCaptureNativeView: NSView {
         needsDisplay = true
     }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = RecorderStyle.chromeNSColor.withAlphaComponent(0.07).cgColor
+            layer?.borderColor = RecorderStyle.inkNSColor.withAlphaComponent(0.28).cgColor
+        }
+        needsDisplay = true
+    }
+
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
     }
 
     override func becomeFirstResponder() -> Bool {
+        validationError = nil
         isCapturing = true
         RecordingHotKeyStatus.shared.beginShortcutCapture()
         return true
@@ -96,7 +107,19 @@ final class RecordingHotKeyCaptureNativeView: NSView {
         )
         let size = text.size()
         text.draw(at: CGPoint(x: (bounds.width - size.width) / 2,
-                              y: (bounds.height - size.height) / 2))
+                              y: (bounds.height - size.height) / 2 + (validationError == nil ? 0 : 6)))
+        if let validationError {
+            let error = NSAttributedString(string: validationError, attributes: [
+                .font: NSFont.systemFont(ofSize: 9), .foregroundColor: NSColor.systemRed
+            ])
+            error.draw(at: CGPoint(x: max(2, (bounds.width - error.size().width) / 2), y: 1))
+        }
+    }
+
+    private func showValidationError(_ message: String) {
+        validationError = appLocalized(message)
+        setAccessibilityHelp(validationError)
+        needsDisplay = true
     }
 
     private func capture(_ event: NSEvent) {
@@ -105,13 +128,14 @@ final class RecordingHotKeyCaptureNativeView: NSView {
             return
         }
         guard let candidate = RecordingHotKeyShortcut.captured(from: event) else {
-            NSSound.beep()
+            showValidationError("请使用带修饰键的组合")
             return
         }
         guard onCapture?(candidate) == true else {
-            NSSound.beep()
+            showValidationError("快捷键冲突或注册失败，请重选")
             return
         }
+        validationError = nil
         shortcut = candidate
         window?.makeFirstResponder(nil)
         needsDisplay = true

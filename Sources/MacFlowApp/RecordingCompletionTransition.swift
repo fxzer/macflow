@@ -15,11 +15,21 @@ final class RecordingCompletionTransition: NSObject {
 
     func start(window: NSWindow, surface: RecordingCompletionSurfaceView,
                from outgoing: NSView, to incoming: NSView, targetFrame: NSRect,
-               completion: @escaping () -> Void) {
+               reducesMotion: Bool? = nil, completion: @escaping () -> Void) {
         stop()
         let startFrame = window.frame
-        let reducesMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        duration = reducesMotion ? 0.14 : 0.32
+        let reducesMotion = reducesMotion ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if reducesMotion {
+            window.setFrame(targetFrame, display: false, animate: false)
+            outgoing.alphaValue = 0
+            incoming.alphaValue = 1
+            incoming.isHidden = false
+            surface.layoutSubtreeIfNeeded()
+            surface.layoutCards()
+            completion()
+            return
+        }
+        duration = 0.32
         let transitionDuration = duration
         self.completion = completion
         CATransaction.begin()
@@ -56,7 +66,6 @@ final class RecordingCompletionTransition: NSObject {
             outgoing.alphaValue = 1 - progress
             incoming.alphaValue = progress
             CATransaction.commit()
-            window.invalidateShadow()
         }
         update?(0)
         startedAt = CACurrentMediaTime()
@@ -85,12 +94,16 @@ final class RecordingCompletionTransition: NSObject {
     }
 }
 
-/// Both pages share this one surface and one clipped viewport. Its native
-/// bounds are the visible card; WindowServer draws the shadow outside them.
+/// 结果和确认共用一个裁切视口，外侧透明画布负责绘制阴影。
 @MainActor
 final class RecordingCompletionSurfaceView: NSView {
     let resultView: NSView
-    private let background = NSHostingView(rootView: RecorderSurfaceShape(radius: 28))
+    static let shadowInset: CGFloat = 22
+    static func canvasSize(for cardSize: NSSize) -> NSSize {
+        NSSize(width: cardSize.width + shadowInset * 2, height: cardSize.height + shadowInset * 2)
+    }
+    private let background = NSHostingView(rootView: AnyView(
+        RecorderSurfaceShape(radius: 28, castsShadow: true).padding(shadowInset)))
     private let viewport = NSView()
     private(set) var decisionView: NSView?
 
@@ -127,7 +140,7 @@ final class RecordingCompletionSurfaceView: NSView {
 
     func layoutCards() {
         background.frame = bounds
-        viewport.frame = bounds
+        viewport.frame = bounds.insetBy(dx: Self.shadowInset, dy: Self.shadowInset)
         // Both pages stay on the bottom edge with their intrinsic heights.
         // Opening reveals the preview above, instead of dragging or clipping
         // action buttons along the changing bottom of a top-aligned page.

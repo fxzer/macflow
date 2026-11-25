@@ -178,8 +178,8 @@ private struct EditorSnapPulse: View {
         .frame(width: 18, height: 18)
         .offset(y: -6)
         .onAppear {
-            guard !RecorderMotion.reduces else { landed = true; return }
-            withAnimation(.easeOut(duration: 0.45)) { landed = true }
+            guard !SpringMotion.reducesMotion else { landed = true; return }
+            withAnimation(SpringMotion.crossfade) { landed = true }
         }
     }
 }

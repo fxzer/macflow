@@ -15,10 +15,6 @@ final class RecordingCompletionPanel: NSPanel, RecordingDecisionHosting {
 
     override func sendEvent(_ event: NSEvent) {
         if blocksPointerActions && [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown].contains(event.type) { return }
-        if event.type == .leftMouseDown {
-            if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
-            if !isKeyWindow { makeKeyAndOrderFront(nil) }
-        }
         super.sendEvent(event)
     }
 

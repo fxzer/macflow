@@ -201,8 +201,8 @@ final class NativeTimelinePlayheadNSView: NSView {
         guard emphasized != isEmphasized else { return }
         isEmphasized = emphasized
         CATransaction.begin()
-        CATransaction.setAnimationDuration(RecorderMotion.reduces ? 0 : 0.18)
-        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1.15))
+        CATransaction.setAnimationDuration(SpringMotion.reducesMotion ? 0 : SpringMotion.Kind.crossfade.duration)
+        CATransaction.setAnimationTimingFunction(SpringMotion.timingFunction)
         knobLayer.setAffineTransform(emphasized ? CGAffineTransform(scaleX: 1.25, y: 1.25) : .identity)
         CATransaction.commit()
     }
@@ -584,7 +584,7 @@ final class NativeTimelineOverviewNSView: NSView {
 
     private func updateInteractionAppearance(animated: Bool) {
         CATransaction.begin()
-        CATransaction.setAnimationDuration(animated ? 0.16 : 0)
+        CATransaction.setAnimationDuration(animated && !SpringMotion.reducesMotion ? SpringMotion.Kind.crossfade.duration : 0)
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let chrome = NSColor.labelColor
             trackLayer.backgroundColor = chrome.withAlphaComponent(

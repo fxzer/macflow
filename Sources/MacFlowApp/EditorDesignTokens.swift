@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import SwiftUI
 
 // MARK: - Design Tokens (Soft Silver / Graphite)
@@ -207,6 +208,15 @@ public enum EditorTheme {
 /// weight of a heading. PuHui remains the single interface font family.
 /// One set of state washes for every flat control: hover lifts the same
 /// amount everywhere, press a little more, an open menu trigger in between.
+enum EditorControlFeedback {
+    static let pressedScale: CGFloat = 0.97
+    static let disabledOpacity: Double = 0.45
+
+    static func scale(pressed: Bool, enabled: Bool, reduceMotion: Bool) -> CGFloat {
+        pressed && enabled && !reduceMotion && !SpringMotion.reducesMotion ? pressedScale : 1
+    }
+}
+
 enum EditorStateWash {
     static let hover: Double = 0.07
     static let open: Double = 0.1
@@ -256,49 +266,49 @@ enum EditorInterfaceHeight {
 // MARK: - Product Motion
 
 public enum SpringMotion {
-    private static var reducesMotion: Bool {
+    public enum Kind: CaseIterable {
+        case hover, quick, layout, crossfade, insertion, removal
+
+        public var duration: Double {
+            switch self {
+            case .hover: 0.12
+            case .quick: 0.24
+            case .layout: 0.38
+            case .crossfade: 0.16
+            case .insertion: 0.22
+            case .removal: 0.16
+            }
+        }
+    }
+
+    public static var reducesMotion: Bool {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
-    /// Controls settle quickly with almost no overshoot; a visible bounce on
-    /// every hover and press reads as a toy. Larger panels take a slower,
-    /// fully settled spring. Reduce Motion still removes spatial transitions.
-    public static var interactive: Animation? {
-        reducesMotion ? nil : .spring(response: 0.3, dampingFraction: 1)
+    /// 显式环境值用于预览与测试；所有入口都同时服从系统的减少动态效果设置。
+    public static func animation(_ kind: Kind, reduceMotion: Bool) -> Animation? {
+        guard !reduceMotion, !reducesMotion else { return nil }
+        switch kind {
+        case .quick, .layout:
+            return .spring(response: kind.duration, dampingFraction: 1)
+        case .hover, .crossfade, .insertion, .removal:
+            return .easeOut(duration: kind.duration)
+        }
     }
 
-    public static var fluid: Animation? {
-        reducesMotion ? nil : .spring(response: 0.45, dampingFraction: 1)
+    public static var quick: Animation? { animation(.quick, reduceMotion: false) }
+    public static var layout: Animation? { animation(.layout, reduceMotion: false) }
+    public static var crossfade: Animation? { animation(.crossfade, reduceMotion: false) }
+    public static var hover: Animation? { animation(.hover, reduceMotion: false) }
+    public static var insertion: Animation? {
+        animation(.insertion, reduceMotion: false).map { $0.delay(contentInsertionDelay) }
     }
+    public static var removal: Animation? { animation(.removal, reduceMotion: false) }
+    static var timingFunction: CAMediaTimingFunction { CAMediaTimingFunction(name: .easeOut) }
+    static var layoutSpring: Spring { Spring(response: Kind.layout.duration, dampingRatio: 1) }
 
-    /// Text changes fade briefly without scaling glyphs or moving their baseline.
-    public static var crossfade: Animation? {
-        reducesMotion ? nil : .easeOut(duration: 0.16)
-    }
-
-    public static var snappy: Animation? {
-        reducesMotion ? nil : .spring(response: 0.24, dampingFraction: 1)
-    }
-
-    public static var gentle: Animation? {
-        reducesMotion ? nil : .spring(response: 0.55, dampingFraction: 1)
-    }
-
-    /// Selection thumbs, indicators and expanding groups: one smooth glide
-    /// with no overshoot, the same everywhere in the editor.
-    public static var settle: Animation? {
-        reducesMotion ? nil : .spring(response: 0.38, dampingFraction: 1)
-    }
-
-    /// Hover arrives softly and leaves a little faster than it came.
-    public static var hover: Animation {
-        reducesMotion ? .linear(duration: 0.01) : .easeOut(duration: 0.15)
-    }
-
-    /// A lively but fully settled spring for small lifts and thumbs.
-    public static var lift: Animation? {
-        reducesMotion ? nil : .spring(response: 0.28, dampingFraction: 1)
-    }
+    /// 同时开始入退场，避免两段计时之间出现空白帧。
+    static let contentInsertionDelay: Double = 0
 }
 
 // MARK: - Shared finishes

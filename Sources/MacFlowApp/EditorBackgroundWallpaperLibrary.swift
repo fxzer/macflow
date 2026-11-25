@@ -174,7 +174,7 @@ extension EditorBackgroundInspector {
                         .lineLimit(1).frame(height: 20)
                 }
             }
-            .animation(SpringMotion.interactive, value: isSelected)
+            .animation(SpringMotion.quick, value: isSelected)
         }
     }
 

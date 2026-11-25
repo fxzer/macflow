@@ -61,6 +61,33 @@ final class ProjectHistoryAndStatusMenuTests: XCTestCase {
         XCTAssertEqual(items.map(\.displayTitle), ["外部项目 Beta", "交互验证 Gamma", "产品演示 Alpha"])
     }
 
+    func testClearAllDiscoveryIncludesMoreThanDisplayLimitAndExternalRecentProjects() throws {
+        let folder = tempRoot.appendingPathComponent("Many", isDirectory: true)
+        let external = tempRoot.appendingPathComponent("External", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: external, withIntermediateDirectories: true)
+        for index in 0..<65 {
+            _ = try makeProjectPackage(in: folder, name: "Take-\(index)", title: "录制 \(index)",
+                modificationDate: Date(timeIntervalSince1970: Double(index)))
+        }
+        let outside = try makeProjectPackage(in: external, name: "Outside", title: "外部项目",
+            modificationDate: Date())
+        XCTAssertEqual(ProjectHistoryCatalog.discoverProjectURLs(recentPaths: [outside.path], projectsFolder: folder).count, 60)
+        let all = ProjectHistoryCatalog.discoverAllProjectURLs(recentPaths: [outside.path, outside.path], projectsFolder: folder)
+        XCTAssertEqual(all.count, 66)
+        XCTAssertTrue(all.contains(outside.standardizedFileURL))
+    }
+
+    @MainActor
+    func testSuccessfulClearAllReportsExactCountAndHoverDoesNotRequestScroll() {
+        let notice = ProjectHistoryPanelController.batchTrashNotice(for: .init(trashedCount: 66, skippedInUseCount: 0, failedCount: 0))
+        XCTAssertNotNil(notice)
+        XCTAssertTrue(notice?.contains("66") == true)
+        let viewModel = ProjectHistoryViewModel()
+        viewModel.selectedItemID = "hovered-card"
+        XCTAssertNil(viewModel.keyboardSelectionID)
+    }
+
     func testCatalogSearchFilterMatchesTitleAndFilenameAcrossMultipleTerms() throws {
         let folder = tempRoot.appendingPathComponent("Search", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

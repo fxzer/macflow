@@ -54,22 +54,6 @@ extension View {
 
 // MARK: - Page handoff
 
-/// Timing shared by every content swap, including in-place mode changes
-/// that fade one layer out and another in without changing identity.
-enum EditorSwapTiming {
-    // Crossfade, not a relay: the new content starts arriving at the same
-    // moment the old one starts leaving, so there is never an empty frame.
-    static var insertion: Animation { .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.34) }
-    static var removal: Animation { .timingCurve(0.4, 0, 1, 1, duration: 0.18) }
-    /// For a single in-place crossfade (no identity change).
-    static var crossfade: Animation { .timingCurve(0.4, 0, 0.2, 1, duration: 0.3) }
-    /// Expanding geometry follows the same lively settle as the approved
-    /// incoming pages. Interpolation remains shared across native layers.
-    static var layout: Animation? {
-        RecorderMotion.reduces ? nil : .spring(response: 0.4, dampingFraction: 0.84)
-    }
-}
-
 /// Picks the side a swap drifts from, given an ordered list of options.
 func editorSwapEdge<T: Equatable>(from old: T, to new: T, in order: [T], vertical: Bool = false) -> Edge {
     let forward = (order.firstIndex(of: new) ?? 0) >= (order.firstIndex(of: old) ?? 0)
@@ -101,13 +85,13 @@ private struct EditorLabelPhase: ViewModifier {
 
 extension AnyTransition {
     static func editorPage(drift: CGSize) -> AnyTransition {
-        guard !RecorderMotion.reduces else { return .opacity.animation(.easeOut(duration: 0.16)) }
+        guard !SpringMotion.reducesMotion else { return .identity }
         return .asymmetric(
             insertion: .modifier(active: EditorPagePhase(hidden: true, drift: drift),
                                  identity: EditorPagePhase(hidden: false))
-                .animation(EditorSwapTiming.insertion),
+                .animation(SpringMotion.insertion),
             removal: .modifier(active: EditorPagePhase(hidden: true), identity: EditorPagePhase(hidden: false))
-                .animation(EditorSwapTiming.removal)
+                .animation(SpringMotion.removal)
         )
     }
 
@@ -122,11 +106,11 @@ extension AnyTransition {
     }
 
     static var editorLabel: AnyTransition {
-        guard !RecorderMotion.reduces else { return .opacity }
+        guard !SpringMotion.reducesMotion else { return .opacity }
         return .asymmetric(
             insertion: .modifier(active: EditorLabelPhase(hidden: true), identity: EditorLabelPhase(hidden: false))
-                .animation(.easeOut(duration: 0.24).delay(0.06)),
-            removal: .opacity.animation(.easeIn(duration: 0.08))
+                .animation(SpringMotion.insertion),
+            removal: .opacity.animation(SpringMotion.removal)
         )
     }
 }
@@ -272,12 +256,12 @@ struct EditorSoftRaisedButtonStyle: ButtonStyle {
                 }
                 .contentShape(Capsule())
                 .appKeyboardFocus(in: Capsule(), color: isPrimary ? EditorTheme.onAccent.opacity(0.65) : EditorTheme.chrome(0.40))
-                .scaleEffect(pressed && !RecorderMotion.reduces ? 0.96 : 1)
+                .scaleEffect(pressed && !SpringMotion.reducesMotion ? 0.96 : 1)
                 .opacity(isEnabled ? 1 : 0.38)
                 .onHover { isHovered = $0 }
                 .onChange(of: isEnabled) { _, enabled in if !enabled { isHovered = false } }
                 .animation(SpringMotion.hover, value: isHovered)
-                .animation(SpringMotion.snappy, value: pressed)
+                .animation(SpringMotion.quick, value: pressed)
         }
     }
 }

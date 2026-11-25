@@ -12,7 +12,7 @@ enum EditorOverlayTimingEditing {
         guard delta.isFinite, timelineDuration.isFinite, timelineDuration > 0 else {
             return original
         }
-        let minimumDuration = min(0.08, max(original.duration, 0.001))
+        let minimumDuration = min(EditorMotionTimelinePresentation.minimumDuration, max(original.duration, 0.001))
         var timing = original
         switch mode {
         case .move:
@@ -235,7 +235,7 @@ extension EditorTimelineView {
                 .gesture(overlayTrackGesture(clips: [], timelineWidth: width, duration: duration))
             if rows.isEmpty {
                 timelineEmptyTrackHint(
-                    "单击或拖拽添加",
+                    "拖拽添加",
                     documentWidth: width
                 )
                     .frame(height: overlayTimelineHeight)
@@ -256,7 +256,7 @@ extension EditorTimelineView {
                     .overlay(RoundedRectangle(cornerRadius: 7)
                         .strokeBorder(editorOverlayClip.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
                     .frame(width: max(CGFloat((range.upperBound - range.lowerBound) / duration) * width, 3), height: 30)
-                    .offset(x: CGFloat(range.lowerBound / duration) * width, y: 10)
+                    .offset(x: CGFloat(range.lowerBound / duration) * width, y: overlayCreateRowOffset)
                     .allowsHitTesting(false)
             }
         }
@@ -377,6 +377,9 @@ extension EditorTimelineView {
             .onChanged { value in
                 EditorDragFrameCoalescer.shared.submit(owner: dragFrameSession) {
                 if overlayTimelineDrag == nil, overlayCreateRange == nil {
+                    overlayCreateRowOffset = clips.isEmpty
+                        ? max(10, 10 + floor((value.startLocation.y - 10) / 34) * 34)
+                        : 10 + CGFloat(overlayTimelineRows.firstIndex(where: { $0.map(\.id) == clips.map(\.id) }) ?? 0) * 34
                     beginOverlayTimelineDrag(
                         at: value.startLocation.x,
                         clips: clips,
@@ -420,13 +423,11 @@ extension EditorTimelineView {
                     overlayCreateRange = nil
                     overlayCreateStart = nil
                     endTimelineGesture(.overlayCreate)
-                    let isDrawnRange = EditorTimelineRangeCreationPolicy.shouldCommit(
-                        horizontalTranslation: value.translation.width)
-                    if !isDrawnRange && emptyClickClearsSelection { return }
-                    let length = isDrawnRange ? max(range.upperBound - range.lowerBound, 0.08) : 3
-                    let start = min(range.lowerBound, max(duration - length, 0))
-                    let clip = MosaicClip(timing: OverlayTiming(startTime: start,
-                        duration: min(length, duration - start)))
+                    guard let committed = EditorTimelineRangeCreationPolicy.committedRange(
+                        start: range.lowerBound, end: range.upperBound,
+                        horizontalTranslation: value.translation.width, duration: duration) else { return }
+                    let clip = MosaicClip(timing: OverlayTiming(startTime: committed.lowerBound,
+                        duration: committed.upperBound - committed.lowerBound))
                     playbackController.pause()
                     var timeline = editorStore.project.timeline
                     timeline.mosaicClips.append(clip)

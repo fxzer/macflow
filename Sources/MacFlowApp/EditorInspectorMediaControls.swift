@@ -461,7 +461,7 @@ extension EditorInspectorView {
                     .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .scaleEffect(savedLayoutPresetMenuHovered ? 1.01 : 1)
                     .onHover { hovering in
-                        withAnimation(SpringMotion.interactive) {
+                        withAnimation(SpringMotion.quick) {
                             savedLayoutPresetMenuHovered = hovering
                         }
                     }
@@ -874,8 +874,8 @@ extension EditorInspectorView {
                 .opacity(live ? 1 : 0)
                 .scaleEffect(live ? 1 : 0.4)
         }
-        .animation(SpringMotion.settle, value: live)
-        .animation(SpringMotion.settle, value: muted)
+        .animation(SpringMotion.layout, value: live)
+        .animation(SpringMotion.layout, value: muted)
         .accessibilityHidden(true)
     }
 
@@ -1126,7 +1126,7 @@ struct CursorClickEffectStylePicker: View {
                                     .fill(hoveredStyle == style ? EditorChoiceStyle.hover : .clear)
                             }
                         }
-                        .animation(SpringMotion.settle, value: isSelected)
+                        .animation(SpringMotion.layout, value: isSelected)
                     }
                     .buttonStyle(.editorThumbnail)
                     .appButtonKeyboardFocus(in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.compact, style: .continuous))
@@ -1278,7 +1278,7 @@ struct CursorClickColorPicker: View {
                             .frame(width: 18, height: 18)
                             .padding(3.5)
                             .overlay(Circle().strokeBorder((palette?.stroke ?? EditorTheme.selectionTint).opacity(isSelected ? 0.95 : 0), lineWidth: 1.5))
-                            .animation(SpringMotion.snappy, value: isSelected)
+                            .animation(SpringMotion.quick, value: isSelected)
                     }
                     .buttonStyle(EditorToolbarPressButtonStyle(cornerRadius: 13, cornerStyle: .circular)).help(appLocalized(preset.name))
                     .appButtonKeyboardFocus(in: Circle())

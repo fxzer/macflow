@@ -212,9 +212,18 @@ final class EditorPlaybackController: ObservableObject {
         }
     }
     @Published private(set) var endpoints: EditorPlaybackMediaEndpoints?
-    @Published var pausedScreenImage: NSImage?
-    @Published var pausedCameraImage: NSImage?
-    @Published private(set) var discontinuityID: UInt64 = 0
+    let previewState = EditorPlaybackPreviewState()
+    var pausedScreenImage: NSImage? {
+        get { previewState.screenImage }
+        set { previewState.screenImage = newValue }
+    }
+    var pausedCameraImage: NSImage? {
+        get { previewState.cameraImage }
+        set { previewState.cameraImage = newValue }
+    }
+    // 原生渲染 tick 消费此代次，不向整棵 SwiftUI 树广播 seek 序号。
+    private(set) var discontinuityID: UInt64 = 0
+    var pausedFrameMaximumSize = EditorPreviewResolutionMode.defaultValue.maximumDecodeSize
     @Published private(set) var errorMessage: String?
     /// Acknowledges that the camera-only timing composition/player has been
     /// installed. Sync audition waits for this value, not merely for the
@@ -316,7 +325,13 @@ final class EditorPlaybackController: ObservableObject {
     /// 机器实现拆在 `EditorPlaybackHoverPreview.swift` 扩展（架构行数预算）；
     /// 存储属性只能留在主声明里，访问级别随之放宽到模块内，但仍只允许该
     /// 扩展写入。
-    @Published var hoverPreviewTime: TimeInterval?
+    var hoverPreviewTime: TimeInterval? {
+        get { previewState.hoverTime }
+        set {
+            guard previewState.hoverTime != newValue else { return }
+            previewState.hoverTime = newValue
+        }
+    }
     var hoverSeekTask: Task<Void, Never>?
     var hoverSeekCoalescer = EditorScrubSeekCoalescer()
     var hoverSeekGeneration: UInt64 = 0
@@ -574,11 +589,18 @@ final class EditorPlaybackController: ObservableObject {
         }
     }
 
+    private var lastAudioPreview: EditorAudioPreview?
+    private var lastAudioMediaGeneration: UInt64?
+
     func updateAudio(
         _ audio: AudioStyle,
         primarySegmentAudioOverrides: [UUID: PrimarySegmentAudioOverrides]
     ) {
         guard let preparedMedia else { return }
+        let preview = EditorAudioPreview(audio: audio, overrides: primarySegmentAudioOverrides)
+        guard lastAudioMediaGeneration != preparedMedia.generation || lastAudioPreview != preview else { return }
+        lastAudioPreview = preview
+        lastAudioMediaGeneration = preparedMedia.generation
         primaryPlayer?.item?.audioMix = Self.previewAudioMix(
             for: audio,
             primarySegmentAudioOverrides: primarySegmentAudioOverrides,
@@ -1221,7 +1243,8 @@ final class EditorPlaybackController: ObservableObject {
             itemTime: itemTime,
             preferredTransform: preferredTransform,
             context: initialFrameContext,
-            outputColorSpace: initialFrameColorProfile?.outputColorSpace
+            outputColorSpace: initialFrameColorProfile?.outputColorSpace,
+            maximumSize: pausedFrameMaximumSize
         )
     }
 
@@ -1233,44 +1256,22 @@ final class EditorPlaybackController: ObservableObject {
         itemTime: CMTime,
         preferredTransform: CGAffineTransform,
         context: CIContext,
-        outputColorSpace: CGColorSpace?
+        outputColorSpace: CGColorSpace?,
+        maximumSize: CGSize
     ) async -> NSImage? {
-        func imageIfAvailable() -> NSImage? {
+        func imageIfAvailable() async -> NSImage? {
             guard let pixelBuffer = output.copyPixelBuffer(
-                forItemTime: itemTime,
-                itemTimeForDisplay: nil
+                forItemTime: itemTime, itemTimeForDisplay: nil
             ) else { return nil }
-            var image = CIImage(cvPixelBuffer: pixelBuffer)
-                .transformed(by: preferredTransform)
-            let extent = image.extent.integral
-            guard !extent.isEmpty, !extent.isInfinite else { return nil }
-            image = image.transformed(
-                by: CGAffineTransform(
-                    translationX: -extent.minX,
-                    y: -extent.minY
-                )
-            )
-            let normalizedExtent = image.extent.integral
-            let cgImage: CGImage?
-            if let outputColorSpace {
-                cgImage = context.createCGImage(
-                    image,
-                    from: normalizedExtent,
-                    format: .BGRA8,
-                    colorSpace: outputColorSpace
-                )
-            } else {
-                cgImage = context.createCGImage(image, from: normalizedExtent)
-            }
-            guard let cgImage else { return nil }
-            return NSImage(
-                cgImage: cgImage,
-                size: NSSize(width: cgImage.width, height: cgImage.height)
-            )
+            let image = CIImage(cvPixelBuffer: pixelBuffer).transformed(by: preferredTransform)
+            guard let cgImage = await PreviewImageRasterizer.image(image, context: context,
+                maximumSize: maximumSize, colorSpace: outputColorSpace),
+                !Task.isCancelled else { return nil }
+            return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
         }
 
         if Task.isCancelled { return nil }
-        if let image = imageIfAvailable() { return image }
+        if let image = await imageIfAvailable() { return image }
 
         let waiter = InitialFrameMediaDataWaiter(output: output)
         guard await waiter.wait(timeout: .milliseconds(520)) else { return nil }
@@ -1281,7 +1282,7 @@ final class EditorPlaybackController: ObservableObject {
         // loop is gone.
         for attempt in 0..<10 {
             if Task.isCancelled { return nil }
-            if let image = imageIfAvailable() { return image }
+            if let image = await imageIfAvailable() { return image }
             if attempt < 9 {
                 try? await Task.sleep(for: .milliseconds(8))
             }

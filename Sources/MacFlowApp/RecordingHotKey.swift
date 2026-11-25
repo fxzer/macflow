@@ -22,6 +22,12 @@ struct RecordingHotKeyShortcut: Codable, Equatable, Sendable {
         return prefix + keyLabel
     }
 
+    /// 至少包含 control、option、command 中的一个主修饰键；仅带 shift 的组合不可用于全局快捷键。
+    static func hasPrimaryModifier(modifiers: UInt32) -> Bool {
+        let primary = UInt32(controlKey) | UInt32(optionKey) | UInt32(cmdKey)
+        return modifiers & primary != 0
+    }
+
     static func captured(from event: NSEvent) -> Self? {
         let flags = event.modifierFlags.intersection([.control, .option, .shift, .command])
         guard !flags.isEmpty, event.keyCode != UInt16(kVK_Escape),
@@ -32,6 +38,7 @@ struct RecordingHotKeyShortcut: Codable, Equatable, Sendable {
         if flags.contains(.option) { modifiers |= UInt32(optionKey) }
         if flags.contains(.shift) { modifiers |= UInt32(shiftKey) }
         if flags.contains(.command) { modifiers |= UInt32(cmdKey) }
+        guard hasPrimaryModifier(modifiers: modifiers) else { return nil }
         return Self(keyCode: UInt32(event.keyCode), modifiers: modifiers, keyLabel: key)
     }
 
@@ -191,7 +198,8 @@ final class QuickRecordingHotKey {
 
     private func replace(with candidate: RecordingHotKeyShortcut) -> Bool {
         guard handler != nil,
-              candidate.keyCode != UInt32(kVK_Escape), candidate.modifiers != 0 else {
+              candidate.keyCode != UInt32(kVK_Escape),
+              RecordingHotKeyShortcut.hasPrimaryModifier(modifiers: candidate.modifiers) else {
             return false
         }
         if candidate == shortcut, hotKey != nil { return true }

@@ -42,7 +42,7 @@ private struct TimelineTrackManagerLabel: View {
         .contentShape(RoundedRectangle(cornerRadius: EditorInterfaceRadius.compact, style: .continuous))
         .appKeyboardFocus(in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.compact, style: .continuous))
         .onHover { hovering in
-            withAnimation(SpringMotion.interactive) {
+            withAnimation(SpringMotion.quick) {
                 isHovered = hovering
             }
         }
@@ -70,12 +70,12 @@ fileprivate struct TimelineTrackVisibilityRowButtonStyle: ButtonStyle {
                 .appKeyboardFocus(in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous))
                 .scaleEffect(configuration.isPressed && isEnabled ? 0.985 : 1)
                 .onHover { hovering in
-                    withAnimation(SpringMotion.interactive) {
+                    withAnimation(SpringMotion.quick) {
                         isHovered = hovering
                     }
                 }
-                .animation(SpringMotion.interactive, value: configuration.isPressed)
-                .animation(SpringMotion.interactive, value: isEnabled)
+                .animation(SpringMotion.quick, value: configuration.isPressed)
+                .animation(SpringMotion.quick, value: isEnabled)
         }
 
         private var backgroundOpacity: Double {
@@ -134,7 +134,7 @@ extension EditorTimelineView {
 
     var timelineTrackManager: some View {
         Button {
-            withAnimation(SpringMotion.interactive) {
+            withAnimation(SpringMotion.quick) {
                 isTimelineTrackManagerPresented.toggle()
             }
         } label: {
@@ -147,7 +147,7 @@ extension EditorTimelineView {
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .editorPopoverKeyboardEntry {
-            withAnimation(SpringMotion.interactive) {
+            withAnimation(SpringMotion.quick) {
                 isTimelineTrackManagerPresented = true
             }
         }
@@ -190,11 +190,11 @@ extension EditorTimelineView {
                 Text("\(visibleOptionalTrackCount) / 4")
                     .font(.appUI(size: 11, weight: .semibold).monospacedDigit())
                     .foregroundStyle(EditorTheme.secondaryText)
-                    .contentTransition(.numericText())
+                    .contentTransition(SpringMotion.reducesMotion ? .identity : .numericText())
                     .padding(.horizontal, 9)
                     .frame(height: 24)
                     .background(EditorTheme.chrome(0.06), in: Capsule(style: .continuous))
-                    .animation(SpringMotion.snappy, value: visibleOptionalTrackCount)
+                    .animation(SpringMotion.quick, value: visibleOptionalTrackCount)
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, 4)
@@ -310,7 +310,7 @@ extension EditorTimelineView {
                 )
                 : appLocalized(disabledDetail ?? "当前不可用")
         )
-        .animation(SpringMotion.settle, value: isVisible)
+        .animation(SpringMotion.layout, value: isVisible)
     }
 
     func optionalTimelineLabel(
@@ -361,7 +361,7 @@ extension EditorTimelineView {
     ) {
         cancelActiveTimelineGesture()
         // Labels and lanes open and close together on one spring.
-        withAnimation(SpringMotion.settle) {
+        withAnimation(SpringMotion.layout) {
             if visible {
                 visibleTracks.insert(track)
             } else {

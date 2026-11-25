@@ -43,6 +43,13 @@ enum ProjectHistoryCatalog {
         return urls.map { makeItem(at: $0) }
     }
 
+    /// 清空历史使用全量发现结果，不受界面展示条数限制。
+    nonisolated static func discoverAllProjectURLs(
+        recentPaths: [String]? = nil, projectsFolder: URL? = nil
+    ) -> [URL] {
+        discoverProjectURLs(limit: Int.max, recentPaths: recentPaths, projectsFolder: projectsFolder)
+    }
+
     nonisolated static func discoverProjectURLs(
         limit: Int = defaultLimit,
         recentPaths: [String]? = nil,

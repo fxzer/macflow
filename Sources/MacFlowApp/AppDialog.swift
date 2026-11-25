@@ -159,7 +159,7 @@ struct AppDialogCard: View {
                     .onSubmit { choose(dialog.defaultActionID) }
                     .accessibilityIdentifier("app.dialog.input")
                     .padding(.top, 16)
-                    .animation(.easeOut(duration: 0.14), value: inputFocused)
+                    .animation(SpringMotion.reducesMotion ? nil : SpringMotion.crossfade, value: inputFocused)
             }
         }
     }
@@ -233,7 +233,13 @@ enum AppDialogPresenter {
     static func cancel(id: UUID) {
         if activeID == id { dismissActive?() }
     }
-
+    @discardableResult
+    static func bringActiveModalFrontIfNeeded() -> Bool {
+        guard NSApp.modalWindow != nil || activeID != nil else { return false }
+        NSApp.activate(ignoringOtherApps: true)
+        if let modal = NSApp.modalWindow { modal.orderFrontRegardless() } else { WindowCoordinator.bringCurrentWindowFront() }
+        return true
+    }
     /// Leave both the triggering SwiftUI action and the Dispatch main queue
     /// before entering AppKit's modal loop. A main-queue work item cannot be
     /// reentered, so runModal inside one starves SwiftUI's button work until
@@ -245,7 +251,8 @@ enum AppDialogPresenter {
             completion(.init(actionID: nil))
             return
         }
-        let owner = suppliedOwner ?? NSApp.keyWindow ?? NSApp.mainWindow
+        let owner = suppliedOwner ?? [NSApp.keyWindow, NSApp.mainWindow].compactMap { $0 }
+            .first { !($0 is RecorderConfigurationPanel) }
         let hadOwner = owner != nil
         activeID = id
         dismissActive = {
@@ -315,8 +322,7 @@ enum AppDialogPresenter {
         panel.animationBehavior = .none
         panel.isReleasedWhenClosed = false
         panel.isMovable = false
-        panel.hidesOnDeactivate = true
-        panel.level = NSWindow.Level(rawValue: max(NSWindow.Level.modalPanel.rawValue, owner?.level.rawValue ?? 0) + 1)
+        Self.configureModalPanel(panel, owner: owner)
         panel.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
         panel.identifier = NSUserInterfaceItemIdentifier("macflow.app-dialog")
         appLocalizeWindowTitle(panel, dialog.title)
@@ -343,6 +349,7 @@ enum AppDialogPresenter {
         // Begin the actual entrance here so measurement cannot consume it.
         let reducesMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         panel.alphaValue = 0
+        NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         panel.contentView?.displayIfNeeded()
         NSAnimationContext.runAnimationGroup { context in
@@ -379,6 +386,14 @@ enum AppDialogPresenter {
         FirstUseTourController.setAppDialogPresented(false)
         return response
     }
+    static func configureModalPanel(_ panel: NSPanel, owner: NSWindow?) {
+        panel.hidesOnDeactivate = false
+        let ceiling = NSWindow.Level.screenSaver.rawValue
+        let visibleLevel = NSApp.windows.filter { $0.isVisible && $0.level.rawValue < ceiling }
+            .map(\.level.rawValue).max() ?? 0
+        let ownerLevel = owner.map { min($0.level.rawValue, ceiling - 1) } ?? 0
+        panel.level = NSWindow.Level(rawValue: max(visibleLevel, max(NSWindow.Level.modalPanel.rawValue, ownerLevel)) + 1)
+    }
 
     private static func presentRecordingDecision(_ dialog: AppDialog, in window: NSWindow,
                                              host: any RecordingDecisionHosting,
@@ -409,7 +424,7 @@ enum AppDialogPresenter {
         guard !finished else { return }
         dismissActive = { host.cancelRecordingDecision() }
         FirstUseTourController.setAppDialogPresented(true)
-        NSApp.activate(ignoringOtherApps: true)
+        // 录制结果的内嵌确认沿用非激活面板，不改变用户当前前台应用。
         window.makeKeyAndOrderFront(nil)
     }
 
@@ -440,9 +455,7 @@ private struct AppDialogAnchor: NSViewRepresentable {
     let makeDialog: @MainActor () -> AppDialog
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> NSView { NSView() }
-    func updateNSView(_ view: NSView, context: Context) {
-        context.coordinator.update(view: view, binding: $isPresented, makeDialog: makeDialog)
-    }
+    func updateNSView(_ view: NSView, context: Context) { context.coordinator.update(view: view, binding: $isPresented, makeDialog: makeDialog) }
     static func dismantleNSView(_ view: NSView, coordinator: Coordinator) { coordinator.cancel() }
 
     @MainActor final class Coordinator {

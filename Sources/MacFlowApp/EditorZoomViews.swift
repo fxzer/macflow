@@ -158,8 +158,8 @@ struct ZoomFocusMap: View {
                         .fill(Color(white: 0.12))
                         .frame(width: 8, height: 8)
                 }
-                .scaleEffect(isActive && !RecorderMotion.reduces ? 1.1 : 1)
-                .animation(SpringMotion.snappy, value: isActive)
+                .scaleEffect(isActive && !SpringMotion.reducesMotion ? 1.1 : 1)
+                .animation(SpringMotion.quick, value: isActive)
                 .position(point)
                 .transaction { $0.animation = nil }
                 }
@@ -184,7 +184,7 @@ struct ZoomFocusMap: View {
             )
             .allowsHitTesting(allowsEditing && !isCoordinateEditing)
             .onHover { hovering in
-                withAnimation(SpringMotion.interactive) {
+                withAnimation(SpringMotion.quick) {
                     isMapHovered = hovering
                 }
             }
@@ -257,9 +257,11 @@ struct ZoomFocusMap: View {
     @MainActor
     private func loadThumbnail() async {
         guard let image = await mediaSession.thumbnail(atOutputTime: outputTime) else {
+            guard !Task.isCancelled else { return }
             thumbnail = nil
             return
         }
+        guard !Task.isCancelled else { return }
         thumbnail = NSImage(cgImage: image, size: .zero)
     }
 }

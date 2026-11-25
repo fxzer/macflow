@@ -146,23 +146,34 @@ final class IOSDeviceCaptureSelector {
 
     private func installRecorderMoveObservers() {
         removeRecorderMoveObservers()
-        guard let recorderWindow = RecorderCaptureSourceAnchorResolver.recorderWindow else {
-            return
+        var observers: [NSObjectProtocol] = []
+        if let recorderWindow = RecorderCaptureSourceAnchorResolver.recorderWindow {
+            let names: [Notification.Name] = [
+                NSWindow.didMoveNotification,
+                NSWindow.didResizeNotification,
+                NSWindow.didChangeScreenNotification,
+            ]
+            observers = names.map { name in
+                NotificationCenter.default.addObserver(
+                    forName: name,
+                    object: recorderWindow,
+                    queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.updatePanel() }
+                }
+            }
         }
-        let names: [Notification.Name] = [
-            NSWindow.didMoveNotification,
-            NSWindow.didResizeNotification,
-            NSWindow.didChangeScreenNotification,
-        ]
-        recorderMoveObservers = names.map { name in
+        // Dock / 菜单栏变化会改变 visibleFrame，即使没有录像窗口也要跟随。
+        observers.append(
             NotificationCenter.default.addObserver(
-                forName: name,
-                object: recorderWindow,
+                forName: NSApplication.didChangeScreenParametersNotification,
+                object: nil,
                 queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated { self?.updatePanel() }
             }
-        }
+        )
+        recorderMoveObservers = observers
     }
 
     private func removeRecorderMoveObservers() {
@@ -225,7 +236,7 @@ private final class IOSDeviceSelectionPanel: NSPanel {
     override var canBecomeMain: Bool { true }
 
     func move(to screen: NSScreen) {
-        guard screenFrame != screen.frame else { return }
+        guard screenFrame != screen.frame || visibleFrame != screen.visibleFrame else { return }
         screenFrame = screen.frame
         visibleFrame = screen.visibleFrame
         setFrame(screen.frame, display: false)
@@ -277,9 +288,11 @@ private struct IOSDeviceSelectionOverlay: View {
     let onCancel: () -> Void
 
     var body: some View {
-        let contentHeight = devices.isEmpty
-            ? CGFloat(44)
-            : CGFloat(devices.count * 52 + max(devices.count - 1, 0) * 2)
+        let rawListHeight = CGFloat(devices.count * 52 + max(devices.count - 1, 0) * 2)
+        // 设备多时列表高度封顶，避免卡片超出屏幕可用区域。
+        let maxListHeight = max(120, visibleFrame.height - 220)
+        let listHeight = min(rawListHeight, maxListHeight)
+        let contentHeight = devices.isEmpty ? CGFloat(44) : listHeight
         let cardSize = CGSize(width: 380, height: 142 + contentHeight)
         let cardCenter = CaptureSelectionCardPlacement.localCenter(
             anchorFrame: anchorFrame,
@@ -309,23 +322,27 @@ private struct IOSDeviceSelectionOverlay: View {
                         .padding(.horizontal, 12)
                         .frame(height: 44)
                 } else {
-                    VStack(spacing: 2) {
-                        ForEach(devices) { device in
-                            DeviceSelectionRow(
-                                device: device,
-                                selected: selectedDeviceID == device.id,
-                                onSelect: { onSelect(device.id) }
-                            )
-                            .accessibilityLabel(device.name)
-                            .accessibilityValue(
-                                selectedDeviceID == device.id ? "已选择" : "未选择"
-                            )
-                            .accessibilityAddTraits(
-                                selectedDeviceID == device.id ? .isSelected : []
-                            )
+                    ScrollView(.vertical) {
+                        VStack(spacing: 2) {
+                            ForEach(devices) { device in
+                                DeviceSelectionRow(
+                                    device: device,
+                                    selected: selectedDeviceID == device.id,
+                                    onSelect: { onSelect(device.id) }
+                                )
+                                .accessibilityLabel(device.name)
+                                .accessibilityValue(
+                                    selectedDeviceID == device.id ? "已选择" : "未选择"
+                                )
+                                .accessibilityAddTraits(
+                                    selectedDeviceID == device.id ? .isSelected : []
+                                )
+                            }
                         }
+                        .padding(.top, 4)
                     }
-                    .padding(.top, 4)
+                    .frame(height: listHeight)
+                    .scrollDisabled(rawListHeight <= maxListHeight)
                 }
 
                 HStack(spacing: 8) {
@@ -359,8 +376,8 @@ private struct IOSDeviceSelectionOverlay: View {
         }
         .ignoresSafeArea()
         .appControlFocusAppearance()
-        .animation(RecorderMotion.settle, value: selectedDeviceID)
-        .animation(RecorderMotion.settle, value: devices.count)
+        .animation(SpringMotion.layout, value: selectedDeviceID)
+        .animation(SpringMotion.layout, value: devices.count)
     }
 }
 
@@ -405,7 +422,7 @@ private struct DeviceSelectionRow: View {
         .appButtonKeyboardFocus(in: RoundedRectangle(cornerRadius: 14))
         .focusEffectDisabled()
         .onHover { hovering = $0 }
-        .animation(RecorderMotion.fade, value: hovering)
-        .animation(RecorderMotion.quick, value: selected)
+        .animation(SpringMotion.crossfade, value: hovering)
+        .animation(SpringMotion.quick, value: selected)
     }
 }

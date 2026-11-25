@@ -44,7 +44,7 @@ struct RecorderInputPopover: View {
                 case .systemAudio: systemAudio
                 }
             }
-            .animation(RecorderMotion.settle, value: isOn)
+            .animation(SpringMotion.layout, value: isOn)
         }
         // The list is always current when it opens; nobody should have to ask.
         .onAppear { if kind != .systemAudio { model.refreshCaptureDevicesInBackground() } }
@@ -91,7 +91,7 @@ struct RecorderInputPopover: View {
                     .padding(.horizontal, 10).padding(.top, 6)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 Button {
-                    withAnimation(RecorderMotion.settle) { expandedResolution.toggle() }
+                    withAnimation(SpringMotion.layout) { expandedResolution.toggle() }
                 } label: {
                     HStack {
                         Text(model.cameraRuntimeFormat?.label ?? appLocalized("采集分辨率"))
@@ -132,7 +132,7 @@ struct RecorderInputPopover: View {
         .buttonStyle(RecorderPlainPressButtonStyle(cornerRadius: 14))
         .appButtonKeyboardFocus(in: Circle(), color: RecorderStyle.chrome.opacity(0.7))
         .help(appLocalized(title)).accessibilityLabel(appLocalized(title))
-        .animation(RecorderMotion.quick, value: active)
+        .animation(SpringMotion.quick, value: active)
     }
 
     private var selectedSystemAudioScope: SystemAudioScope {
@@ -161,8 +161,27 @@ struct RecorderInputPopover: View {
     private func deviceList(_ devices: [CaptureDeviceInfo], selectedID: String?, action: @escaping (CaptureDeviceInfo?) -> Void) -> some View {
         VStack(spacing: 2) {
             if devices.isEmpty {
-                Text("未发现设备").foregroundStyle(RecorderStyle.muted)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).padding(.vertical, 8)
+                let status = AVCaptureDevice.authorizationStatus(for: kind == .camera ? .video : .audio)
+                if status == .denied || status == .restricted {
+                    HStack {
+                        Text("未授权").foregroundStyle(RecorderStyle.muted)
+                        Spacer()
+                        Button("前往系统设置") {
+                            if kind == .camera { model.openCameraPrivacySettings() }
+                            else { model.openMicrophonePrivacySettings() }
+                        }.buttonStyle(.plain)
+                    }.padding(.horizontal, 10).padding(.vertical, 8)
+                } else if status == .notDetermined {
+                    Button("授权访问设备") {
+                        Task { @MainActor in
+                            _ = await AVCaptureDevice.requestAccess(for: kind == .camera ? .video : .audio)
+                            model.refreshCaptureDevicesInBackground()
+                        }
+                    }.buttonStyle(.plain).padding(10)
+                } else {
+                    Text("未发现设备").foregroundStyle(RecorderStyle.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).padding(.vertical, 8)
+                }
             }
             ForEach(devices) { device in
                 RecorderChoiceRow(title: device.name, selected: selectedID == device.id, isAlternative: true) { action(device) }
@@ -197,7 +216,7 @@ struct RecorderLevelWave: View {
             var next = samples
             next.removeFirst()
             next.append(min(max(meter.value, 0), 1))
-            if RecorderMotion.reduces { samples = next }
+            if SpringMotion.reducesMotion { samples = next }
             else { withAnimation(.linear(duration: 0.05)) { samples = next } }
         }
     }
@@ -248,18 +267,20 @@ struct RecorderSavePopover: View {
 
                 // 3. 工具与应用
                 if !model.captureReadiness.hasScreenRecordingPermission {
-                    projectAction("打开录屏权限设置", symbol: "lock.shield") { model.openScreenRecordingSettings() }
+                    projectAction("前往系统设置", symbol: "lock.shield") { model.openScreenRecordingSettings() }
                 }
                 RecorderSaveActionRow(title: memo.isVisible ? "收起备忘录" : "打开备忘录", symbol: "text.alignleft", showsChevron: false) {
                     RecorderPopoverPresenter.shared.dismissAndPerform { WindowCoordinator.toggleRecorderMemo() }
                 }
-                RecorderSaveActionRow(title: "偏好设置…", symbol: "gearshape", showsChevron: false) {
+                RecorderSaveActionRow(title: "设置…", symbol: "gearshape", showsChevron: false) {
                     RecorderPopoverPresenter.shared.dismissAndPerform {
                         AppSettingsWindowController.shared.show()
                     }
                 }
                 RecorderSaveActionRow(title: "退出 MacFlow", symbol: "power", showsChevron: false) {
-                    RecorderPopoverPresenter.shared.dismissAndPerform { NSApplication.shared.terminate(nil) }
+                    RecorderPopoverPresenter.shared.dismissAndPerform {
+                        MacFlowApplicationDelegate.requestApplicationTermination()
+                    }
                 }
                 if let warning = model.captureReadiness.frameRateWarningText {
                     Text(warning).font(.appUI(size: 11)).foregroundStyle(RecorderStyle.muted)
@@ -294,7 +315,7 @@ struct RecorderSavePopover: View {
                 ForEach(CaptureResolutionLimit.allCases) { limit in
                     let selected = model.configuration.captureResolutionLimit == limit
                     Button {
-                        withAnimation(RecorderMotion.quick) {
+                        withAnimation(SpringMotion.quick) {
                             model.captureSetup.setResolutionLimit(limit)
                         }
                     } label: {
@@ -323,7 +344,7 @@ struct RecorderSavePopover: View {
             .background(RecorderStyle.silver, in: Capsule())
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
-        .animation(RecorderMotion.quick, value: model.configuration.captureResolutionLimit)
+        .animation(SpringMotion.quick, value: model.configuration.captureResolutionLimit)
     }
 
     private func resolutionSegmentLabel(for limit: CaptureResolutionLimit) -> String {
@@ -350,7 +371,7 @@ struct RecorderSavePopover: View {
                 ForEach(CaptureCodec.allCases) { codec in
                     let selected = model.configuration.captureCodec == codec
                     Button {
-                        withAnimation(RecorderMotion.quick) {
+                        withAnimation(SpringMotion.quick) {
                             model.captureSetup.setCaptureCodec(codec)
                         }
                     } label: {
@@ -375,7 +396,7 @@ struct RecorderSavePopover: View {
             .background(RecorderStyle.silver, in: Capsule())
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
-        .animation(RecorderMotion.quick, value: model.configuration.captureCodec)
+        .animation(SpringMotion.quick, value: model.configuration.captureCodec)
     }
 
     private func codecLabel(for codec: CaptureCodec) -> String {
@@ -399,7 +420,7 @@ struct RecorderSavePopover: View {
                 ForEach(countdownChoices) { delay in
                     let selected = countdownSeconds == delay.rawValue
                     Button {
-                        withAnimation(RecorderMotion.quick) { countdownSeconds = delay.rawValue }
+                        withAnimation(SpringMotion.quick) { countdownSeconds = delay.rawValue }
                     } label: {
                         Text(appLocalized(delay.label))
                             .font(.appUI(size: 11, weight: selected ? .semibold : .medium))
