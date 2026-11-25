@@ -37,7 +37,6 @@ extension ExportWorkbench {
                 outputRange: exportScope.outputRange
             )
             exporter.export(request: request)
-            onClose()
         } catch {
             requestErrorMessage = error.localizedDescription
         }

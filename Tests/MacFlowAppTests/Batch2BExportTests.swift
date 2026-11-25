@@ -55,13 +55,17 @@ final class Batch2BExportTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(150))
         EditorMenuBridge.shared.exportRequest.send()
         window.contentView?.layoutSubtreeIfNeeded()
-        XCTAssertNil(window.attachedSheet, "导出配置必须是工作台浮层，不能挂模态 sheet")
+        try await Task.sleep(for: .milliseconds(100))
+        let sheet = try XCTUnwrap(window.attachedSheet, "导出配置必须居中挂载在窗口模态 sheet，不能歪在右上角")
+        XCTAssertEqual(sheet.frame.midX, window.frame.midX, accuracy: 2, "导出弹窗必须在编辑器窗口内水平居中")
         exporter.export(request: request)
         XCTAssertTrue(exporter.isExporting)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNotNil(window.attachedSheet, "点击导出后导出面板必须保持打开以在弹窗内展示进度")
         EditorMenuBridge.shared.quitRequest.send()
-        XCTAssertTrue(quitNotice?.contains("正在后台导出") == true)
-        XCTAssertTrue(exporter.isExporting, "退出请求必须保留后台导出")
-        // 同一个工作台可提交编辑，后台输入仍是点击导出时的不可变快照。
+        XCTAssertTrue(quitNotice?.contains("正在导出") == true)
+        XCTAssertTrue(exporter.isExporting, "退出请求必须保留进行中的导出任务")
+        // 后台导出快照不可变：进行中编辑项目不影响本次导出输入。
         var canvas = store.project.canvas
         canvas.cornerRadius = 88
         try store.replaceCanvas(with: canvas)
@@ -80,6 +84,7 @@ final class Batch2BExportTests: XCTestCase {
         XCTAssertTrue(exporter.isExporting)
         XCTAssertFalse(exporter.wasCancelled)
         try await waitForExport(exporter)
+        XCTAssertNotNil(window.attachedSheet, "导出完成后结果必须留在导出弹窗内展示，不得静默关闭弹窗")
         XCTAssertNil(exporter.errorMessage)
         XCTAssertEqual(exporter.lastExportURL, output)
         XCTAssertEqual(exporter.exportProgress, 1)
@@ -119,6 +124,97 @@ final class Batch2BExportTests: XCTestCase {
         let image = try await request.image(at: .zero)
         XCTAssertEqual(image.width, 160)
         XCTAssertEqual(image.height, 90)
+    }
+
+    func testExportWorkbenchFitsFrameRateWithoutClippingAndShowsInModalProgressAndResult() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("batch2b-ui-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = folder.appendingPathComponent("source.mp4")
+        try await makeVideo(at: source)
+        var project = RecorderProject(capture: CaptureConfiguration(captureFrameRate: .fps30, recordsSystemAudio: false))
+        project.media = ProjectMediaManifest(screen: ProjectMediaReference(relativePath: "source.mp4"))
+        project.canvas.padding = 0
+        project.canvas.shadowStrength = 0
+        let document = ProjectDocument(project: project)
+        let store = EditorStore(document: document)
+        let media = EditorMediaSession()
+        await media.prepare(EditorMediaRequest(editorSessionID: store.sessionID,
+            sourceURL: source, cameraURL: nil, microphoneURL: nil,
+            sourceSequence: project.timeline.sourceSequence, mediaManifest: project.media, pointerEvents: []))
+        let prepared = try XCTUnwrap(media.prepared, media.errorMessage ?? "素材准备失败")
+        let exporter = VideoExporter()
+        let playback = EditorPlaybackController()
+        let workbench = ExportWorkbench(
+            wallpaperURLResolver: { _ in nil },
+            projectAssetURLResolver: { _ in nil },
+            projectDisplayName: "导出弹窗验收",
+            exportScope: .fullProject,
+            onClose: {},
+            exporter: exporter,
+            editorStore: store,
+            mediaSession: media,
+            playbackController: playback
+        )
+        let hosting = NSHostingView(rootView: workbench)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 820, height: 680),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.makeKeyAndOrderFront(nil)
+        defer { window.contentView = nil; window.close() }
+        hosting.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+
+        let scrollViews = collectSubviews(ofType: NSScrollView.self, in: hosting)
+        let leftScroll = try XCTUnwrap(scrollViews.first, "未找到导出左侧配置 ScrollView")
+        let docHeight = leftScroll.documentView?.bounds.height ?? 0
+        let clipHeight = leftScroll.contentView.bounds.height
+        XCTAssertGreaterThan(docHeight, 0)
+        XCTAssertLessThanOrEqual(docHeight, clipHeight + 1, "左侧配置内容高度(\(docHeight))超过可视区高度(\(clipHeight))，会导致底部帧率被裁切")
+        XCTAssertFalse(workbench.showsExportStatusRegion)
+        XCTAssertNil(workbench.completedExportURL)
+
+        let output = folder.appendingPathComponent("in-sheet.mp4")
+        let request = try EditorExportRequestBuilder.make(
+            editorSessionID: store.sessionID,
+            mediaGeneration: prepared.generation,
+            project: store.project,
+            preparedMedia: prepared,
+            wallpaperURL: nil,
+            outputURL: output,
+            outputRange: MediaTimeRange(start: 0, duration: 0.4)
+        )
+        exporter.export(request: request)
+        hosting.layoutSubtreeIfNeeded()
+        XCTAssertTrue(workbench.showsExportStatusRegion, "导出中必须在弹窗内展示进度区域")
+        XCTAssertNil(workbench.completedExportURL)
+
+        exporter.cancelExport()
+        try await waitForExport(exporter)
+        hosting.layoutSubtreeIfNeeded()
+        XCTAssertTrue(exporter.wasCancelled)
+        XCTAssertTrue(workbench.showsExportStatusRegion, "取消导出后必须在弹窗内展示取消状态供重试")
+        XCTAssertNil(workbench.completedExportURL)
+
+        exporter.export(request: request)
+        try await waitForExport(exporter)
+        hosting.layoutSubtreeIfNeeded()
+        XCTAssertFalse(workbench.showsExportStatusRegion)
+        XCTAssertEqual(workbench.completedExportURL, output, "导出完成后必须在弹窗内展示结果及完成操作")
+    }
+
+    private func collectSubviews<T: NSView>(ofType type: T.Type, in view: NSView) -> [T] {
+        var matches: [T] = []
+        if let match = view as? T { matches.append(match) }
+        for subview in view.subviews {
+            matches.append(contentsOf: collectSubviews(ofType: type, in: subview))
+        }
+        return matches
     }
 
     private func waitForExport(_ exporter: VideoExporter) async throws {

@@ -72,9 +72,16 @@ extension EditorView {
                         .disabled(isCropping || isSavingStylePreset)
                         .help("保存或复用完整场景配置")
 
-                    EditorExportProgressHUD(exporter: exporter, isCropping: isCropping, compact: layout.isCompact) {
-                        _ = presentExport(scope: .fullProject)
+                    Button { _ = presentExport(scope: .fullProject) } label: {
+                        HStack(spacing: 6) {
+                            AppLineIcon(kind: .share, size: 14)
+                            Text("导出")
+                        }
                     }
+                    .buttonStyle(EditorPrimaryPillButtonStyle())
+                    .disabled(isCropping || exporter.isExporting)
+                    .help(appLocalized(isCropping ? "请先完成或取消裁切" : "导出成片（⌘E）"))
+                    .accessibilityLabel("导出")
                     .firstUseTourTarget("editor.export", in: .editor, highlight: .rounded(16))
                     EditorAppearanceToggleButton()
                     Button { AppSettingsWindowController.shared.show() } label: {

@@ -202,31 +202,19 @@ struct EditorView: View {
             .animation(SpringMotion.layout, value: hostActions.errorMessage)
             .zIndex(20)
         }
-        .overlay(alignment: .topTrailing) {
-            if showsExportSheet {
-                ExportWorkbench(
-                    wallpaperURLResolver: context.wallpaperURL,
-                    projectAssetURLResolver: context.projectAssetURL,
-                    projectDisplayName: projectDisplayTitle,
-                    exportScope: exportScope,
-                    selectedPrimarySegmentIDs: selectedPrimarySegmentIDs,
-                    onClose: { showsExportSheet = false },
-                    exporter: exporter,
-                    editorStore: editorStore,
-                    mediaSession: mediaSession,
-                    playbackController: playbackController
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
-                .padding(.top, EditorChromeMetrics.titleBarHeight + 8)
-                .padding(.trailing, 12)
-                .zIndex(40)
-            }
-        }
-        .overlay(alignment: .topTrailing) {
-            EditorExportNotice(exporter: exporter)
-                .padding(.top, EditorChromeMetrics.titleBarHeight + 8)
-                .padding(.trailing, 12)
+        .sheet(isPresented: $showsExportSheet) {
+            ExportWorkbench(
+                wallpaperURLResolver: context.wallpaperURL,
+                projectAssetURLResolver: context.projectAssetURL,
+                projectDisplayName: projectDisplayTitle,
+                exportScope: exportScope,
+                selectedPrimarySegmentIDs: selectedPrimarySegmentIDs,
+                onClose: { showsExportSheet = false },
+                exporter: exporter,
+                editorStore: editorStore,
+                mediaSession: mediaSession,
+                playbackController: playbackController
+            )
         }
         .sheet(isPresented: $showsShortcutCheatsheet) {
             EditorShortcutCheatsheet()
@@ -274,7 +262,7 @@ struct EditorView: View {
         }
         .onReceive(EditorMenuBridge.shared.quitRequest) { _ in
             guard !exporter.isExporting else {
-                hostActions.reportError("正在后台导出。请等待完成，或点击顶部的“取消导出”后再退出。")
+                hostActions.reportError("正在导出，请等待完成或先在导出面板中取消导出后再退出。")
                 return
             }
             let needsPanelDismissal = showsExportSheet

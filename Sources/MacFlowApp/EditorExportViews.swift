@@ -133,7 +133,8 @@ struct ExportWorkbench: View {
                 Spacer()
                 Button { onClose() } label: { AppLineIcon(kind: .close, size: 12) }
                     .buttonStyle(.editorDismissIcon(size: 28))
-                    .help(appLocalized("收起导出面板，后台任务继续运行"))
+                    .disabled(exporter.isExporting)
+                    .help(appLocalized(exporter.isExporting ? "取消导出后可关闭" : "关闭导出面板"))
                     .accessibilityLabel(appLocalized("关闭导出面板"))
             }
             .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 16)
@@ -168,12 +169,21 @@ struct ExportWorkbench: View {
         .background(EditorTheme.panelSurface)
         .appControlFocusAppearance()
         .animation(SpringMotion.quick, value: selectedOutputKind)
+        .interactiveDismissDisabled(exporter.isExporting)
         .onExitCommand {
-            onClose()
+            guard !exporter.isExporting else { return }
+            if isEditingOutputName {
+                cancelOutputNameEditing()
+            } else {
+                onClose()
+            }
         }
         .onAppear {
             guard !didPrepareOutput else { return }
             didPrepareOutput = true
+            if !exporter.isExporting {
+                exporter.resetResultForNewExportSelection()
+            }
             selectedOutputKind = .preferred(AppPreferences.lastExportOutputKind, hasAudio: preparedMixHasAudio)
             updateExportSettings(actionName: "继承源录制帧率") {
                 $0.inheritSourceFrameRate(editorStore.project.capture.captureFrameRate)
@@ -193,6 +203,7 @@ struct ExportWorkbench: View {
             refreshSuggestedOutputURL()
         }
         .onChange(of: exportScope) { _, _ in
+            resetExportCompletionIfNeeded()
             refreshAutomaticOutputNameIfNeeded()
         }
         .onChange(of: preparedMixHasAudio) { _, hasAudio in
@@ -225,7 +236,7 @@ struct ExportWorkbench: View {
                     .fixedSize()
 
                     if let fileSize = exporter.lastExportFileSize {
-                        Text(String(
+                        Text("\(url.lastPathComponent) · " + String(
                             format: appLocalized("文件大小 · %@"),
                             ByteCountFormatter.string(
                                 fromByteCount: fileSize,
@@ -235,6 +246,13 @@ struct ExportWorkbench: View {
                         .font(.appUI(size: 11))
                         .foregroundStyle(EditorTheme.secondaryText)
                         .lineLimit(1)
+                        .truncationMode(.middle)
+                    } else {
+                        Text(url.lastPathComponent)
+                            .font(.appUI(size: 11))
+                            .foregroundStyle(EditorTheme.secondaryText)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                     }
                 }
 
@@ -307,94 +325,10 @@ struct ExportWorkbench: View {
 
     var exportContentHeight: CGFloat {
         let preferred: CGFloat = selectedOutputKind == .video
-            ? (exportScope.outputRange == nil ? 412 : 436)
-            : (exportScope.outputRange == nil ? 300 : 344)
+            ? (exportScope.outputRange == nil ? 480 : 504)
+            : (exportScope.outputRange == nil ? 336 : 372)
         let screenHeight = (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame.height ?? 900
-        return min(preferred, max(220, screenHeight - 180))
-    }
-
-    @ViewBuilder
-    var exportStatusRegion: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if exporter.isExporting {
-                let progress = min(max(exporter.exportProgress, 0), 0.99)
-                VStack(alignment: .leading, spacing: 9) {
-                    HStack(spacing: 8) {
-                        Label { Text(exporter.status.title) } icon: {
-                            AppLineIcon(kind: selectedOutputKind == .video ? .film : .waveform, size: 16)
-                        }
-                            .font(EditorTypography.controlLabel)
-                        Spacer()
-                        Text("\(Int((progress * 100).rounded()))%")
-                            .font(.system(.caption, design: .monospaced).weight(.semibold))
-                            .foregroundStyle(EditorTheme.primaryText)
-                            .contentTransition(SpringMotion.reducesMotion ? .identity : .numericText())
-                    }
-
-                    GeometryReader { proxy in
-                        ZStack(alignment: .leading) {
-                            Capsule(style: .continuous)
-                                .fill(EditorTheme.controlWell)
-
-                            Capsule(style: .continuous)
-                                .fill(EditorTheme.platinumAccent)
-                                .frame(
-                                    width: progress > 0
-                                        ? max(proxy.size.width * CGFloat(progress), 8)
-                                        : 0
-                                )
-                                .animation(SpringMotion.crossfade, value: progress)
-                        }
-                    }
-                    .frame(height: 5)
-                    HStack(alignment: .top, spacing: 12) {
-                        Text(exporter.status.elapsedLabel).monospacedDigit()
-                        Spacer(minLength: 4)
-                        Text(exporter.status.remainingLabel)
-                            .multilineTextAlignment(.trailing)
-                    }
-                    .font(EditorTypography.helper)
-                    .foregroundStyle(EditorTheme.secondaryText)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(appLocalized("导出进度"))
-                .accessibilityValue("\(Int((progress * 100).rounded()))%")
-            } else if mediaSession.prepared == nil {
-                HStack(alignment: .top, spacing: 8) {
-                    if mediaSession.errorMessage == nil {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        AppLineIcon(kind: .warning, size: 16)
-                            .foregroundStyle(.orange)
-                    }
-                    Text(mediaSession.errorMessage ?? appLocalized("正在准备与预览同一代的导出素材…"))
-                        .font(.appUI(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-            } else {
-                Label { Text("已准备好导出") } icon: { AppLineIcon(kind: .checkCircle, size: 16) }
-                    .font(.appUI(size: 11))
-                    .foregroundStyle(.secondary)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(appLocalized("导出状态"))
-                    .accessibilityValue(appLocalized("已准备好导出"))
-            }
-
-            if let message = exporter.errorMessage ?? requestErrorMessage {
-                Text(message)
-                    .font(.appUI(size: 11))
-                    .foregroundStyle(.red)
-                    .lineLimit(2)
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .fixedSize(horizontal: false, vertical: true)
-        .background(
-            RoundedRectangle(cornerRadius: EditorInterfaceRadius.tile, style: .continuous)
-                .fill(EditorTheme.cardFill)
-        )
-        .animation(SpringMotion.hover, value: exporter.isExporting)
+        return min(preferred, max(240, screenHeight - 160))
     }
 
     var disabledExportReason: String? {
@@ -425,6 +359,7 @@ struct ExportWorkbench: View {
 
     var showsExportStatusRegion: Bool {
         exporter.isExporting
+            || exporter.wasCancelled
             || exporter.errorMessage != nil
             || requestErrorMessage != nil
     }

@@ -60,94 +60,92 @@ extension ExportWorkbench {
             }
         }
     }
-}
 
-/// 仅此子视图订阅后台进度；时间线和检查器不跟随进度计时器重建。
-struct EditorExportProgressHUD: View {
-    @ObservedObject var exporter: VideoExporter
-    var isCropping = false
-    var compact = false
-    let onOpen: () -> Void
+    @ViewBuilder
+    var exportStatusRegion: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if exporter.isExporting {
+                let progress = min(max(exporter.exportProgress, 0), 0.99)
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack(spacing: 8) {
+                        Label { Text(exporter.status.title) } icon: {
+                            AppLineIcon(kind: selectedOutputKind == .video ? .film : .waveform, size: 16)
+                        }
+                        .font(EditorTypography.controlLabel)
+                        Spacer()
+                        Text("\(Int((progress * 100).rounded()))%")
+                            .font(.system(.caption, design: .monospaced).weight(.semibold))
+                            .foregroundStyle(EditorTheme.primaryText)
+                            .contentTransition(SpringMotion.reducesMotion ? .identity : .numericText())
+                    }
 
-    var body: some View {
-        if exporter.isExporting {
-            HStack(spacing: compact ? 6 : 8) {
-                Button(action: onOpen) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("后台导出 \(Int((exporter.exportProgress * 100).rounded()))%")
-                            .font(.appUI(size: 11, weight: .semibold))
-                        if !compact {
-                            Text("\(exporter.status.elapsedLabel) · \(exporter.status.remainingLabel)")
-                                .font(.appUI(size: 9)).lineLimit(1)
+                    GeometryReader { proxy in
+                        ZStack(alignment: .leading) {
+                            Capsule(style: .continuous)
+                                .fill(EditorTheme.controlWell)
+
+                            Capsule(style: .continuous)
+                                .fill(EditorTheme.platinumAccent)
+                                .frame(
+                                    width: progress > 0
+                                        ? max(proxy.size.width * CGFloat(progress), 8)
+                                        : 0
+                                )
+                                .animation(SpringMotion.crossfade, value: progress)
                         }
                     }
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .frame(width: compact ? 90 : 180, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-                Button { exporter.cancelExport() } label: {
-                    if compact { AppLineIcon(kind: .close, size: 12).frame(width: 24, height: 24) }
-                    else { Text("取消导出") }
-                }
-                .help(appLocalized("取消导出"))
-                .accessibilityLabel(appLocalized("取消导出"))
-                .buttonStyle(.borderless)
-                .disabled(exporter.status.stage == .cancelling)
-                .font(.appUI(size: 11))
-            }
-            .padding(.horizontal, compact ? 8 : 12).padding(.vertical, 5)
-            .background(EditorTheme.cardFill, in: Capsule())
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("后台导出进度")
-        } else {
-            Button(action: onOpen) {
-                HStack(spacing: 6) {
-                    AppLineIcon(kind: .share, size: 14)
-                    Text("导出")
-                }
-            }
-            .buttonStyle(EditorPrimaryPillButtonStyle())
-            .disabled(isCropping)
-            .help(appLocalized(isCropping ? "请先完成或取消裁切" : "导出成片（⌘E）"))
-            .accessibilityLabel("导出")
-        }
-    }
-}
-
-struct EditorExportNotice: View {
-    @ObservedObject var exporter: VideoExporter
-
-    var body: some View {
-        if !exporter.isExporting,
-           exporter.lastExportURL != nil || exporter.wasCancelled || exporter.errorMessage != nil {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(exporter.wasCancelled ? "已取消导出" : exporter.lastExportURL != nil ? "导出完成" : "导出失败")
-                        .font(.appUI(size: 13, weight: .semibold))
-                    if let message = exporter.errorMessage {
-                        Text(message).font(.appUI(size: 11)).lineLimit(3)
+                    .frame(height: 5)
+                    HStack(alignment: .top, spacing: 12) {
+                        Text(exporter.status.elapsedLabel).monospacedDigit()
+                        Spacer(minLength: 4)
+                        Text(exporter.status.remainingLabel)
+                            .multilineTextAlignment(.trailing)
                     }
+                    .font(EditorTypography.helper)
+                    .foregroundStyle(EditorTheme.secondaryText)
                 }
-                if let url = exporter.lastExportURL {
-                    Button("在访达中显示") {
-                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(appLocalized("导出进度"))
+                .accessibilityValue("\(Int((progress * 100).rounded()))%")
+            } else if exporter.wasCancelled {
+                Text(appLocalized("已取消导出"))
+                    .font(.appUI(size: 11))
+                    .foregroundStyle(EditorTheme.secondaryText)
+            } else if mediaSession.prepared == nil {
+                HStack(alignment: .top, spacing: 8) {
+                    if mediaSession.errorMessage == nil {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        AppLineIcon(kind: .warning, size: 16)
+                            .foregroundStyle(.orange)
                     }
-                    .buttonStyle(.borderless)
+                    Text(mediaSession.errorMessage ?? appLocalized("正在准备与预览同一代的导出素材…"))
+                        .font(.appUI(size: 11))
+                        .foregroundStyle(.secondary)
                 }
-                Button { exporter.resetResultForNewExportSelection() } label: {
-                    AppLineIcon(kind: .close, size: 12)
-                }
-                .buttonStyle(.editorDismissIcon(size: 26))
-                .accessibilityLabel("关闭导出通知")
+            } else {
+                Label { Text("已准备好导出") } icon: { AppLineIcon(kind: .checkCircle, size: 16) }
+                    .font(.appUI(size: 11))
+                    .foregroundStyle(.secondary)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(appLocalized("导出状态"))
+                    .accessibilityValue(appLocalized("已准备好导出"))
             }
-            .padding(14)
-            .frame(maxWidth: 540)
-            .background(EditorTheme.panelSurface, in: RoundedRectangle(cornerRadius: 12))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12).strokeBorder(EditorTheme.chrome(0.08), lineWidth: 0.5)
+
+            if let message = exporter.errorMessage ?? requestErrorMessage {
+                Text(message)
+                    .font(.appUI(size: 11))
+                    .foregroundStyle(.red)
+                    .lineLimit(2)
             }
-            .shadow(color: EditorTheme.softShadow, radius: 12, y: 5)
         }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(
+            RoundedRectangle(cornerRadius: EditorInterfaceRadius.tile, style: .continuous)
+                .fill(EditorTheme.cardFill)
+        )
+        .animation(SpringMotion.hover, value: exporter.isExporting)
     }
 }
