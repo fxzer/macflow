@@ -209,8 +209,12 @@ extension AppModel {
                 // last position into a non-clicking t=0 seed.
                 let pointerStartedAt: PointerRecordingStart?
                 if plan.configuration.source != .device {
+                    let pointerSpoolURL = session.packageURL.appendingPathComponent(
+                        ".pointer-spool-\(UUID().uuidString).jsonl.tmp"
+                    )
                     pointerStartedAt = await pointerRecorder.start(
-                        frameSource: captureSetup.pointerFrameSource(for: plan)
+                        frameSource: captureSetup.pointerFrameSource(for: plan),
+                        spoolURL: pointerSpoolURL
                     )
                     if pointerStartedAt != nil {
                         recordingRuns.markStarted(.pointer, for: run.id)
@@ -388,8 +392,13 @@ extension AppModel {
                         currentRunID: recordingRuns.active?.id
                     )
                     let cleanupFailures = rollback?.failures.compactMap(\.errorDescription) ?? []
-                    let message: String? = cancelled && cleanupFailures.isEmpty
-                        ? nil : ([appErrorDescription(error)] + cleanupFailures).joined(separator: "；")
+                    let message: String? = if cancelled && cleanupFailures.isEmpty {
+                        nil
+                    } else if error is RecordingPreparationRollbackError || cleanupFailures.isEmpty {
+                        appErrorDescription(error)
+                    } else {
+                        ([appErrorDescription(error)] + cleanupFailures).joined(separator: "；")
+                    }
                     captureSetup.stopPresentation()
                     recoveryHeartbeatTask?.cancel()
                     recoveryHeartbeatTask = nil
@@ -405,8 +414,8 @@ extension AppModel {
                     microphoneMeterTask?.cancel()
                     microphoneMeterTask = nil
                     microphoneInputLevel.update(0)
-                    resumeLiveInputIndicatorsForSetup()
                     phase = .setup
+                    resumeLiveInputIndicatorsForSetup()
                 }.value
             }
         }

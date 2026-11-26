@@ -157,6 +157,8 @@ final class Batch2BExportTests: XCTestCase {
             playbackController: playback
         )
         let hosting = NSHostingView(rootView: workbench)
+        NSApp.setActivationPolicy(.accessory)
+        NSApp.activate(ignoringOtherApps: true)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 820, height: 680),
             styleMask: [.titled, .closable],
@@ -208,6 +210,107 @@ final class Batch2BExportTests: XCTestCase {
         XCTAssertEqual(workbench.completedExportURL, output, "导出完成后必须在弹窗内展示结果及完成操作")
     }
 
+    func testExportFileNameEditingDoesNotJitterLayoutAndCommitsOnBlur() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("batch2b-rename-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = folder.appendingPathComponent("source.mp4")
+        try await makeVideo(at: source)
+        var project = RecorderProject(capture: CaptureConfiguration(captureFrameRate: .fps30, recordsSystemAudio: false))
+        project.media = ProjectMediaManifest(screen: ProjectMediaReference(relativePath: "source.mp4"))
+        project.canvas.padding = 0
+        project.canvas.shadowStrength = 0
+        let document = ProjectDocument(project: project)
+        let store = EditorStore(document: document)
+        let media = EditorMediaSession()
+        await media.prepare(EditorMediaRequest(editorSessionID: store.sessionID,
+            sourceURL: source, cameraURL: nil, microphoneURL: nil,
+            sourceSequence: project.timeline.sourceSequence, mediaManifest: project.media, pointerEvents: []))
+        _ = try XCTUnwrap(media.prepared)
+        let exporter = VideoExporter()
+        let playback = EditorPlaybackController()
+        let workbench = ExportWorkbench(
+            wallpaperURLResolver: { _ in nil },
+            projectAssetURLResolver: { _ in nil },
+            projectDisplayName: "Antigravity - 2026-11-25 17-54-45-1920x1050-60fps-long-name",
+            exportScope: .fullProject,
+            onClose: {},
+            exporter: exporter,
+            editorStore: store,
+            mediaSession: media,
+            playbackController: playback
+        )
+        let hosting = NSHostingView(rootView: workbench)
+        NSApp.setActivationPolicy(.accessory)
+        NSApp.activate(ignoringOtherApps: true)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 820, height: 680),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.makeKeyAndOrderFront(nil)
+        defer { window.contentView = nil; window.close() }
+        hosting.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+
+        let leftScroll = try XCTUnwrap(collectSubviews(ofType: NSScrollView.self, in: hosting).first)
+        let docView = try XCTUnwrap(leftScroll.documentView)
+        let initialSize = docView.frame.size
+        let anchorView = try XCTUnwrap(collectSubviews(ofType: EditorTextInputAnchorView.self, in: hosting).first)
+        let initialAnchorFrame = anchorView.convert(anchorView.bounds, to: nil)
+
+        func sendMouseClick(at point: NSPoint) {
+            for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+                if let event = NSEvent.mouseEvent(
+                    with: type,
+                    location: point,
+                    modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber,
+                    context: nil,
+                    eventNumber: 0,
+                    clickCount: 1,
+                    pressure: 1
+                ) {
+                    NSApp.sendEvent(event)
+                }
+            }
+        }
+
+        let clickPoint = NSPoint(x: initialAnchorFrame.midX, y: initialAnchorFrame.midY)
+        sendMouseClick(at: clickPoint)
+        hosting.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(120))
+
+        let fieldEditor = try XCTUnwrap(window.firstResponder as? NSTextView, "点击文件名后必须直接聚焦为可编辑输入框")
+        XCTAssertTrue(fieldEditor.isEditable)
+        XCTAssertEqual(docView.frame.width, initialSize.width, accuracy: 0.5, "进入编辑态后左栏宽度不得抖动")
+        XCTAssertEqual(docView.frame.height, initialSize.height, accuracy: 0.5, "进入编辑态后左栏高度不得抖动")
+        let editingAnchorFrame = anchorView.convert(anchorView.bounds, to: nil)
+        XCTAssertEqual(editingAnchorFrame.origin.y, initialAnchorFrame.origin.y, accuracy: 0.5)
+        XCTAssertEqual(editingAnchorFrame.height, initialAnchorFrame.height, accuracy: 0.5)
+
+        fieldEditor.selectAll(nil)
+        fieldEditor.insertText("失焦自动保存名称", replacementRange: NSRange(location: 0, length: fieldEditor.string.utf16.count))
+        try await Task.sleep(for: .milliseconds(50))
+
+        sendMouseClick(at: NSPoint(x: 20, y: 20))
+        hosting.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(120))
+
+        XCTAssertFalse((window.firstResponder as? NSTextView)?.isEditable == true, "点击外部区域后必须退出输入焦点")
+        XCTAssertEqual(docView.frame.height, initialSize.height, accuracy: 0.5)
+
+        sendMouseClick(at: clickPoint)
+        hosting.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(120))
+        let reopenedEditor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        XCTAssertEqual(reopenedEditor.string, "失焦自动保存名称", "失焦后必须已自动保存修改后的文件名")
+    }
+
     private func collectSubviews<T: NSView>(ofType type: T.Type, in view: NSView) -> [T] {
         var matches: [T] = []
         if let match = view as? T { matches.append(match) }
@@ -250,5 +353,219 @@ final class Batch2BExportTests: XCTestCase {
         input.markAsFinished()
         await writer.finishWriting()
         XCTAssertEqual(writer.status, .completed, "\(String(describing: writer.error))")
+    }
+
+    func testCompletedRecordingQuickExportWritesDirectlyWithoutOpeningEditor() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("quick-export-\(UUID())")
+        let packageURL = folder.appendingPathComponent("take.macflowproject", isDirectory: true)
+        let exportDir = folder.appendingPathComponent("exports", isDirectory: true)
+        let session = RecordingSession(packageURL: packageURL)
+        try FileManager.default.createDirectory(
+            at: session.screenRecordingURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try FileManager.default.createDirectory(at: exportDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let source = session.screenRecordingURL
+        try await makeVideo(at: source)
+
+        let model = AppModel()
+        var project = RecorderProject(capture: CaptureConfiguration(captureFrameRate: .fps30,
+            recordsSystemAudio: false))
+        project.title = "快捷直出测试"
+        project.media = ProjectMediaManifest(screen: ProjectMediaReference(relativePath: "media/screen-0001.mp4"))
+        project.canvas.padding = 0
+        project.canvas.shadowStrength = 0
+        model.workspace.activate(session: session, isSaved: false)
+        model.project = project
+        model.recordingURL = source
+        model.phase = .recordingComplete
+        model.completedRecordingExportDirectoryProvider = { exportDir }
+
+        model.exportCompletedRecording()
+        for _ in 0..<200 where model.isPreparingCompletedRecordingExport {
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        try await waitForExport(model.exporter)
+
+        XCTAssertEqual(model.phase, .recordingComplete, "直出导出全程不得跳转到编辑器")
+        let exportedURL = try XCTUnwrap(model.exporter.lastExportURL, model.errorMessage ?? model.exporter.errorMessage ?? "未产出导出文件")
+        XCTAssertEqual(exportedURL.deletingLastPathComponent().standardizedFileURL, exportDir.standardizedFileURL)
+        XCTAssertTrue(exportedURL.lastPathComponent.hasPrefix("快捷直出测试"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: exportedURL.path))
+        XCTAssertFalse(model.isExportingCompletedRecording)
+    }
+
+    func testCompletedRecordingQuickExportCancelsCleanlyDuringPreparation() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("quick-export-cancel-\(UUID())")
+        let packageURL = folder.appendingPathComponent("take.macflowproject", isDirectory: true)
+        let session = RecordingSession(packageURL: packageURL)
+        try FileManager.default.createDirectory(
+            at: session.screenRecordingURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let source = session.screenRecordingURL
+        try await makeVideo(at: source)
+
+        let model = AppModel()
+        var project = RecorderProject(capture: CaptureConfiguration(captureFrameRate: .fps30,
+            recordsSystemAudio: false))
+        project.media = ProjectMediaManifest(screen: ProjectMediaReference(relativePath: "media/screen-0001.mp4"))
+        model.workspace.activate(session: session, isSaved: false)
+        model.project = project
+        model.recordingURL = source
+        model.phase = .recordingComplete
+        model.completedRecordingMediaPreparation = { _ in
+            try await Task.sleep(for: .seconds(10))
+            throw CancellationError()
+        }
+
+        model.exportCompletedRecording()
+        XCTAssertTrue(model.isExportingCompletedRecording)
+        model.cancelCompletedRecordingExport()
+        try await Task.sleep(for: .milliseconds(30))
+
+        XCTAssertFalse(model.isExportingCompletedRecording)
+        XCTAssertFalse(model.isPreparingCompletedRecordingExport)
+        XCTAssertEqual(model.phase, .recordingComplete)
+        XCTAssertNil(model.exporter.lastExportURL)
+        XCTAssertNil(model.errorMessage)
+    }
+
+    func testQuitAbortExportDuringCompletedRecordingExportWaitsForCleanupThenPermitsTermination() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("quick-export-quit-\(UUID())")
+        let packageURL = folder.appendingPathComponent("take.macflowproject", isDirectory: true)
+        let exportDir = folder.appendingPathComponent("exports", isDirectory: true)
+        let session = RecordingSession(packageURL: packageURL)
+        try FileManager.default.createDirectory(
+            at: session.screenRecordingURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try FileManager.default.createDirectory(at: exportDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let source = session.screenRecordingURL
+        try await makeVideo(at: source)
+
+        let model = AppModel()
+        var project = RecorderProject(capture: CaptureConfiguration(captureFrameRate: .fps30,
+            recordsSystemAudio: false))
+        project.media = ProjectMediaManifest(screen: ProjectMediaReference(relativePath: "media/screen-0001.mp4"))
+        model.workspace.activate(session: session, isSaved: false)
+        model.project = project
+        model.recordingURL = source
+        model.phase = .recordingComplete
+        model.completedRecordingExportDirectoryProvider = { exportDir }
+
+        let panel = NSPanel(contentRect: NSRect(x: -10_000, y: -10_000, width: 100, height: 50),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.orderFront(nil)
+        defer {
+            AppDialogPresenter.testingResponseHandler = nil
+            panel.close()
+        }
+        AppDialogPresenter.testingResponseHandler = { dialog, _ in
+            XCTAssertTrue(dialog.actions.contains(where: { $0.id == "abort-export" }))
+            return .init(actionID: "abort-export")
+        }
+
+        model.exportCompletedRecording()
+        for _ in 0..<200 {
+            if model.exporter.isExporting { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(model.exporter.isExporting)
+
+        let shouldTerminate = await model.prepareForApplicationTermination(relativeTo: panel)
+        XCTAssertTrue(shouldTerminate)
+        XCTAssertFalse(model.isExportingCompletedRecording)
+        XCTAssertFalse(model.exporter.isExporting)
+        XCTAssertTrue(model.exporter.wasCancelled)
+
+        let persisted = await model.confirmCompletedRecordingForTermination(relativeTo: panel)
+        XCTAssertTrue(persisted, "取消导出并退出后，持久化屏障必须放行应用退出")
+        ProjectStore.forgetRecentProject(session.packageURL)
+    }
+
+    func testQuickExportCancelThenImmediateRestartPreservesNewPreparationState() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("quick-export-race-\(UUID())")
+        let packageURL = folder.appendingPathComponent("take.macflowproject", isDirectory: true)
+        let session = RecordingSession(packageURL: packageURL)
+        try FileManager.default.createDirectory(
+            at: session.screenRecordingURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let source = session.screenRecordingURL
+        try await makeVideo(at: source)
+
+        let model = AppModel()
+        var project = RecorderProject(capture: CaptureConfiguration(captureFrameRate: .fps30,
+            recordsSystemAudio: false))
+        project.media = ProjectMediaManifest(screen: ProjectMediaReference(relativePath: "media/screen-0001.mp4"))
+        model.workspace.activate(session: session, isSaved: false)
+        model.project = project
+        model.recordingURL = source
+        model.phase = .recordingComplete
+        var attempt = 0
+        model.completedRecordingMediaPreparation = { _ in
+            attempt += 1
+            if attempt == 1 {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(20))
+                }
+                throw CancellationError()
+            }
+            try await Task.sleep(for: .seconds(10))
+            throw CancellationError()
+        }
+
+        model.exportCompletedRecording()
+        model.cancelCompletedRecordingExport()
+        model.exportCompletedRecording()
+        try await Task.sleep(for: .milliseconds(50))
+
+        XCTAssertTrue(model.isPreparingCompletedRecordingExport, "旧准备任务取消收尾不得清掉新一次导出准备的状态")
+        XCTAssertTrue(model.isExportingCompletedRecording)
+        await model.cancelCompletedRecordingExportAndWait()
+        XCTAssertFalse(model.isExportingCompletedRecording)
+    }
+
+    func testCompletedRecordingExportPreparationFailureDoesNotPolluteQuitWarning() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("quick-export-err-\(UUID())")
+        let packageURL = folder.appendingPathComponent("take.macflowproject", isDirectory: true)
+        let session = RecordingSession(packageURL: packageURL)
+        try FileManager.default.createDirectory(
+            at: session.screenRecordingURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let source = session.screenRecordingURL
+        try await makeVideo(at: source)
+
+        let model = AppModel()
+        var project = RecorderProject(capture: CaptureConfiguration(captureFrameRate: .fps30, recordsSystemAudio: false))
+        project.media = ProjectMediaManifest(screen: ProjectMediaReference(relativePath: "media/screen-0001.mp4"))
+        model.workspace.activate(session: session, isSaved: false)
+        model.project = project
+        model.recordingURL = source
+        model.phase = .recordingComplete
+        model.completedRecordingMediaPreparation = { _ in
+            throw VideoExporterError.exportFailed("准备测试失败")
+        }
+
+        model.exportCompletedRecording()
+        try await Task.sleep(for: .milliseconds(50))
+
+        XCTAssertNotNil(model.completedRecordingExportError)
+        XCTAssertNil(model.errorMessage, "完成卡导出准备期错误不得污染录制保存退出拦截提示")
+        let canQuit = await model.prepareForApplicationTermination(relativeTo: nil)
+        XCTAssertTrue(canQuit)
     }
 }

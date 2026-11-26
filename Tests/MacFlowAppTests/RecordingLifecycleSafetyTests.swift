@@ -49,6 +49,8 @@ final class RecordingLifecycleSafetyTests: XCTestCase {
             isWaiting: false, terminationPending: true, dialogPresenting: true, phase: .recording))
         XCTAssertFalse(MacFlowApplicationDelegate.shouldTriggerSystemTerminate(
             isWaiting: false, terminationPending: false, dialogPresenting: true, phase: .recording))
+        XCTAssertFalse(MacFlowApplicationDelegate.shouldTriggerSystemTerminate(
+            isWaiting: false, terminationPending: false, dialogPresenting: true, phase: .recordingComplete))
         XCTAssertTrue(MacFlowApplicationDelegate.shouldTriggerSystemTerminate(
             isWaiting: false, terminationPending: false, dialogPresenting: false, phase: .recording))
     }
@@ -115,9 +117,18 @@ final class RecordingLifecycleSafetyTests: XCTestCase {
         let model = makeModel()
         let run = model.recordingRuns.begin(try makePlan())
         model.phase = .recording
-        let panel = LifecycleDecisionPanel(response: "cancel")
+        let panel = NSPanel(contentRect: NSRect(x: -10000, y: -10000, width: 100, height: 50),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
         panel.orderFront(nil)
-        defer { panel.close() }
+        defer {
+            AppDialogPresenter.testingResponseHandler = nil
+            panel.close()
+        }
+        AppDialogPresenter.testingResponseHandler = { dialog, _ in
+            XCTAssertEqual(dialog.layout, .standard)
+            return .init(actionID: "cancel")
+        }
         let result = await model.prepareForApplicationTermination(relativeTo: panel)
         XCTAssertFalse(result)
         XCTAssertFalse(model.isApplicationTerminationPending)
@@ -161,9 +172,18 @@ final class RecordingLifecycleSafetyTests: XCTestCase {
             },
             stopIOSDevice: { _ in }, stopCamera: { _ in }, stopMicrophone: { _ in }
         ))
-        let panel = LifecycleDecisionPanel(response: "save-and-quit")
+        let panel = NSPanel(contentRect: NSRect(x: -10000, y: -10000, width: 100, height: 50),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
         panel.orderFront(nil)
-        defer { panel.close() }
+        defer {
+            AppDialogPresenter.testingResponseHandler = nil
+            panel.close()
+        }
+        AppDialogPresenter.testingResponseHandler = { dialog, _ in
+            XCTAssertEqual(dialog.layout, .standard)
+            return .init(actionID: "save-and-quit")
+        }
         let result = await model.prepareForApplicationTermination(relativeTo: panel)
         XCTAssertTrue(result)
         XCTAssertEqual(stops, 1)
@@ -179,15 +199,6 @@ final class RecordingLifecycleSafetyTests: XCTestCase {
         let persisted = await model.confirmCompletedRecordingForTermination()
         XCTAssertTrue(persisted)
         ProjectStore.forgetRecentProject(session.packageURL)
-    }
-
-    func testDestructiveCompletionDialogsDefaultToKeepingTheTake() {
-        for restart in [false, true] {
-            let dialog = AppModel.completedRecordingDiscardDialog(restart: restart, title: "测试项目")
-            XCTAssertEqual(dialog.defaultActionID, "cancel")
-            XCTAssertEqual(dialog.cancelActionID, "cancel")
-            XCTAssertEqual(dialog.actions.first(where: { $0.id == "discard" })?.role, .destructive)
-        }
     }
 
     func testPreparingCancelIsIdempotentAndDoesNotAffectRecording() {
@@ -217,9 +228,23 @@ final class RecordingLifecycleSafetyTests: XCTestCase {
             isARepeat: false, keyCode: UInt16(kVK_ANSI_R)))
         view.keyDown(with: conflict)
         XCTAssertTrue(view.validationError?.contains("冲突") == true)
+        XCTAssertTrue(view.resignFirstResponder())
+        XCTAssertNil(view.validationError)
+        XCTAssertTrue(view.becomeFirstResponder())
+        view.keyDown(with: invalid)
+        XCTAssertNotNil(view.validationError)
         view.update(shortcut: .standard, onCapture: { _ in true })
         view.keyDown(with: conflict)
         XCTAssertNil(view.validationError)
+    }
+
+    func testQuickRecordingPendingCoversWaitingForRerecordCamera() {
+        let model = makeModel()
+        XCTAssertFalse(model.isQuickRecordingPending)
+        model.isWaitingForRerecordCamera = true
+        XCTAssertTrue(model.isQuickRecordingPending)
+        model.isWaitingForRerecordCamera = false
+        XCTAssertFalse(model.isQuickRecordingPending)
     }
 
     func testQuitDuringDiscardWaitsForDisposalAndDoesNotRequireACompletedTake() async throws {
@@ -301,22 +326,62 @@ final class RecordingLifecycleSafetyTests: XCTestCase {
         await writer.finishWriting()
         XCTAssertEqual(writer.status, .completed)
     }
-}
 
-@MainActor
-private final class LifecycleDecisionPanel: NSPanel, RecordingDecisionHosting {
-    let response: String
-    init(response: String) {
-        self.response = response
-        super.init(contentRect: NSRect(x: -10000, y: -10000, width: 100, height: 50),
-            styleMask: .borderless, backing: .buffered, defer: false)
-        isReleasedWhenClosed = false
+    func testFrameIntervalAccumulatorMatchesExactCountsAndApproximatesPercentiles() {
+        var intervals: [TimeInterval] = []
+        var accumulator = FrameIntervalAccumulator()
+        for index in 0..<600 {
+            let value: TimeInterval = switch index {
+            case 100...103: 0.045 // 4 consecutive >33ms
+            case 200: 0.060       // >50ms
+            case 300: 0.028       // >25ms
+            default: 1.0 / 60.0 + Double(index % 5) * 0.000_2
+            }
+            intervals.append(value)
+            accumulator.record(value)
+        }
+        let exact = FrameIntervalDiagnostics(intervals: intervals)
+        let accumulated = accumulator.buildDiagnostics()
+        XCTAssertEqual(accumulated.sampleCount, exact.sampleCount)
+        XCTAssertEqual(accumulated.maximum, exact.maximum)
+        XCTAssertEqual(accumulated.over25Milliseconds, exact.over25Milliseconds)
+        XCTAssertEqual(accumulated.over33Milliseconds, exact.over33Milliseconds)
+        XCTAssertEqual(accumulated.over50Milliseconds, exact.over50Milliseconds)
+        XCTAssertEqual(accumulated.maximumConsecutiveOver33Milliseconds, exact.maximumConsecutiveOver33Milliseconds)
+        XCTAssertEqual(accumulated.p50, exact.p50, accuracy: 0.000_5)
+        XCTAssertEqual(accumulated.p95, exact.p95, accuracy: 0.000_5)
+        XCTAssertEqual(accumulated.p99, exact.p99, accuracy: 0.001)
     }
-    func presentRecordingDecision(_ dialog: AppDialog,
-        respond: @escaping @MainActor (AppDialog.Response) -> Void) -> Bool {
-        respond(.init(actionID: response))
-        return true
+
+    func testPointerEventBufferChunkedSpoolingPreservesAllRecordsAndCleansTempFile() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pointer-spool-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let spoolURL = root.appendingPathComponent(".pointer-spool.jsonl.tmp")
+
+        let buffer = PointerEventBuffer()
+        buffer.start(
+            at: 100,
+            captureFrame: CGRect(x: 0, y: 0, width: 1_000, height: 800),
+            initialPointer: CGPoint(x: 500, y: 400),
+            mainDisplayHeight: 1_000,
+            initialCursorAssetID: .systemArrow,
+            spoolURL: spoolURL
+        )
+        for index in 1...5_000 {
+            buffer.appendForTesting(
+                PointerEventRecord(
+                    time: Double(index) * 0.005,
+                    location: NormalizedPoint(x: 0.5, y: 0.5),
+                    kind: index.isMultiple(of: 250) ? .leftClick : .move,
+                    cursorAssetID: .systemArrow
+                )
+            )
+        }
+        let stopped = buffer.stop()
+        XCTAssertEqual(stopped.count, 5_001)
+        XCTAssertEqual(stopped.first?.time ?? -1, 0, accuracy: 0.000_001)
+        XCTAssertEqual(stopped.last?.time ?? -1, 25.0, accuracy: 0.000_001)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: spoolURL.path))
     }
-    func cancelRecordingDecision() {}
-    func finishRecordingDecision() {}
 }

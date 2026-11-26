@@ -154,6 +154,7 @@ final class AppModel: ObservableObject {
     @Published var microphoneRecordingURL: URL?
     @Published var pointerEvents: [PointerEventRecord] = []
     @Published var recentProjects: [URL] = []
+    @Published var latestRecentProjectSummary: RecentProjectSummary?
     @Published var recoverableProjects: [URL] = []
     @Published var availableCameras: [CaptureDeviceInfo] = []
     @Published var availableMicrophones: [CaptureDeviceInfo] = []
@@ -164,6 +165,22 @@ final class AppModel: ObservableObject {
     /// barrier finishes. Keep the completion card present and disable repeat
     /// actions instead of briefly opening an editor or another recording.
     @Published var isResolvingCompletedRecording = false
+    /// 录制完成卡原位直出导出前的媒体准备期。与 `exporter.isExporting` 合并为
+    /// `isExportingCompletedRecording`，用于锁定其他流转并允许用户取消。
+    @Published var isPreparingCompletedRecordingExport = false
+    @Published var completedRecordingExportError: String?
+    var completedRecordingExportTask: Task<Void, Never>?
+    var completedRecordingExportGeneration: UInt64 = 0
+    var completedRecordingMediaPreparation: EditorMediaSession.Preparation = {
+        try await TimelinePreviewCompositionLoader.prepare(request: $0)
+    }
+    var completedRecordingExportDirectoryProvider: () -> URL = {
+        AppPreferences.exportDirectoryURL
+    }
+
+    var isExportingCompletedRecording: Bool {
+        phase == .recordingComplete && (isPreparingCompletedRecordingExport || exporter.isExporting)
+    }
     /// Non-fatal mid-recording interruptions (e.g. microphone unplugged).
     /// Merged into the stop-reporting message once recording finalizes.
     var recordingInterruptionWarnings: [String] = []
@@ -176,7 +193,6 @@ final class AppModel: ObservableObject {
     @Published var isPauseTransitioning = false
     @Published var recordingMarkerShortcutAvailable = false
     @Published var recordingTargetIsResolving = false
-    @Published var recordingTargetNotice: String?
     var quickRecordingGeneration: UInt64 = 0
     /// 编辑器通过安全关闭屏障回到 `.setup` 后需要自动续接的动作（例如菜单栏跨阶段发起新录制）。
     var pendingPostCloseAction: (@MainActor () -> Void)?
@@ -207,7 +223,6 @@ final class AppModel: ObservableObject {
     /// session only while the user has not authored any edit. The project is
     /// already archived on disk; this flag controls close UX, not durability.
     var offersDiscardForUntouchedRecording = false
-    var currentRecordingHasEditorChanges = false
 
     var isCurrentProjectSaved: Bool { workspace.isSaved }
     var persistenceStatus: ProjectPersistenceStatus { workspace.status }
@@ -303,15 +318,6 @@ final class AppModel: ObservableObject {
         workspace.objectWillChange
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &workspaceSubscriptions)
-        projectDocument.$project
-            .dropFirst()
-            .sink { [weak self] _ in
-                guard let self,
-                      self.phase == .editor,
-                      self.offersDiscardForUntouchedRecording else { return }
-                self.currentRecordingHasEditorChanges = true
-            }
-            .store(in: &workspaceSubscriptions)
         self.captureSetup.objectWillChange
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &workspaceSubscriptions)
@@ -385,7 +391,7 @@ final class AppModel: ObservableObject {
     }
 
     var isQuickRecordingPending: Bool {
-        quickRecordingCountdown != nil || recordingTargetIsResolving
+        quickRecordingCountdown != nil || recordingTargetIsResolving || isWaitingForRerecordCamera
     }
 
     /// A source button can be active while its full-screen selector is still

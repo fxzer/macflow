@@ -104,6 +104,13 @@ final class VideoExporter: ObservableObject {
     private var estimator = ExportTimeEstimator()
     private var exportTask: Task<Void, Never>?
 
+#if DEBUG
+    func setLastExportForTesting(url: URL?, fileSize: Int64? = nil) {
+        lastExportURL = url
+        lastExportFileSize = fileSize
+    }
+#endif
+
     func export(request: EditorExportRequest) {
         guard !isExporting else { return }
         wasCancelled = false
@@ -185,6 +192,12 @@ final class VideoExporter: ObservableObject {
         guard isExporting else { return }
         setStage(.cancelling)
         exportTask?.cancel()
+    }
+
+    func cancelExportAndWait() async {
+        let activeTask = exportTask
+        cancelExport()
+        await activeTask?.value
     }
 
     private func setStage(_ stage: ExportStage) {

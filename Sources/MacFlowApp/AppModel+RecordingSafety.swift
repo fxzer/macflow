@@ -32,7 +32,7 @@ extension AppModel {
             let response = await AppDialogPresenter.response(to: AppDialog(
                 title: "停止并保存录制后退出？",
                 message: "将先结束录制并保存完整项目，保存完成后再退出 MacFlow。",
-                symbol: "record.circle", layout: .recordingDecision,
+                symbol: "record.circle", layout: .standard,
                 actions: [
                     .init(id: "cancel", title: "取消退出", role: .cancel),
                     .init(id: "save-and-quit", title: "停止并保存并退出", role: .primary)
@@ -53,6 +53,20 @@ extension AppModel {
             // 没有产出可播放素材或归档失败，保留应用以便查看错误和恢复项目。
             return false
         }
+        if phase == .recordingComplete, isExportingCompletedRecording {
+            let response = await AppDialogPresenter.response(to: AppDialog(
+                title: "正在导出成片",
+                message: "等待完成或取消导出后再退出。",
+                symbol: "square.and.arrow.up",
+                actions: [
+                    .init(id: "cancel", title: "继续导出", role: .cancel),
+                    .init(id: "abort-export", title: "取消导出并退出", role: .destructive)
+                ]
+            ), relativeTo: owner?.isVisible == true ? owner : nil)
+            guard response.actionID == "abort-export" else { return false }
+            await cancelCompletedRecordingExportAndWait()
+            guard !isExportingCompletedRecording else { return false }
+        }
         if phase == .recordingComplete, let warning = errorMessage, !warning.isEmpty {
             let response = await AppDialogPresenter.response(to: AppDialog(
                 title: "录制保存提示", message: warning, symbol: "exclamationmark.triangle",
@@ -67,29 +81,4 @@ extension AppModel {
         return permitted
     }
 
-    static func completedRecordingDiscardDialog(restart: Bool, title: String) -> AppDialog {
-        AppDialog(
-            title: restart ? "丢弃这次录制并重新录制？" : "丢弃这次录制？",
-            message: "当前项目及录制素材将移到废纸篓，需要时可从废纸篓恢复。",
-            symbol: "trash", itemTitle: title, layout: .recordingDecision,
-            actions: [
-                .init(id: "cancel", title: "保留录制", role: .cancel),
-                .init(id: "discard", title: restart ? "丢弃并重新录制" : "移到废纸篓", role: .destructive)
-            ]
-        )
-    }
-
-    func requestDiscardCompletedRecording(restart: Bool, relativeTo owner: NSWindow? = nil) {
-        guard phase == .recordingComplete, !isResolvingCompletedRecording,
-              !AppDialogPresenter.isPresenting, let url = currentSession?.packageURL else { return }
-        AppDialogPresenter.present(Self.completedRecordingDiscardDialog(restart: restart, title: project.title), relativeTo: owner) {
-            [weak self] response in
-            guard let self, response.actionID == "discard", self.phase == .recordingComplete,
-                  self.currentSession?.packageURL == url else { return }
-            Task { @MainActor in
-                if restart { _ = await self.rerecordCompletedRecording() }
-                else { _ = await self.discardCompletedRecording(resumingLiveInputs: true) }
-            }
-        }
-    }
 }

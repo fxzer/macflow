@@ -288,16 +288,15 @@ extension AppModel {
                 // fallback/stale preview can keep the privacy light active.
                 suspendLiveInputIndicators()
                 offersDiscardForUntouchedRecording = true
-                currentRecordingHasEditorChanges = false
                 exporter.resetResultForNewEditorSession()
                 editorSessionID = UUID()
                 recorderTransitionStage = .idle
                 phase = .recordingComplete
             } else {
                 refreshRecentProjects()
-                resumeLiveInputIndicatorsForSetup()
                 recorderTransitionStage = .idle
                 phase = .setup
+                resumeLiveInputIndicatorsForSetup()
             }
         }
     }

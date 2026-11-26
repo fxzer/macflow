@@ -456,6 +456,7 @@ extension AppModel {
     func persistCompletedRecording(resumingLiveInputs: Bool) async -> Bool {
         guard phase == .recordingComplete,
               !isResolvingCompletedRecording,
+              !isExportingCompletedRecording,
               !AppDialogPresenter.isPresenting,
               let session = currentSession else { return false }
         isResolvingCompletedRecording = true
@@ -497,6 +498,7 @@ extension AppModel {
     func discardCompletedRecording(resumingLiveInputs: Bool) async -> Bool {
         guard phase == .recordingComplete,
               !isResolvingCompletedRecording,
+              !isExportingCompletedRecording,
               !AppDialogPresenter.isPresenting,
               currentSession != nil else { return false }
         isResolvingCompletedRecording = true
@@ -737,10 +739,10 @@ extension AppModel {
             resetTransientRecordingState()
             if !restart { captureSetup.reset() }
             refreshRecentProjects()
-            // 丢弃/放弃录制回悬浮窗同样恢复麦克风监听与摄像头预览。
-            resumeLiveInputIndicatorsForSetup()
+            // 丢弃/放弃录制回悬浮窗同样恢复麦克风监听与摄像头预览；先切回 .setup 确保监听与分辨率刷新不跳过。
             recorderTransitionStage = .idle
             phase = .setup
+            resumeLiveInputIndicatorsForSetup()
             if !finalizationErrors.isEmpty {
                 errorMessage = finalizationErrors.joined(separator: appLocalized("；"))
             }
@@ -786,11 +788,10 @@ extension AppModel {
         resetTransientRecordingState()
         if resetCapture { captureSetup.reset() }
         refreshRecentProjects()
-        // 录制失败回悬浮窗同样要恢复麦克风监听/摄像头预览，
-        // 否则拾音条要等手动切换设备才恢复。
-        resumeLiveInputIndicatorsForSetup()
+        // 录制失败回悬浮窗同样先切回 .setup 再恢复麦克风监听/摄像头预览。
         recorderTransitionStage = .idle
         phase = .setup
+        resumeLiveInputIndicatorsForSetup()
         errorMessage = appErrorDescription(error)
         if restart { requestRecordingRestart(after: run) }
     }

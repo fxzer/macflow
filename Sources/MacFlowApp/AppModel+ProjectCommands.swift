@@ -70,6 +70,7 @@ extension AppModel {
     func editCompletedRecording(openingExport: Bool = false) {
         guard phase == .recordingComplete,
               !isResolvingCompletedRecording,
+              !isExportingCompletedRecording,
               !AppDialogPresenter.isPresenting,
               currentSession != nil, recordingURL != nil else { return }
         let exportIntentStore = EditorSessionExportIntentStore.shared
@@ -98,6 +99,114 @@ extension AppModel {
         phase = .editor
     }
 
+    /// 在录制完成卡片中直接按当前项目与默认导出目录导出成片，不打开编辑器窗口。
+    func exportCompletedRecording() {
+        guard phase == .recordingComplete,
+              !isResolvingCompletedRecording,
+              !isExportingCompletedRecording,
+              !AppDialogPresenter.isPresenting,
+              currentSession != nil,
+              recordingURL != nil else { return }
+
+        let sessionID = editorSessionID
+        let projectSnapshot = project
+        let wallpaperResolver = makeEditorWallpaperResolver()
+        let mediaRequest = EditorMediaRequest(
+            editorSessionID: EditorSessionID(rawValue: sessionID),
+            source: EditorMediaInput(recordingURL),
+            camera: EditorMediaInput(cameraRecordingURL),
+            microphone: EditorMediaInput(microphoneRecordingURL),
+            sourceSequence: projectSnapshot.timeline.sourceSequence,
+            mediaManifest: projectSnapshot.media,
+            pointerEvents: pointerEvents
+        )
+        let preparation = completedRecordingMediaPreparation
+        exporter.resetResultForNewEditorSession()
+        completedRecordingExportError = nil
+        completedRecordingExportGeneration &+= 1
+        let exportGeneration = completedRecordingExportGeneration
+        isPreparingCompletedRecordingExport = true
+
+        completedRecordingExportTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if self.completedRecordingExportGeneration == exportGeneration {
+                    self.isPreparingCompletedRecordingExport = false
+                    self.completedRecordingExportTask = nil
+                }
+            }
+            do {
+                let payload = try await preparation(mediaRequest)
+                try Task.checkCancellation()
+                guard self.phase == .recordingComplete,
+                      self.editorSessionID == sessionID,
+                      self.completedRecordingExportGeneration == exportGeneration,
+                      self.currentSession != nil else { return }
+
+                let preparedMedia = EditorPreparedMedia(
+                    generation: 1,
+                    request: mediaRequest,
+                    payload: payload
+                )
+                let currentProject = self.project
+                let outputURL = try EditorExportRequestBuilder.makeDefaultOutputURL(
+                    for: currentProject,
+                    preferredProjectName: currentProject.title,
+                    outputKind: .video,
+                    directoryURL: self.completedRecordingExportDirectoryProvider(),
+                    sourceDisplaySize: preparedMedia.sourceDisplaySize
+                )
+                let stickerURLs = Dictionary(
+                    uniqueKeysWithValues: Set(
+                        currentProject.timeline.stickerClips.map(\.relativePath)
+                    ).compactMap { relativePath in
+                        wallpaperResolver.resolve(relativePath: relativePath).map {
+                            (relativePath, $0)
+                        }
+                    }
+                )
+                let request = try EditorExportRequestBuilder.make(
+                    editorSessionID: EditorSessionID(rawValue: sessionID),
+                    mediaGeneration: preparedMedia.generation,
+                    project: currentProject,
+                    preparedMedia: preparedMedia,
+                    wallpaperURL: wallpaperResolver.resolve(currentProject.canvas.backgroundSource),
+                    stickerURLs: stickerURLs,
+                    outputURL: outputURL,
+                    outputKind: .video,
+                    outputRange: nil
+                )
+                self.exporter.export(request: request)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard self.phase == .recordingComplete,
+                      self.editorSessionID == sessionID,
+                      self.completedRecordingExportGeneration == exportGeneration else { return }
+                self.completedRecordingExportError = appErrorDescription(error)
+            }
+        }
+    }
+
+    func cancelCompletedRecordingExport() {
+        completedRecordingExportGeneration &+= 1
+        completedRecordingExportTask?.cancel()
+        completedRecordingExportTask = nil
+        isPreparingCompletedRecordingExport = false
+        if phase == .recordingComplete {
+            exporter.cancelExport()
+        }
+    }
+
+    /// 退出前中止完成卡导出必须等待准备任务和异步导出收尾彻底结束，
+    /// 否则随后的持久化屏障会因 `isExportingCompletedRecording` 仍为真而阻止退出。
+    func cancelCompletedRecordingExportAndWait() async {
+        let preparationTask = completedRecordingExportTask
+        cancelCompletedRecordingExport()
+        await preparationTask?.value
+        await exporter.cancelExportAndWait()
+    }
+
     @discardableResult
     func saveCompletedRecording() async -> Bool {
         await persistCompletedRecording(resumingLiveInputs: true)
@@ -107,6 +216,7 @@ extension AppModel {
     func renameCompletedRecording(to newTitle: String) -> Bool {
         guard phase == .recordingComplete,
               !isResolvingCompletedRecording,
+              !isExportingCompletedRecording,
               !AppDialogPresenter.isPresenting else { return false }
         let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalized = String(trimmed.prefix(120))
@@ -151,6 +261,7 @@ extension AppModel {
     func rerecordCompletedRecording() async -> Bool {
         guard phase == .recordingComplete,
               !isResolvingCompletedRecording,
+              !isExportingCompletedRecording,
               !AppDialogPresenter.isPresenting else { return false }
         let source = project.capture.source
         guard await discardCompletedRecording(resumingLiveInputs: true) else { return false }
@@ -158,10 +269,18 @@ extension AppModel {
         let generation = pendingRecordingRestartGeneration
         let expectedConfiguration = configuration
         isWaitingForRerecordCamera = configuration.recordsCamera && !cameraReadiness.permitsRecording
-        defer { isWaitingForRerecordCamera = false }
+        defer {
+            if pendingRecordingRestartGeneration == generation {
+                isWaitingForRerecordCamera = false
+            }
+        }
         if isWaitingForRerecordCamera {
             installPreparationEscapeMonitors()
-            defer { removePreparationEscapeMonitors() }
+            defer {
+                if pendingRecordingRestartGeneration == generation {
+                    removePreparationEscapeMonitors()
+                }
+            }
             let deadline = ContinuousClock.now.advanced(by: .seconds(6))
             while phase == .setup && configuration == expectedConfiguration &&
                   pendingRecordingRestartGeneration == generation && !cameraReadiness.permitsRecording {
@@ -201,31 +320,6 @@ extension AppModel {
             closeProject()
             return
         }
-        if offersDiscardForUntouchedRecording,
-           !currentRecordingHasEditorChanges {
-            let sessionURL = currentSession?.packageURL
-            AppDialogPresenter.present(AppDialog(
-                title: "保留这次录制吗？",
-                message: "录制已安全保存，还没有进行编辑。保留项目，或将这次录制移到废纸篓。",
-                symbol: "record.circle", itemTitle: project.title,
-                layout: .projectDecision,
-                actions: [
-                    .init(id: "cancel", title: "取消", role: .cancel),
-                    .init(id: "delete", title: "移到废纸篓", role: .destructive),
-                    .init(id: "keep", title: "保留项目", role: .primary)
-                ]
-            )) { [weak self] response in
-                guard let self, self.phase == .editor,
-                      self.currentSession?.packageURL == sessionURL else { return }
-                switch response.actionID {
-                case "keep": self.closePersistedProjectWithoutLocationPrompt()
-                case "delete": self.deleteCurrentProjectAndClose()
-                default: self.pendingPostCloseAction = nil
-                }
-            }
-            return
-        }
-
         if isCurrentProjectSaved {
             flushCurrentProjectAndClose()
             return
@@ -272,39 +366,6 @@ extension AppModel {
         }
     }
 
-    func requestDeleteCurrentProject() {
-        guard phase == .editor, let sessionURL = currentSession?.packageURL else { return }
-        AppDialogPresenter.present(AppDialog(
-            title: "删除这个项目？",
-            message: "项目和其中的录制素材将移到废纸篓，需要时可从废纸篓恢复。",
-            symbol: "trash", itemTitle: project.title,
-            actions: [
-                .init(id: "cancel", title: "取消", role: .cancel),
-                .init(id: "delete", title: "移到废纸篓", role: .destructive)
-            ]
-        )) { [weak self] response in
-            guard let self, response.actionID == "delete", self.phase == .editor,
-                  self.currentSession?.packageURL == sessionURL else { return }
-            self.deleteCurrentProjectAndClose()
-        }
-    }
-
-    private func closePersistedProjectWithoutLocationPrompt() {
-        if isCurrentProjectSaved {
-            flushCurrentProjectAndClose()
-            return
-        }
-        guard let session = currentSession,
-              let destination = try? ProjectStore.automaticSaveDestination(
-                for: project,
-                session: session
-              ) else {
-            errorMessage = "无法解析默认项目保存位置。"
-            return
-        }
-        saveCurrentProject(to: destination, closeAfterSave: true)
-    }
-
     func saveCurrentProject() {
         if phase == .recordingComplete {
             Task { @MainActor [weak self] in
@@ -338,6 +399,11 @@ extension AppModel {
             return
         }
         cancelPendingRecordingRestart()
+        completedRecordingExportGeneration &+= 1
+        completedRecordingExportTask?.cancel()
+        completedRecordingExportTask = nil
+        isPreparingCompletedRecordingExport = false
+        completedRecordingExportError = nil
         captureSetup.stopPresentation()
         EditorStylePresetStore.rememberLastUsedStyle(from: project)
         let previousAudio = project.audio
@@ -354,7 +420,6 @@ extension AppModel {
         accumulatedPausedDuration = 0
         recorderTransitionStage = .idle
         offersDiscardForUntouchedRecording = false
-        currentRecordingHasEditorChanges = false
         let nextRecordingBaseline = RecorderProject(
             capture: configuration,
             audio: previousAudio,
@@ -666,7 +731,7 @@ extension AppModel {
                         into: destination
                     )
                 }.value
-                NSWorkspace.shared.activateFileViewerSelecting([folder])
+                FinderReveal.select(folder)
             } catch {
                 errorMessage = String(format: appLocalized("导出项目源文件失败：%@"), appErrorDescription(error))
             }
@@ -926,7 +991,6 @@ extension AppModel {
         )
         project = loaded.project
         offersDiscardForUntouchedRecording = false
-        currentRecordingHasEditorChanges = false
         // REC-003: opening an old editing project must not silently switch the
         // next live recording back to its historical/missing codec.
         var nextCaptureConfiguration = loaded.project.capture
@@ -979,6 +1043,7 @@ extension AppModel {
             guard !Task.isCancelled,
                   projectCatalogRefreshGeneration == generation else { return }
             recentProjects = snapshot.recent
+            latestRecentProjectSummary = snapshot.latestSummary
             recoverableProjects = snapshot.recoverable
         }
     }
@@ -988,7 +1053,6 @@ extension AppModel {
         guard phase == .setup else { return }
         cancelQuickRecordingCountdown()
         RecorderPopoverPresenter.shared.dismiss()
-        recordingTargetNotice = nil
         guard hasRequiredRecordingPermissions else {
             captureSetup.stopPresentation()
             beginRequiredPermissionOnboardingIfNeeded()

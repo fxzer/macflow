@@ -385,6 +385,7 @@ final class DirectExportPipeline: @unchecked Sendable {
                 completionLock.lock()
                 if cancellation.isRequested {
                     completionLock.unlock()
+                    writer.cancelWriting()
                     continuation.resume(throwing: currentError() ?? VideoExporterError.cancelled)
                     return
                 }
@@ -414,9 +415,6 @@ final class DirectExportPipeline: @unchecked Sendable {
                     queue: DispatchQueue(label: "cn.laogou.macflow.export.finish")
                 ) { [self] in
                     if let pipelineError = currentError() {
-                        reader.cancelReading()
-                        cameraReader?.cancelReading()
-                        audioReader?.cancelReading()
                         writer.cancelWriting()
                         continuation.resume(throwing: pipelineError)
                         return
@@ -663,7 +661,7 @@ final class DirectExportPipeline: @unchecked Sendable {
             }
         }
 
-        if frameIndex >= totalFrames {
+        if !isCancellationRequested, frameIndex >= totalFrames {
             finishVideo(error: nil)
         }
     }
@@ -724,26 +722,30 @@ final class DirectExportPipeline: @unchecked Sendable {
     }
 
     private func discardVideoSamples(before outputTime: CMTime) {
-        while let sample = nextVideoSample,
+        while !isCancellationRequested,
+              let sample = nextVideoSample,
               sample.presentationTimeStamp < outputTime {
             nextVideoSample = readVideoSample()
         }
     }
 
     private func discardCameraSamples(before outputTime: CMTime) {
-        while let sample = nextCameraSample,
+        while !isCancellationRequested,
+              let sample = nextCameraSample,
               sample.presentationTimeStamp < outputTime {
             nextCameraSample = readCameraSample()
         }
     }
 
     private func readVideoSample() -> CMSampleBuffer? {
+        guard !isCancellationRequested else { return nil }
         let sample = videoOutput.copyNextSampleBuffer()
         if sample != nil { watchdog?.recordProgress() }
         return sample
     }
 
     private func readCameraSample() -> CMSampleBuffer? {
+        guard !isCancellationRequested else { return nil }
         let sample = cameraOutput?.copyNextSampleBuffer()
         if sample != nil { watchdog?.recordProgress() }
         return sample
@@ -754,26 +756,33 @@ final class DirectExportPipeline: @unchecked Sendable {
         while !hasAudioFinished,
               !isCancellationRequested,
               audioInput.isReadyForMoreMediaData {
-            guard let sample = audioOutput.copyNextSampleBuffer() else {
-                finishAudio(error: audioReader?.error)
-                return
+            var shouldReturn = false
+            autoreleasepool {
+                guard let sample = audioOutput.copyNextSampleBuffer() else {
+                    finishAudio(error: audioReader?.error)
+                    shouldReturn = true
+                    return
+                }
+                watchdog?.recordProgress()
+                guard let rebasedSample = SampleBufferTimeRetimer.retimed(
+                    sample,
+                    subtracting: sourceTimelineOffset
+                ) else {
+                    finishAudio(error: VideoExporterError.exportFailed("无法重建选区音频时间戳"))
+                    shouldReturn = true
+                    return
+                }
+                guard audioInput.append(rebasedSample) else {
+                    finishAudio(error: writer.error ?? VideoExporterError.exportFailed("写入音频失败"))
+                    shouldReturn = true
+                    return
+                }
             }
-            watchdog?.recordProgress()
-            guard let rebasedSample = SampleBufferTimeRetimer.retimed(
-                sample,
-                subtracting: sourceTimelineOffset
-            ) else {
-                finishAudio(error: VideoExporterError.exportFailed("无法重建选区音频时间戳"))
-                return
-            }
-            guard audioInput.append(rebasedSample) else {
-                finishAudio(error: writer.error ?? VideoExporterError.exportFailed("写入音频失败"))
-                return
-            }
+            if shouldReturn { return }
         }
-        if isCancellationRequested {
-            finishAudio(error: nil)
-        }
+        // 取消信号已由 requestStop 在串行队列排队执行 cancelReading() + finishAudio()；
+        // 这里直接返回，避免抢先 leave group 触发 group.notify 时音频读取器尚未收尾。
+        if isCancellationRequested { return }
     }
 
     private func finishVideo(error: (any Error)?) {
@@ -832,12 +841,20 @@ final class DirectExportPipeline: @unchecked Sendable {
         setError(error)
         cancellation.request()
         completionLock.unlock()
-        reader.cancelReading()
-        cameraReader?.cancelReading()
-        audioReader?.cancelReading()
-        videoQueue.async { [self] in finishVideo(error: nil) }
+        // AVAssetReader.cancelReading() 严禁与其它队列上的 copyNextSampleBuffer() 并发调用，
+        // 必须在各自串行读取队列上序列化取消后收尾。
+        videoQueue.async { [self] in
+            reader.cancelReading()
+            cameraReader?.cancelReading()
+            finishVideo(error: nil)
+        }
         if audioInput != nil {
-            audioQueue.async { [self] in finishAudio(error: nil) }
+            audioQueue.async { [self] in
+                audioReader?.cancelReading()
+                finishAudio(error: nil)
+            }
+        } else {
+            audioReader?.cancelReading()
         }
     }
 
