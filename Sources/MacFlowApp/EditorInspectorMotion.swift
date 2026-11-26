@@ -87,9 +87,9 @@ final class EditorConsoleHUD: ObservableObject {
     func show(title: String, text: String) { show(label: title, value: text) }
 
     func show(label: String, value: String) {
-        self.label = label
-        self.value = value
-        isActive = true
+        if self.label != label { self.label = label }
+        if self.value != value { self.value = value }
+        if !isActive { isActive = true }
         scheduleHide(after: 1.6)
     }
 
@@ -115,16 +115,8 @@ struct EditorConsoleHUDOverlay: View {
         GeometryReader { proxy in
             let inset: CGFloat = hud.isActive ? 20 : 8
             ZStack(alignment: .bottomLeading) {
-                ForEach(0..<4, id: \.self) { corner in
-                    Bracket(corner: corner)
-                        .stroke(color, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
-                        .frame(width: 18, height: 18)
-                        .shadow(color: .black.opacity(0.45), radius: 2)
-                        .position(
-                            x: corner % 2 == 0 ? inset + 9 : proxy.size.width - inset - 9,
-                            y: corner < 2 ? inset + 9 : proxy.size.height - inset - 9
-                        )
-                }
+                EditorConsoleHUDBrackets(color: color, inset: inset, size: proxy.size)
+                    .equatable()
                 HStack(spacing: 7) {
                     Text(appLocalized(hud.label))
                         .font(.appUI(size: 12, weight: .medium))
@@ -132,7 +124,6 @@ struct EditorConsoleHUDOverlay: View {
                     Text(hud.value)
                         .font(.appUI(size: 12, weight: .semibold).monospacedDigit())
                         .foregroundStyle(.white)
-                        .contentTransition(SpringMotion.reducesMotion ? .identity : .numericText())
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 28)
@@ -147,6 +138,25 @@ struct EditorConsoleHUDOverlay: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private struct EditorConsoleHUDBrackets: View, Equatable {
+        let color: Color
+        let inset: CGFloat
+        let size: CGSize
+
+        var body: some View {
+            ForEach(0..<4, id: \.self) { corner in
+                Bracket(corner: corner)
+                    .stroke(color, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                    .frame(width: 18, height: 18)
+                    .shadow(color: .black.opacity(0.45), radius: 2)
+                    .position(
+                        x: corner % 2 == 0 ? inset + 9 : size.width - inset - 9,
+                        y: corner < 2 ? inset + 9 : size.height - inset - 9
+                    )
+            }
+        }
     }
 
     private struct Bracket: Shape {

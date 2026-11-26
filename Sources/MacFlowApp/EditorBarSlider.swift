@@ -28,8 +28,10 @@ struct EditorBarSlider: View {
     @State private var isDragging = false
     @State private var isPressed = false
     @State private var isHovered = false
-    @State private var dragStartFraction: Double?
+    @State private var lastDragLocationX: CGFloat?
+    @State private var liveDragFraction: Double?
     @State private var grabbedInsideBar = false
+    @State private var dragSession = EditorDragFrameSession()
     @State private var draft = ""
     @State private var draftIsValid = true
     @FocusState private var isFocused: Bool
@@ -40,10 +42,10 @@ struct EditorBarSlider: View {
     @State private var clickOrigin: Double?
     @FocusState private var fieldFocused: Bool
 
-    private let trackHeight: CGFloat = 30
-    private let barHeight: CGFloat = 24
+    private let trackHeight: CGFloat = 24
+    private let barHeight: CGFloat = 18
     private let inset: CGFloat = 3
-    private let minimumBar: CGFloat = 26
+    private let minimumBar: CGFloat = 22
 
     private var scale: EditorSliderScale { format.sliderScale(in: range) }
     private var fraction: Double { scale.fraction(value, in: range) }
@@ -54,10 +56,14 @@ struct EditorBarSlider: View {
         GeometryReader { proxy in
             let width = proxy.size.width
             let travel = max(width - inset * 2 - minimumBar, 1)
-            let shown = min(max(fraction, 0), 1)
+            let activeFraction = isDragging ? (liveDragFraction ?? fraction) : fraction
+            let shown = min(max(activeFraction, 0), 1)
             let barWidth = minimumBar + CGFloat(shown) * travel
-            let valueText = valueTextOverride ?? format.text(for: value)
-            let fitsInside = barWidth >= CGFloat(valueText.count) * 7 + 36
+            let activeValue = isDragging
+                ? liveDragFraction.map { scale.value($0, in: range) } ?? value
+                : value
+            let valueText = valueTextOverride ?? format.text(for: activeValue)
+            let fitsInside = barWidth >= CGFloat(valueText.count) * 6.5 + 16
             let engaged = isPressed || isDragging || (isHovered && isEnabled)
             ZStack(alignment: .leading) {
                 Capsule(style: .continuous)
@@ -72,26 +78,19 @@ struct EditorBarSlider: View {
 
                 Capsule(style: .continuous)
                     .fill(barFill)
-                    .frame(width: barWidth, height: isDragging ? barHeight + 2 : barHeight)
+                    .frame(width: barWidth, height: barHeight)
                     .offset(x: inset)
-                    .overlay(alignment: .leading) {
-                        grip.offset(x: inset + 7)
-                    }
-                    .overlay(alignment: .leading) {
-                        grip.offset(x: inset + barWidth - 9.5)
-                    }
                     .opacity(isEnabled ? (engaged ? 1 : 0.94) : 0.4)
 
                 if !isTextEditing {
                     Text(valueText)
                         .font(.appUI(size: 11, weight: .semibold).monospacedDigit())
                         .foregroundStyle(fitsInside ? barInk : EditorTheme.primaryText)
-                        .contentTransition(reduceMotion || SpringMotion.reducesMotion ? .identity : .numericText())
                         .fixedSize()
                         .position(
                             x: fitsInside
                                 ? inset + barWidth / 2
-                                : inset + barWidth + 10 + CGFloat(valueText.count) * 3.5,
+                                : inset + barWidth + 8 + CGFloat(valueText.count) * 3.5,
                             y: trackHeight / 2
                         )
                         .allowsHitTesting(false)
@@ -100,10 +99,10 @@ struct EditorBarSlider: View {
                         .accessibilityLabel(appLocalized(accessibilityTitle ?? title))
                         .accessibilityIdentifier("editor.parameter.exact-value.\(title)")
                         .textFieldStyle(.plain)
-                        .font(.appUI(size: 12, weight: .semibold).monospacedDigit())
+                        .font(.appUI(size: 11, weight: .semibold).monospacedDigit())
                         .multilineTextAlignment(.center)
                         .foregroundStyle(draftIsValid ? EditorTheme.primaryText : EditorTheme.recording)
-                        .frame(width: 92, height: 22)
+                        .frame(width: 88, height: barHeight)
                         .background(EditorTheme.panelRaised, in: Capsule(style: .continuous))
                         .overlay {
                             Capsule(style: .continuous)
@@ -127,7 +126,6 @@ struct EditorBarSlider: View {
             }
             .frame(height: trackHeight)
             .contentShape(Rectangle())
-            .animation(SpringMotion.quick, value: isDragging)
             .animation(SpringMotion.quick, value: isTextEditing)
             .onHover { isHovered = $0 }
             .editorCursor(.resizeLeftRight)
@@ -143,20 +141,32 @@ struct EditorBarSlider: View {
                         },
                         onDragBegin: { start in
                             isDragging = true
-                            dragStartFraction = fraction
+                            liveDragFraction = fraction
+                            lastDragLocationX = start.x
                             grabbedInsideBar = start.x <= inset + minimumBar + CGFloat(fraction) * travel
                             onBegin()
                         },
-                        onDragChange: { location, translation in
+                        onDragChange: { location, _ in
                             guard isDragging else { return }
+                            let fine = NSEvent.modifierFlags.contains(.shift) ? 0.2 : 1.0
+                            let deltaX = location.x - (lastDragLocationX ?? location.x)
+                            lastDragLocationX = location.x
                             let proposed: Double
                             if grabbedInsideBar {
-                                let fine = NSEvent.modifierFlags.contains(.shift) ? 0.2 : 1.0
-                                proposed = (dragStartFraction ?? fraction) + Double(translation.width / travel) * fine
+                                proposed = (liveDragFraction ?? fraction) + Double(deltaX / travel) * fine
+                            } else if let current = liveDragFraction, fine < 1.0 {
+                                proposed = current + Double(deltaX / travel) * fine
                             } else {
                                 proposed = Double((location.x - inset - minimumBar) / travel)
                             }
-                            changeValue(to: proposed)
+                            let clamped = min(max(proposed, 0), 1)
+                            // 滑块自身即时跟手；模型更新与画布重绘按显示刷新率合批，不阻塞鼠标准心。
+                            liveDragFraction = clamped
+                            let next = scale.value(clamped, in: range)
+                            EditorDragFrameCoalescer.shared.submit(owner: dragSession) {
+                                onChange(next)
+                                EditorConsoleHUD.shared.show(title: title, text: format.text(for: next))
+                            }
                         },
                         onDragEnd: { endDrag() },
                         onClickPreview: { location in
@@ -192,11 +202,33 @@ struct EditorBarSlider: View {
         .focusable(isEnabled && !isTextEditing)
         .focused($isFocused)
         .focusEffectDisabled()
+        .background {
+            EditorSliderKeyboardBridge(
+                requestsFocus: isDragging,
+                isEnabled: isEnabled && !isTextEditing,
+                onFocusChange: { focused in
+                    if focused { focusedByPointer = false }
+                    isFocused = focused
+                },
+                onStep: { direction, coarse in step(direction, coarse: coarse) }
+            )
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
         .onChange(of: isFocused) { _, focused in
             if !focused { focusedByPointer = false }
         }
+        .onChange(of: value) { _, _ in
+            if !isDragging {
+                liveDragFraction = nil
+                lastDragLocationX = nil
+            }
+        }
         .onKeyPress(keys: [.leftArrow, .rightArrow, .downArrow, .upArrow]) { press in
-            guard !isTextEditing else { return .ignored }
+            guard !isTextEditing,
+                  press.modifiers.isDisjoint(with: [.command, .option, .control]) else {
+                return .ignored
+            }
             let up = press.key == .rightArrow || press.key == .upArrow
             step(up ? 1 : -1, coarse: press.modifiers.contains(.shift))
             return .handled
@@ -220,15 +252,8 @@ struct EditorBarSlider: View {
         .accessibilityAction(named: Text(appLocalized("输入精确数值"))) { beginEditing() }
         .onDisappear {
             if isTextEditing { finishEditing(commit: false) }
-            endDrag()
+            cancelDrag()
         }
-    }
-
-    private var grip: some View {
-        Capsule(style: .continuous)
-            .fill(barInk.opacity(0.42))
-            .frame(width: 2.5, height: 10)
-            .allowsHitTesting(false)
     }
 
     private func step(_ direction: Double, coarse: Bool) {
@@ -264,10 +289,22 @@ struct EditorBarSlider: View {
 
     private func endDrag() {
         guard isDragging else { return }
+        EditorDragFrameCoalescer.shared.flush(owner: dragSession)
         isDragging = false
-        dragStartFraction = nil
+        liveDragFraction = nil
+        lastDragLocationX = nil
         EditorConsoleHUD.shared.release()
         onEnd()
+    }
+
+    /// 视图卸载时仅清理待合批回调与本地拖动状态，不在旧事务已关闭后补提交撤销步骤。
+    private func cancelDrag() {
+        dragSession.cancelPendingUpdates()
+        guard isDragging else { return }
+        isDragging = false
+        liveDragFraction = nil
+        lastDragLocationX = nil
+        EditorConsoleHUD.shared.release()
     }
 }
 

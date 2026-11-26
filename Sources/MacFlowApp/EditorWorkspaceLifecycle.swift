@@ -167,7 +167,7 @@ extension EditorView {
             // NSTextView keeps its caret even after the user resumes working
             // on empty inspector/timeline chrome. End any editable field when
             // the click is genuinely outside another text input, restoring
-            // S/Q/W/Space to the global editor shortcut router immediately.
+            // S/Q/E/Space to the global editor shortcut router immediately.
             if !targetsTextInput,
                let textView = event.window?.firstResponder as? NSTextView,
                textView.isEditable {

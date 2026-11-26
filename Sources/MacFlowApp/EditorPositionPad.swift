@@ -266,6 +266,7 @@ struct EditorPositionPad: View {
 /// `EditorPositionPad` directly.
 struct EditorTransactionalPositionPad: View {
     @ObservedObject var editorStore: EditorStore
+    @ObservedObject private var liveInteractionUpdates: EditorInteractionUpdates
     let title: String
     let point: Binding<NormalizedPoint>
     let commandScope: EditorInteractionCommandScope
@@ -274,6 +275,29 @@ struct EditorTransactionalPositionPad: View {
     var snapsToGrid = true
     var compactLayout = false
     let onError: (String) -> Void
+
+    init(
+        editorStore: EditorStore,
+        title: String,
+        point: Binding<NormalizedPoint>,
+        commandScope: EditorInteractionCommandScope,
+        selection: EditorSelection? = nil,
+        actionName: String,
+        snapsToGrid: Bool = true,
+        compactLayout: Bool = false,
+        onError: @escaping (String) -> Void
+    ) {
+        self.editorStore = editorStore
+        _liveInteractionUpdates = ObservedObject(wrappedValue: editorStore.interactionUpdates)
+        self.title = title
+        self.point = point
+        self.commandScope = commandScope
+        self.selection = selection
+        self.actionName = actionName
+        self.snapsToGrid = snapsToGrid
+        self.compactLayout = compactLayout
+        self.onError = onError
+    }
 
     var body: some View {
         EditorPositionPad(

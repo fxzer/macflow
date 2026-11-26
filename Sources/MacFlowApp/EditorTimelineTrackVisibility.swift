@@ -146,6 +146,8 @@ extension EditorTimelineView {
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, timelineLabelsCollapsed ? 0 : 4)
+        .padding(.vertical, 2)
         .editorPopoverKeyboardEntry {
             withAnimation(SpringMotion.quick) {
                 isTimelineTrackManagerPresented = true

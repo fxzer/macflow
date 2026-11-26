@@ -836,24 +836,29 @@ enum SharedFrameRenderer {
 
         var screenLayer = projectedLayer
         if let shadow = scene.shadow, shadow.opacity > 0 {
-            let shadowMask: CIImage
+            let translatedShadow: CIImage
             if identityProjection {
-                // This is exactly the former 2D shadow source. The projected
-                // path below instead derives its shadow from post-warp alpha.
-                shadowMask = projectionMask()
-            } else {
-                shadowMask = alphaMask(projectedLayer)
-            }
-            let unblurredShadow = shadowMask
-                .transformed(
-                    by: CGAffineTransform(
-                        translationX: shadow.offset.x,
-                        y: -shadow.offset.y
-                    )
+                translatedShadow = SharedShadowMaskCache.mask(
+                    sourceRect: projectionRect,
+                    cornerRadius: projectionCornerRadius,
+                    shadow: shadow,
+                    canvasRect: canvasRect
                 )
-
-            let translatedShadow = SharedGaussianBlur.apply(unblurredShadow, radius: shadow.radius,
-                bounds: canvasRect, clampsEdges: false)
+            } else {
+                let unblurredShadow = alphaMask(projectedLayer)
+                    .transformed(
+                        by: CGAffineTransform(
+                            translationX: shadow.offset.x,
+                            y: -shadow.offset.y
+                        )
+                    )
+                translatedShadow = SharedGaussianBlur.apply(
+                    unblurredShadow,
+                    radius: shadow.radius,
+                    bounds: canvasRect,
+                    clampsEdges: false
+                )
+            }
             let shadowLayer = coloredLayer(
                 color: CIColor(shadow.color, alpha: shadow.opacity),
                 mask: translatedShadow,
@@ -1178,16 +1183,12 @@ enum SharedFrameRenderer {
         var cameraLayer = transparent
 
         if let shadow = scene.shadow, shadow.opacity > 0 {
-            let unblurredShadow = borderOuterMask
-                .transformed(
-                    by: CGAffineTransform(
-                        translationX: shadow.offset.x,
-                        y: -shadow.offset.y
-                    )
-                )
-
-            let shadowMask = SharedGaussianBlur.apply(unblurredShadow, radius: shadow.radius,
-                bounds: canvasRect, clampsEdges: false)
+            let shadowMask = SharedShadowMaskCache.mask(
+                sourceRect: borderOuterRect,
+                cornerRadius: scene.cornerRadius + scene.borderWidth,
+                shadow: shadow,
+                canvasRect: canvasRect
+            )
             cameraLayer = coloredLayer(
                 color: CIColor(shadow.color, alpha: shadow.opacity),
                 mask: shadowMask,

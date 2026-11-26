@@ -5,6 +5,7 @@ import SwiftUI
 struct ZoomFocusMap: View {
     @Environment(\.consolePalette) private var palette
     @ObservedObject var mediaSession: EditorMediaSession
+    @ObservedObject var liveInteractionUpdates: EditorInteractionUpdates
     let outputTime: TimeInterval
     let sourcePixelSize: CGSize
     @Binding var focus: NormalizedPoint
@@ -161,7 +162,7 @@ struct ZoomFocusMap: View {
                 .scaleEffect(isActive && !SpringMotion.reducesMotion ? 1.1 : 1)
                 .animation(SpringMotion.quick, value: isActive)
                 .position(point)
-                .transaction { $0.animation = nil }
+                .animation(nil, value: point)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))

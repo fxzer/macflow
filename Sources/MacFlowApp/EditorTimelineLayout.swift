@@ -244,7 +244,7 @@ extension EditorTimelineView {
                     }
                     .buttonStyle(EditorTimelineControlButtonStyle())
                     .help(appLocalized(isHoverPreviewEnabled
-                        ? "悬浮预览已开启：指针扫过时间线实时预览并优先在预览轴剪辑（S/Q/W）"
+                        ? "悬浮预览已开启：指针扫过时间线实时预览并优先在预览轴剪辑（S/Q/E）"
                         : "悬浮预览已关闭：点击开启；开启后扫过时间线即可实时预览画面"))
                     .accessibilityLabel("时间线悬浮预览")
                     .accessibilityValue(appLocalized(isHoverPreviewEnabled ? "开关状态 · 开启" : "开关状态 · 关闭"))
@@ -699,28 +699,94 @@ extension EditorTimelineView {
     }
 
     func timelineScrubGesture(width: CGFloat, duration: TimeInterval) -> some Gesture {
+        makeRulerScrubGesture(width: width, duration: duration) { $0 }
+    }
+
+    func timelineEdgeScrubGutter(
+        edge: EditorTimelineRulerScrubEdge,
+        gutterWidth: CGFloat,
+        viewportWidth: CGFloat,
+        contentWidth: CGFloat,
+        duration: TimeInterval
+    ) -> some View {
+        VStack(spacing: 0) {
+            Color.clear
+                .frame(height: timelineRulerHeight)
+                .timelineRowDivider(strong: true)
+                .contentShape(Rectangle())
+                .gesture(
+                    makeRulerScrubGesture(
+                        width: contentWidth,
+                        duration: duration,
+                        onEnded: { edgeScrubSession.reset() }
+                    ) { localX in
+                        edgeScrubSession.documentX(
+                            forEdgeGutter: edge,
+                            localX: localX,
+                            gutterWidth: gutterWidth,
+                            viewportWidth: viewportWidth,
+                            currentVisibleMinX: timelineScrollView?.documentVisibleRect.origin.x ?? 0
+                        )
+                    }
+                )
+            Spacer(minLength: 0)
+        }
+        .frame(width: gutterWidth, height: timelineDocumentHeight)
+    }
+
+    private func makeRulerScrubGesture(
+        width: CGFloat,
+        duration: TimeInterval,
+        onEnded: @escaping () -> Void = {},
+        documentX: @escaping (CGFloat) -> CGFloat
+    ) -> some Gesture {
         let intent = EditorTimelineGestureIntent.scrub
         return DragGesture(minimumDistance: 0)
             .onChanged { value in
+                let targetX = documentX(value.location.x)
                 EditorDragFrameCoalescer.shared.submit(owner: dragFrameSession) {
-                guard beginTimelineGesture(intent) else { return }
-                let rawTime = EditorTimelineMath.clampedTime(
-                    atX: Double(value.location.x),
-                    width: Double(width),
-                    duration: duration
-                )
-                let time = magneticTime(snappedTimelineTime(rawTime), width: width, duration: duration)
-                // The ruler controls transport only. Keep the selected object
-                // and inspector task while reviewing its result at other times.
-                playbackController.beginScrubbing()
-                playbackController.updateScrubbing(to: time)
+                    guard beginTimelineGesture(intent) else { return }
+                    let rawTime = EditorTimelineMath.clampedTime(
+                        atX: Double(targetX),
+                        width: Double(width),
+                        duration: duration
+                    )
+                    let time = magneticTime(snappedTimelineTime(rawTime), width: width, duration: duration)
+                    // The ruler controls transport only. Keep the selected object
+                    // and inspector task while reviewing its result at other times.
+                    playbackController.beginScrubbing()
+                    playbackController.updateScrubbing(to: time)
+                    scrollScrubbedXIntoView(targetX, documentWidth: width)
+                }
             }
-}
             .onEnded { _ in
+                onEnded()
                 EditorDragFrameCoalescer.shared.flush(owner: dragFrameSession)
                 playbackController.endScrubbing()
                 endTimelineGesture(intent)
             }
+    }
+
+    private func scrollScrubbedXIntoView(_ targetX: CGFloat, documentWidth: CGFloat) {
+        guard let scrollView = timelineScrollView else { return }
+        let clipView = scrollView.contentView
+        let visible = scrollView.documentVisibleRect
+        let viewportWidth = max(visible.width, 1)
+        let maximumOffset = max(documentWidth - viewportWidth, 0)
+        guard maximumOffset > 0.5 else { return }
+        let clampedX = min(max(targetX, 0), max(documentWidth, 0))
+        let nextOriginX: CGFloat?
+        if clampedX < visible.minX {
+            nextOriginX = max(clampedX, 0)
+        } else if clampedX > visible.maxX {
+            nextOriginX = min(clampedX - viewportWidth, maximumOffset)
+        } else {
+            nextOriginX = nil
+        }
+        if let nextOriginX, abs(nextOriginX - visible.minX) > 0.5 {
+            clipView.scroll(to: NSPoint(x: nextOriginX, y: visible.origin.y))
+            scrollView.reflectScrolledClipView(clipView)
+        }
     }
 
     func primarySegmentLabel(

@@ -31,7 +31,7 @@ struct EditorShortcutCheatsheet: View {
         Group(title: "剪辑", entries: [
             Entry(keys: "S", action: "在播放头分割选中动画；未选动画时分割主片段"),
             Entry(keys: "Q", action: "修剪动画起点；未选动画时波纹删除前段"),
-            Entry(keys: "W", action: "修剪动画终点；未选动画时波纹删除后段"),
+            Entry(keys: "E", action: "修剪动画终点；未选动画时波纹删除后段"),
             Entry(keys: "D / Delete", action: "删除当前选中项"),
             Entry(keys: "⇧ / ⌘ 点击主片段", action: "连续选择 / 增减选择主片段"),
             Entry(keys: "⌥ 点击主片段", action: "在点击处直接切分"),

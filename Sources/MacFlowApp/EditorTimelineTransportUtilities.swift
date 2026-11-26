@@ -1,10 +1,70 @@
 import AppKit
 import SwiftUI
 
+enum EditorTimelineRulerScrubEdge {
+    case left, right
+}
+
+enum EditorTimelineRulerScrubMapping {
+    static func viewportWidth(
+        totalWidth: CGFloat,
+        labelWidth: CGFloat,
+        edgeGutter: CGFloat
+    ) -> CGFloat {
+        max(totalWidth - labelWidth - edgeGutter * 2, 1)
+    }
+
+    static func documentX(
+        forEdgeGutter edge: EditorTimelineRulerScrubEdge,
+        localX: CGFloat,
+        gutterWidth: CGFloat,
+        viewportWidth: CGFloat,
+        visibleMinX: CGFloat
+    ) -> CGFloat {
+        switch edge {
+        case .left:
+            return visibleMinX + (localX - gutterWidth)
+        case .right:
+            return visibleMinX + viewportWidth + localX
+        }
+    }
+}
+
+/// 冻结单次边缘安全区拖动手势起点的 `visibleMinX`，防止视口随拖动手势自动滚动后
+/// 与手势局部坐标叠加形成正反馈跳变（尤其在放大态反向微调时）。
+struct EditorTimelineRulerScrubSession: Equatable {
+    private(set) var lockedVisibleMinX: CGFloat?
+
+    mutating func documentX(
+        forEdgeGutter edge: EditorTimelineRulerScrubEdge,
+        localX: CGFloat,
+        gutterWidth: CGFloat,
+        viewportWidth: CGFloat,
+        currentVisibleMinX: CGFloat
+    ) -> CGFloat {
+        let anchorMinX = lockedVisibleMinX ?? currentVisibleMinX
+        lockedVisibleMinX = anchorMinX
+        return EditorTimelineRulerScrubMapping.documentX(
+            forEdgeGutter: edge,
+            localX: localX,
+            gutterWidth: gutterWidth,
+            viewportWidth: viewportWidth,
+            visibleMinX: anchorMinX
+        )
+    }
+
+    mutating func reset() {
+        lockedVisibleMinX = nil
+    }
+}
+
 /// Shared timeline geometry, frame snapping and gesture lifecycle. Keeping
 /// these responsibilities outside the zoom lane prevents zoom editing from
 /// becoming the owner of transport behavior used by every visible track.
 extension EditorTimelineView {
+    /// 左右留出固定安全边距，避免 0s 准心误触左侧“轨道”弹窗及结尾准心误触右侧窗口缩放热区。
+    var timelineEdgeGutter: CGFloat { 14 }
+
     var timelineCanvasHeight: CGFloat {
         timelineRulerHeight + primaryTimelineHeight
             + (showsZoomTimeline ? zoomTimelineHeight : 0)

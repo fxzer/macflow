@@ -7,13 +7,35 @@ import SwiftUI
 struct EditorOpeningTimeline: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var editorStore: EditorStore
-    let sequence: OpeningSequence
+    @ObservedObject private var liveInteractionUpdates: EditorInteractionUpdates
+    private let fallbackSequence: OpeningSequence
     let elements: [OpeningSequenceElement]
     let stagger: Binding<Double>
     let duration: Binding<Double>
     let title: (OpeningSequenceElement) -> String
     let icon: (OpeningSequenceElement) -> String
     let onError: (String) -> Void
+
+    init(
+        editorStore: EditorStore,
+        sequence: OpeningSequence,
+        elements: [OpeningSequenceElement],
+        stagger: Binding<Double>,
+        duration: Binding<Double>,
+        title: @escaping (OpeningSequenceElement) -> String,
+        icon: @escaping (OpeningSequenceElement) -> String,
+        onError: @escaping (String) -> Void
+    ) {
+        self.editorStore = editorStore
+        _liveInteractionUpdates = ObservedObject(wrappedValue: editorStore.interactionUpdates)
+        self.fallbackSequence = sequence
+        self.elements = elements
+        self.stagger = stagger
+        self.duration = duration
+        self.title = title
+        self.icon = icon
+        self.onError = onError
+    }
 
     @Environment(\.consolePalette) private var palette
     @Environment(\.editorInsideTile) private var insideTile
@@ -31,6 +53,7 @@ struct EditorOpeningTimeline: View {
     private let labelWidth: CGFloat = 70
     private let rowHeight: CGFloat = 34
     private let railInset: CGFloat = 3
+    private var sequence: OpeningSequence { editorStore.previewProject.openingSequence }
     private var domain: Double { max(sequence.duration, frozenDomain ?? 1, 1) }
 
     var body: some View {

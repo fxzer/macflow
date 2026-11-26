@@ -38,10 +38,9 @@ private enum EditorInspectorScrollContext: Hashable {
 /// parent editor coordinates crop completion and provides system-facing work.
 struct EditorInspectorView: View {
     @ObservedObject var editorStore: EditorStore
-    @ObservedObject var liveInteractionUpdates: EditorInteractionUpdates
     @ObservedObject var mediaSession: EditorMediaSession
     @ObservedObject var playbackController: EditorPlaybackController
-    @ObservedObject var playbackPreviewState: EditorPlaybackPreviewState
+    @ObservedObject var pausedImagesState: EditorPlaybackPausedImagesState
 
     let pointerEvents: [PointerEventRecord]
     let cursorAssets: [ResolvedCursorAsset]
@@ -69,7 +68,6 @@ struct EditorInspectorView: View {
     @StateObject private var systemWallpaperCatalog = SystemWallpaperCatalog()
     /// Set only while a frame sub-page change is being presented.
     @State private var frameTabDrift: CGFloat?
-    @State private var settledPageKey = ""
 
 
     init(
@@ -89,10 +87,9 @@ struct EditorInspectorView: View {
         onError: @escaping (String) -> Void
     ) {
         _editorStore = ObservedObject(wrappedValue: editorStore)
-        _liveInteractionUpdates = ObservedObject(wrappedValue: editorStore.interactionUpdates)
         _mediaSession = ObservedObject(wrappedValue: mediaSession)
         _playbackController = ObservedObject(wrappedValue: playbackController)
-        _playbackPreviewState = ObservedObject(wrappedValue: playbackController.previewState)
+        _pausedImagesState = ObservedObject(wrappedValue: playbackController.pausedImagesState)
         self.pointerEvents = pointerEvents
         cursorAssets = CursorAssetLibrary.availableAssets
         _selectedInspector = selectedInspector
@@ -306,25 +303,8 @@ struct EditorInspectorView: View {
         .background(Color.clear)
         .animation(SpringMotion.crossfade, value: inspectorTitle)
         .animation(SpringMotion.layout, value: showsFrameInspectorNavigation)
-        .environment(\.consoleReveal, settledPageKey != consolePageKey)
-        .task(id: consolePageKey) { await settleConsolePage(consolePageKey) }
         .onChange(of: selectedFrameInspectorTab) { _, _ in frameTabDrift = nil }
         .onChange(of: selectedInspector) { _, _ in frameTabDrift = nil }
-    }
-
-    /// Changes with the task (and the frame sub-page): the moment modules
-    /// assemble and knobs sweep. It settles a moment later so selecting a
-    /// different clip inside the same page never replays the arrival.
-    private var consolePageKey: String {
-        "\(selectedInspector.rawValue)|\(selectedInspector == .frame ? String(describing: selectedFrameInspectorTab) : "")"
-    }
-
-    private func settleConsolePage(_ key: String) async {
-        guard !Task.isCancelled, key == consolePageKey else { return }
-        settledPageKey = ""
-        do { try await Task.sleep(for: .milliseconds(1600)) } catch { return }
-        guard !Task.isCancelled, key == consolePageKey else { return }
-        settledPageKey = key
     }
 
     private var showsBackgroundFooter: Bool {
@@ -456,13 +436,6 @@ struct EditorInspectorView: View {
     @ViewBuilder
     var frameInspector: some View {
         VStack(alignment: .leading, spacing: EditorInterfaceSpacing.sectionGap) {
-            if selectedFrameInspectorTab != .background {
-                EditorFramePreview(
-                    canvas: editorStore.previewProject.canvas,
-                    screenImage: playbackController.pausedScreenImage,
-                    wallpaper: currentWallpaperAsset
-                )
-            }
             switch selectedFrameInspectorTab {
             case .background:
                 VStack(alignment: .leading, spacing: 14) {
@@ -479,60 +452,23 @@ struct EditorInspectorView: View {
                 }
             case .layout:
                 VStack(alignment: .leading, spacing: EditorInterfaceSpacing.sectionGap) {
-                    if editorStore.previewProject.canvas.usesNoBackground {
-                        noBackgroundModeNotice
-                    } else if editorStore.project.canvas.aspectRatio != .adaptive {
+                    if !editorStore.previewProject.canvas.usesNoBackground,
+                       editorStore.project.canvas.aspectRatio != .adaptive {
                         Text(appLocalized("固定画布比例可能产生额外留白；选择“适应”可让四边边距相等。"))
                             .font(.appUI(size: 11)).foregroundStyle(.secondary)
                     }
-                    if !editorStore.previewProject.canvas.usesNoBackground {
-                        screenSurfaceAppearanceSection
-                    }
+                    screenSurfaceAppearanceSection
+                        .disabled(editorStore.previewProject.canvas.usesNoBackground)
+                        .opacity(editorStore.previewProject.canvas.usesNoBackground ? 0.5 : 1)
                     screenMaterialLayoutSection
                 }
             case .mockup:
                 VStack(alignment: .leading, spacing: EditorInterfaceSpacing.sectionGap) {
-                    if editorStore.previewProject.canvas.usesNoBackground {
-                        noBackgroundModeNotice
-                    }
-                    if !editorStore.previewProject.canvas.usesNoBackground {
-                        screenMockupSection
-                    }
+                    screenMockupSection
+                        .disabled(editorStore.previewProject.canvas.usesNoBackground)
+                        .opacity(editorStore.previewProject.canvas.usesNoBackground ? 0.5 : 1)
                 }
             }
-        }
-    }
-
-    private var noBackgroundModeNotice: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            EditorInfoNote(
-                systemImage: "rectangle.dashed",
-                title: "无背景直出模式",
-                lines: [appLocalized("边距、圆角、阴影与样机已暂停生效；切换回背景即可恢复原有设置。")]
-            )
-            Button(appLocalized("恢复背景")) {
-                var canvas = editorStore.project.canvas
-                canvas.backgroundSource = SystemWallpaperLibrary.currentBackgroundSource() ?? .safeFallback
-                performEditorCommand {
-                    try editorStore.replaceCanvas(with: canvas, actionName: "恢复画布背景")
-                }
-            }
-            .buttonStyle(.editorQuiet)
-            .frame(maxWidth: .infinity)
-        }
-    }
-
-    /// The system wallpaper the canvas currently uses, so the preview above
-    /// the controls shows the same picture the frame is sitting on.
-    private var currentWallpaperAsset: SystemWallpaperAsset? {
-        let path: String
-        switch editorStore.previewProject.canvas.backgroundSource {
-        case let .systemImage(absolutePath), let .systemVideo(absolutePath): path = absolutePath
-        default: return nil
-        }
-        let normalized = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
-        return systemWallpaperCatalog.assets.first {
-            $0.url.standardizedFileURL.resolvingSymlinksInPath().path == normalized
         }
     }
 
@@ -821,21 +757,21 @@ struct EditorInspectorView: View {
     var screenSurfaceAppearanceSection: some View {
         let canvas = editorStore.previewProject.canvas
         return EditorInspectorSection("画面与外观", headerAccessory: appearanceResetAccessory) {
-            EditorKnobRow {
-                knob(
-                    "画布边距", label: "边距",
+            VStack(spacing: 7) {
+                sliderRow(
+                    "画布边距",
                     value: canvasBinding(\.padding, actionName: "调整画布边距"),
                     range: 0...360, format: .points
                 )
                 if canvas.screenFrame == .none {
-                    knob(
-                        "画面圆角", label: "圆角",
+                    sliderRow(
+                        "画面圆角",
                         value: canvasBinding(\.cornerRadius, actionName: "调整画面圆角"),
                         range: 0...160, format: .points
                     )
                 } else {
-                    knob(
-                        "内容圆角", label: "圆角",
+                    sliderRow(
+                        "内容圆角",
                         value: screenFrameRadiusBinding(
                             \.screenFrameContentCornerRadius,
                             fallback: canvas.screenFrame.defaultContentCornerRadius,
@@ -844,13 +780,13 @@ struct EditorInspectorView: View {
                         range: 0...160, format: .points
                     )
                 }
-                knob(
-                    "外描边", label: "描边",
+                sliderRow(
+                    "外描边",
                     value: canvasBinding(\.borderWidth, actionName: "调整屏幕描边"),
                     range: 0...40, format: .points
                 )
-                knob(
-                    "阴影强度", label: "阴影",
+                sliderRow(
+                    "阴影强度",
                     value: canvasBinding(\.shadowStrength, actionName: "调整屏幕阴影"),
                     range: 0...1, format: .percent
                 )
@@ -946,22 +882,22 @@ struct EditorInspectorView: View {
                                         onError: onError)
 
                 if editorStore.previewProject.canvas.screenFrame != .none {
-                    EditorKnobRow {
-                        knob(
+                    VStack(spacing: 7) {
+                        sliderRow(
                             "框体比例",
                             value: canvasBinding(\.screenFrameScale, actionName: "调整屏幕样机大小"),
                             range: 0.6...1.6, format: .multiplier
                         )
                         if editorStore.previewProject.canvas.screenFrame.isWindowFrame
                             || editorStore.previewProject.canvas.screenFrame.isBrowserFrame {
-                            knob(
+                            sliderRow(
                                 "顶栏高度",
                                 value: canvasBinding(\.screenFrameToolbarScale, actionName: "调整样机顶栏高度"),
                                 range: 0.65...1.6, format: .multiplier
                             )
                         }
-                        knob(
-                            "框体外圆角", label: "外圆角",
+                        sliderRow(
+                            "框体外圆角",
                             value: screenFrameRadiusBinding(
                                 \.screenFrameOuterCornerRadius,
                                 fallback: editorStore.previewProject.canvas.screenFrame

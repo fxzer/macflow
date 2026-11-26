@@ -155,4 +155,78 @@ final class Batch2BRenderingTests: XCTestCase {
             XCTAssertGreaterThan(pixel[2], 240)
         }
     }
+
+    func testShadowBlurPadsOutsideBoundsSoEdgeMasksStillGlowInside() {
+        let bounds = CGRect(x: 0, y: 0, width: 400, height: 300)
+        let outsideEdgeMask = CIImage(color: .white).cropped(to: CGRect(x: -10, y: 50, width: 12, height: 120))
+        let output = SharedGaussianBlur.apply(outsideEdgeMask, radius: 24, bounds: bounds, clampsEdges: false)
+        XCTAssertTrue(bounds.contains(output.extent))
+        XCTAssertGreaterThan(output.extent.maxX, 20)
+        let context = CIContext()
+        var pixel = [UInt8](repeating: 0, count: 4)
+        context.render(output, toBitmap: &pixel, rowBytes: 4,
+            bounds: CGRect(x: 4, y: 110, width: 1, height: 1),
+            format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+        XCTAssertGreaterThan(pixel[3], 20, "画布边缘外延伸出的阴影应保留柔和扩散，不应被硬裁剪成零")
+    }
+
+    func testCachedRoundedShadowMatchesSharedGaussianBlurForContainedAndClippedCards() {
+        SharedShadowMaskCache.resetCache()
+        let context = CIContext(options: [.cacheIntermediates: false])
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let shadow = FrameShadow(opacity: 0.45, radius: 24, offset: CompositionPoint(x: 0, y: 12))
+
+        for (canvasRect, sourceRect) in [
+            (CGRect(x: 0, y: 0, width: 1_920, height: 1_080), CGRect(x: 240, y: 160, width: 1_440, height: 760)),
+            (CGRect(x: 0, y: 0, width: 1_920, height: 1_080), CGRect(x: -120, y: -80, width: 2_160, height: 1_240)),
+        ] {
+            let unblurred = ContinuousCornerMask.mask(rect: sourceRect, radius: 24)
+                .transformed(by: CGAffineTransform(translationX: shadow.offset.x, y: -shadow.offset.y))
+            let reference = SharedGaussianBlur.apply(
+                unblurred,
+                radius: shadow.radius,
+                bounds: canvasRect,
+                clampsEdges: false
+            )
+            let cachedFirst = SharedShadowMaskCache.mask(
+                sourceRect: sourceRect,
+                cornerRadius: 24,
+                shadow: shadow,
+                canvasRect: canvasRect
+            )
+            let cachedSecond = SharedShadowMaskCache.mask(
+                sourceRect: sourceRect,
+                cornerRadius: 24,
+                shadow: shadow,
+                canvasRect: canvasRect
+            )
+            XCTAssertTrue(canvasRect.contains(cachedFirst.extent))
+            XCTAssertEqual(cachedFirst.extent, cachedSecond.extent)
+            XCTAssertFalse(cachedFirst.extent.isEmpty)
+
+            var refBytes = [UInt8](repeating: 0, count: 192 * 108 * 4)
+            var cacheBytes = [UInt8](repeating: 0, count: 192 * 108 * 4)
+            let sampleBounds = CGRect(x: 0, y: 0, width: 192, height: 108)
+            let downscale = CGAffineTransform(scaleX: 0.1, y: 0.1)
+            context.render(
+                reference.transformed(by: downscale),
+                toBitmap: &refBytes,
+                rowBytes: 192 * 4,
+                bounds: sampleBounds,
+                format: .RGBA8,
+                colorSpace: colorSpace
+            )
+            context.render(
+                cachedSecond.transformed(by: downscale),
+                toBitmap: &cacheBytes,
+                rowBytes: 192 * 4,
+                bounds: sampleBounds,
+                format: .RGBA8,
+                colorSpace: colorSpace
+            )
+            let alphaDiff = zip(stride(from: 3, to: refBytes.count, by: 4), stride(from: 3, to: cacheBytes.count, by: 4))
+                .reduce(0.0) { $0 + abs(Double(refBytes[$1.0]) - Double(cacheBytes[$1.1])) } / Double(192 * 108) / 255.0
+            XCTAssertLessThan(alphaDiff, 0.015)
+        }
+    }
 }

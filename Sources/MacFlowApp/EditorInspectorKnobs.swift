@@ -89,6 +89,7 @@ struct EditorTransactionalReadout: View {
 /// One drag or wheel burst owns one continuous interaction and undo step.
 struct EditorTransactionalKnob: View {
     @ObservedObject var editorStore: EditorStore
+    @ObservedObject private var liveInteractionUpdates: EditorInteractionUpdates
     let title: String
     var label: String? = nil
     let value: Binding<Double>
@@ -97,6 +98,29 @@ struct EditorTransactionalKnob: View {
     var format: EditorSliderValueFormat = .decimal2
     var accessibilityTitle: String? = nil
     let onError: (String) -> Void
+
+    init(
+        editorStore: EditorStore,
+        title: String,
+        label: String? = nil,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        commandScope: EditorInteractionCommandScope,
+        format: EditorSliderValueFormat = .decimal2,
+        accessibilityTitle: String? = nil,
+        onError: @escaping (String) -> Void
+    ) {
+        self.editorStore = editorStore
+        _liveInteractionUpdates = ObservedObject(wrappedValue: editorStore.interactionUpdates)
+        self.title = title
+        self.label = label
+        self.value = value
+        self.range = range
+        self.commandScope = commandScope
+        self.format = format
+        self.accessibilityTitle = accessibilityTitle
+        self.onError = onError
+    }
 
     @Environment(\.consolePalette) private var palette
     @Environment(\.isEnabled) private var isEnabled
@@ -309,6 +333,7 @@ struct EditorKnobRow<Content: View>: View {
 /// shows the fader's setting; it is not a signal meter.
 struct EditorMixerStrip: View {
     @ObservedObject var editorStore: EditorStore
+    @ObservedObject private var liveInteractionUpdates: EditorInteractionUpdates
     let title: String
     let icon: AppLineIcon.Kind
     let detail: String
@@ -317,6 +342,29 @@ struct EditorMixerStrip: View {
     let commandScope: EditorInteractionCommandScope
     let accessibilityStem: String
     let onError: (String) -> Void
+
+    init(
+        editorStore: EditorStore,
+        title: String,
+        icon: AppLineIcon.Kind,
+        detail: String,
+        volume: Binding<Double>,
+        isMuted: Binding<Bool>,
+        commandScope: EditorInteractionCommandScope,
+        accessibilityStem: String,
+        onError: @escaping (String) -> Void
+    ) {
+        self.editorStore = editorStore
+        _liveInteractionUpdates = ObservedObject(wrappedValue: editorStore.interactionUpdates)
+        self.title = title
+        self.icon = icon
+        self.detail = detail
+        self.volume = volume
+        self.isMuted = isMuted
+        self.commandScope = commandScope
+        self.accessibilityStem = accessibilityStem
+        self.onError = onError
+    }
 
     @Environment(\.consolePalette) private var palette
     @Environment(\.isEnabled) private var isEnabled

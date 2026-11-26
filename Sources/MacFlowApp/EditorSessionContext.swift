@@ -375,7 +375,7 @@ extension EditorSessionContext {
             },
             deleteProject: { [weak model] in
                 guard model?.editorSessionID == id.rawValue else { return }
-                model?.requestDeleteCurrentProject()
+                model?.deleteCurrentProjectAndClose()
             },
             chooseWallpaper: { [weak model] in
                 guard model?.editorSessionID == id.rawValue else { return nil }
@@ -404,7 +404,7 @@ extension EditorSessionContext {
             revealProject: { [weak model] in
                 guard model?.editorSessionID == id.rawValue,
                       let packageURL = model?.currentSession?.packageURL else { return }
-                NSWorkspace.shared.activateFileViewerSelecting([packageURL])
+                FinderReveal.select(packageURL)
             },
             exportSourceMedia: { [weak model] in
                 guard model?.editorSessionID == id.rawValue else { return }

@@ -34,12 +34,33 @@ extension EditorPlaybackController {
     /// 布 `hoverPreviewTime`，每次落地只触发一次画布重绘。
     func updateHoverPreview(to requestedTime: TimeInterval) {
         guard !isPlaying, !scrubIsActive, primaryPlayer != nil else { return }
-        let target = EditorPlaybackClockPolicy.clampedTime(
+        let clamped = EditorPlaybackClockPolicy.clampedTime(
             requestedTime,
             duration: duration
         )
+        let target = Self.quantizedHoverPreviewTime(
+            clamped,
+            frameRate: frameRate,
+            duration: duration
+        )
+        let baseline = hoverSeekCoalescer.pendingTarget ?? hoverPreviewTime
+        if let baseline, abs(target - baseline) < 0.000_1 {
+            return
+        }
         hoverSeekCoalescer.update(target)
         scheduleHoverSeekIfNeeded()
+    }
+
+    static func quantizedHoverPreviewTime(
+        _ time: TimeInterval,
+        frameRate: Int,
+        duration: TimeInterval
+    ) -> TimeInterval {
+        guard time.isFinite, duration.isFinite, duration > 0 else { return 0 }
+        if time <= 0 { return 0 }
+        if time >= duration { return duration }
+        let step = 1.0 / Double(max(frameRate, 1))
+        return min(max((time / step).rounded() * step, 0), duration)
     }
 
     /// 指针离开时间线（或窗口）时调用：画布立即回落到播放头的完整暂停帧

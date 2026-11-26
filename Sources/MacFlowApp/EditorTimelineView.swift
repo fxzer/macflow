@@ -819,6 +819,7 @@ struct EditorTimelineView: View {
     @State private var lastHeightReportLayout: EditorWorkspaceLayout?
     @State var derivedPresentationCache: EditorTimelineDerivedPresentationCache
     @State var dragFrameSession = EditorDragFrameSession()
+    @State var edgeScrubSession = EditorTimelineRulerScrubSession()
     @State var timelineZoom: Double
     @State var timelineZoomPersistenceTask: Task<Void, Never>?
     @State var timelineContentWidth: CGFloat = 1
@@ -1090,13 +1091,26 @@ struct EditorTimelineView: View {
             EditorFadingHairline(opacity: 0.08)
                 .frame(height: timelineDividerHeight, alignment: .center)
             GeometryReader { geometry in
-                let viewportWidth = max(geometry.size.width - presentedLabelWidth, 1)
+                let edgeGutter = timelineEdgeGutter
+                let viewportWidth = EditorTimelineRulerScrubMapping.viewportWidth(
+                    totalWidth: geometry.size.width,
+                    labelWidth: presentedLabelWidth,
+                    edgeGutter: edgeGutter
+                )
                 let contentWidth = viewportWidth * CGFloat(timelineZoom)
 
                 ScrollView(.vertical, showsIndicators: true) {
                 HStack(alignment: .top, spacing: 0) {
                     timelineLabels
                         .frame(width: presentedLabelWidth)
+
+                    timelineEdgeScrubGutter(
+                        edge: .left,
+                        gutterWidth: edgeGutter,
+                        viewportWidth: viewportWidth,
+                        contentWidth: contentWidth,
+                        duration: duration
+                    )
 
                     ScrollView(.horizontal, showsIndicators: false) {
                         timelineCanvas(width: contentWidth, duration: duration)
@@ -1111,11 +1125,20 @@ struct EditorTimelineView: View {
                                 .frame(width: 0, height: 0)
                             }
                     }
+                    .frame(width: viewportWidth)
                     .onContinuousHover(coordinateSpace: .local) { phase in
                         if case .ended = phase {
                             clearTimelineHoverLocation()
                         }
                     }
+
+                    timelineEdgeScrubGutter(
+                        edge: .right,
+                        gutterWidth: edgeGutter,
+                        viewportWidth: viewportWidth,
+                        contentWidth: contentWidth,
+                        duration: duration
+                    )
                 }
                 .frame(height: timelineDocumentHeight, alignment: .top)
                 .background { timelineRowGrid(labelWidth: presentedLabelWidth) }
@@ -1126,7 +1149,7 @@ struct EditorTimelineView: View {
                         duration: duration,
                         part: .knob,
                         scrollView: timelineScrollView,
-                        leadingInset: presentedLabelWidth,
+                        leadingInset: presentedLabelWidth + edgeGutter,
                         documentWidth: contentWidth,
                         isEmphasized: gestureOwnership.activeIntent == .scrub
                     )
@@ -1141,7 +1164,7 @@ struct EditorTimelineView: View {
             }
             .frame(height: timelineViewportHeight)
             HStack(spacing: 0) {
-                Color.clear.frame(width: presentedLabelWidth)
+                Color.clear.frame(width: presentedLabelWidth + timelineEdgeGutter)
                 // A neutral navigator, only while zoomed in. At full view the
                 // whole timeline is already visible, so the bar (and its old
                 // coloured effect markers) was just noise along the bottom.
@@ -1159,6 +1182,7 @@ struct EditorTimelineView: View {
                     "当前缩放 \(String(format: "%.1f", timelineZoom)) 倍；拖动可定位"
                 )
                 .help("拖动总览快速定位播放头和当前可视范围")
+                Color.clear.frame(width: timelineEdgeGutter)
             }
             .frame(height: timelineOverviewHeight)
 

@@ -31,7 +31,7 @@ extension EditorTimelineView {
                 return event
             }
 
-            if [12, 13, 2, 1, 51, 117].contains(event.keyCode),
+            if [12, 14, 2, 1, 51, 117].contains(event.keyCode),
                !EditorTimelineKeyboardContext.allowsEditing(
                     responder: event.window?.firstResponder, context: keyboardContext) {
                 return event
@@ -53,7 +53,7 @@ extension EditorTimelineView {
                             || clipboardModifiers == [.command, .shift])
                 case 123, 124:
                     isTimelineCommand = editingModifiers.isEmpty
-                case 12, 13, 2, 1:
+                case 12, 14, 2, 1:
                     isTimelineCommand = editingModifiers.isEmpty && !event.isARepeat
                 case 51, 117:
                     isTimelineCommand = !event.isARepeat
@@ -95,7 +95,7 @@ extension EditorTimelineView {
             case 12 where !hasEditingModifier && !event.isARepeat: // Q
                 rippleDeleteBeforePlayhead()
                 return nil
-            case 13 where !hasEditingModifier && !event.isARepeat: // W
+            case 14 where !hasEditingModifier && !event.isARepeat: // E
                 rippleDeleteAfterPlayhead()
                 return nil
             case 2 where !hasEditingModifier && !event.isARepeat: // D
@@ -150,9 +150,7 @@ extension EditorTimelineView {
             Task { @MainActor in
                 guard !editorStore.cropPresentation.isActive,
                       self.selectedCameraSyncAnchorID == selectedCameraSyncAnchorID else { return }
-                performTimelineKeyboardEdit("删除摄像头同步点") {
-                    removeCameraSyncAnchor(id: selectedCameraSyncAnchorID)
-                }
+                removeCameraSyncAnchor(id: selectedCameraSyncAnchorID)
             }
             return true
         }
@@ -167,7 +165,7 @@ extension EditorTimelineView {
         return true
     }
 
-    /// Current playhead time for split (S) and ripple trim (Q/W).
+    /// Current playhead time for split (S) and ripple trim (Q/E).
     var effectiveTimelineEditTime: TimeInterval {
         snappedTimelineTime(playbackTime)
     }
@@ -240,8 +238,6 @@ extension EditorTimelineView {
 
     func splitCurrentTimelineSelectionAtPlayhead() {
         guard !editorStore.cropPresentation.isActive else { return }
-        let revision = editorStore.revision
-        defer { publishTimelineEditFeedback(since: revision, actionName: "分割片段") }
         let time = effectiveTimelineEditTime
         switch EditorTimelineSplitTarget(selection: editorStore.selection) {
         case let .zoom(id):
@@ -292,7 +288,7 @@ extension EditorTimelineView {
         do {
             try editorStore.replaceZoom(
                 resized,
-                actionName: edge == .left ? "Q 修剪缩放开始" : "W 修剪缩放结束"
+                actionName: edge == .left ? "Q 修剪缩放开始" : "E 修剪缩放结束"
             )
             seekTimeline(to: edge == .left ? resized.startTime : resized.endTime)
         } catch {
@@ -305,8 +301,6 @@ extension EditorTimelineView {
     /// trim its leading edge to the edit point instead of affecting the primary clip.
     func rippleDeleteBeforePlayhead() {
         guard !editorStore.cropPresentation.isActive else { return }
-        let revision = editorStore.revision
-        defer { publishTimelineEditFeedback(since: revision, actionName: "修剪片段开始") }
         let editTime = effectiveTimelineEditTime
         switch EditorTimelineSplitTarget(selection: editorStore.selection) {
         case let .zoom(id):
@@ -341,13 +335,11 @@ extension EditorTimelineView {
         }
     }
 
-    /// W: remove material from the edit point to the current segment's next edit
+    /// E: remove material from the edit point to the current segment's next edit
     /// and ripple the following segment to the same frame boundary. When a timed
     /// effect is selected, trim its trailing edge to the edit point instead.
     func rippleDeleteAfterPlayhead() {
         guard !editorStore.cropPresentation.isActive else { return }
-        let revision = editorStore.revision
-        defer { publishTimelineEditFeedback(since: revision, actionName: "修剪片段结束") }
         let editTime = effectiveTimelineEditTime
         switch EditorTimelineSplitTarget(selection: editorStore.selection) {
         case let .zoom(id):
@@ -370,7 +362,7 @@ extension EditorTimelineView {
                     edge: .right,
                     toOutputTime: editTime,
                     fullSourceDuration: fullSourceDuration,
-                    actionName: "W 波纹删除"
+                    actionName: "E 波纹删除"
                 )
                 primaryTrimDraft = nil
                 primaryRetimeDraft = nil
@@ -384,8 +376,6 @@ extension EditorTimelineView {
 
     func removeTimelineTarget(_ target: EditorTimelineDeleteTarget) {
         guard !editorStore.cropPresentation.isActive else { return }
-        let revision = editorStore.revision
-        defer { publishTimelineEditFeedback(since: revision, actionName: "删除片段") }
         withTransaction(Transaction(animation: nil)) {
             switch target {
             case let .primarySegment(id):

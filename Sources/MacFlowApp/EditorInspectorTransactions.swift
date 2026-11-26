@@ -103,6 +103,7 @@ enum EditorSliderValueFormat: Equatable, Hashable, Sendable {
 
 struct EditorTransactionalSlider: View {
     @ObservedObject var editorStore: EditorStore
+    @ObservedObject private var liveInteractionUpdates: EditorInteractionUpdates
     let value: Binding<Double>
     let range: ClosedRange<Double>
     let commandScope: EditorInteractionCommandScope
@@ -113,6 +114,33 @@ struct EditorTransactionalSlider: View {
     var scale: EditorSliderScale = .linear
     var onInteractionChanged: (Bool) -> Void = { _ in }
     let onError: (String) -> Void
+
+    init(
+        editorStore: EditorStore,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        commandScope: EditorInteractionCommandScope,
+        actionName: String,
+        title: String? = nil,
+        formatValue: ((Double) -> String)? = nil,
+        showsFloatingValue: Bool = true,
+        scale: EditorSliderScale = .linear,
+        onInteractionChanged: @escaping (Bool) -> Void = { _ in },
+        onError: @escaping (String) -> Void
+    ) {
+        self.editorStore = editorStore
+        _liveInteractionUpdates = ObservedObject(wrappedValue: editorStore.interactionUpdates)
+        self.value = value
+        self.range = range
+        self.commandScope = commandScope
+        self.actionName = actionName
+        self.title = title
+        self.formatValue = formatValue
+        self.showsFloatingValue = showsFloatingValue
+        self.scale = scale
+        self.onInteractionChanged = onInteractionChanged
+        self.onError = onError
+    }
 
     var body: some View {
         EditorSlider(
@@ -257,6 +285,7 @@ enum EditorSliderRowStyle {
 
 struct EditorTransactionalSliderRow: View {
     @ObservedObject var editorStore: EditorStore
+    @ObservedObject private var liveInteractionUpdates: EditorInteractionUpdates
     let title: String
     let value: Binding<Double>
     let range: ClosedRange<Double>
@@ -270,6 +299,31 @@ struct EditorTransactionalSliderRow: View {
     @State private var isTextEditing = false
     @State private var hasTextPreview = false
 
+    init(
+        editorStore: EditorStore,
+        title: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        commandScope: EditorInteractionCommandScope,
+        format: EditorSliderValueFormat = .decimal2,
+        accessibilityTitle: String? = nil,
+        compact: Bool = false,
+        style: EditorSliderRowStyle = .bar,
+        onError: @escaping (String) -> Void
+    ) {
+        self.editorStore = editorStore
+        _liveInteractionUpdates = ObservedObject(wrappedValue: editorStore.interactionUpdates)
+        self.title = title
+        self.value = value
+        self.range = range
+        self.commandScope = commandScope
+        self.format = format
+        self.accessibilityTitle = accessibilityTitle
+        self.compact = compact
+        self.style = style
+        self.onError = onError
+    }
+
     private var parameterTitle: String { accessibilityTitle ?? title }
 
     var body: some View {
@@ -282,9 +336,9 @@ struct EditorTransactionalSliderRow: View {
     /// The parameter as an extent: its name above, then a bar with the value
     /// written inside it.
     private var barBody: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(appLocalized(title))
-                .font(.appUI(size: 13))
+                .font(.appUI(size: 12))
                 .foregroundStyle(EditorTheme.secondaryText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)

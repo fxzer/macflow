@@ -48,6 +48,7 @@ extension EditorView {
             case .cursor: editorStore.selection = .cursor
             case .camera: editorStore.selection = .camera
             case .audio:
+                if case .primarySegment = editorStore.selection { break }
                 editorStore.selection = .audio(sourceHasAudio ? .system : .microphone)
             }
         }
@@ -169,6 +170,7 @@ extension EditorView {
             }
             .frame(width: size.width, height: size.height)
         }
+        .background(EditorKeyboardRegion(context: .workspace))
         .animation(SpringMotion.layout, value: ratio)
         .animation(nil, value: isCropping)
     }
@@ -179,9 +181,9 @@ extension EditorView {
         EditorConsole.palette(for: selectedInspector)
     }
 
-    func presentUndoToast(redo: Bool, actionName: String, isEdit: Bool = false) {
+    func presentUndoToast(redo: Bool, actionName: String) {
         let id = (undoToast?.id ?? 0) + 1
-        undoToast = EditorUndoToast(id: id, isRedo: redo, actionName: actionName, isEdit: isEdit)
+        undoToast = EditorUndoToast(id: id, isRedo: redo, actionName: actionName)
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(1400))
             if undoToast?.id == id { undoToast = nil }

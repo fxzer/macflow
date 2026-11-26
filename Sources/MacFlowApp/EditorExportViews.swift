@@ -93,10 +93,13 @@ struct ExportWorkbench: View {
     @State var customOutputBaseName: String?
     @State var outputDirectoryURL: URL?
     @State var isEditingOutputName = false
+    @State var isHoveringOutputName = false
     @State var outputNameDraft = ""
     @State var outputNameAtEditingStart = ""
     @State var outputNameError: String?
     @FocusState var outputNameFocused: Bool
+    @State var outputNameInputRegion = EditorTextInputRegion()
+    @State var outputNameMouseMonitor: Any?
     @State var selectedOutputKind: ExportOutputKind = .video
     @State var didPrepareOutput = false
 
@@ -185,9 +188,6 @@ struct ExportWorkbench: View {
                 exporter.resetResultForNewExportSelection()
             }
             selectedOutputKind = .preferred(AppPreferences.lastExportOutputKind, hasAudio: preparedMixHasAudio)
-            updateExportSettings(actionName: "继承源录制帧率") {
-                $0.inheritSourceFrameRate(editorStore.project.capture.captureFrameRate)
-            }
             prepareSuggestedOutputURLIfNeeded()
         }
         .onChange(of: selectedOutputURL) { _, _ in
@@ -220,7 +220,15 @@ struct ExportWorkbench: View {
             refreshAutomaticOutputNameIfNeeded()
         }
         .onChange(of: isEditingOutputName) { _, editing in
-            if !editing { refreshAutomaticOutputNameIfNeeded() }
+            if editing {
+                installOutputNameMouseMonitor()
+            } else {
+                removeOutputNameMouseMonitor()
+                refreshAutomaticOutputNameIfNeeded()
+            }
+        }
+        .onDisappear {
+            removeOutputNameMouseMonitor()
         }
     }
 
@@ -258,7 +266,7 @@ struct ExportWorkbench: View {
 
                 Spacer(minLength: 16)
 
-                Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: {
+                Button { FinderReveal.select(url) } label: {
                     Label { Text("在访达中显示") } icon: { AppLineIcon(kind: .folder, size: 16) }
                         .fixedSize()
                 }

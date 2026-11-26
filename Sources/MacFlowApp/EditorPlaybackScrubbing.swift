@@ -21,7 +21,7 @@ extension EditorPlaybackController {
         primaryPlayer.pauseTransport()
         cameraPlayer?.pauseTransport()
         primaryPlayer.cancelPendingSeeks()
-        isPlaying = false
+        if isPlaying { isPlaying = false }
         cancelPausedFrameDecode()
         // Let the existing live-output frame remain as the visual fallback;
         // stale exact paused images must not cover newly landed scrub frames.

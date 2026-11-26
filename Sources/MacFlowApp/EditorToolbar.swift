@@ -38,14 +38,7 @@ extension EditorView {
             EditorToolbarLayout {
                 HStack(spacing: 2) {
                     projectMenu
-                    Button { hostActions.deleteProject() } label: {
-                        EditorToolbarIconSurface(systemName: "trash")
-                    }
-                    .buttonStyle(EditorToolbarPressButtonStyle(isDestructive: true))
-                    .disabled(isCropping || isEditingTitle)
-                    .help("删除当前项目…")
-                    .accessibilityLabel("删除当前项目")
-                    .accessibilityIdentifier("editor.project.delete")
+                    deleteProjectToolbarButton
                     persistenceIndicator
                 }
 
@@ -72,7 +65,10 @@ extension EditorView {
                         .disabled(isCropping || isSavingStylePreset)
                         .help("保存或复用完整场景配置")
 
-                    Button { _ = presentExport(scope: .fullProject) } label: {
+                    Button {
+                        projectDeleteArming.disarm()
+                        _ = presentExport(scope: .fullProject)
+                    } label: {
                         HStack(spacing: 6) {
                             AppLineIcon(kind: .share, size: 14)
                             Text("导出")
@@ -83,18 +79,46 @@ extension EditorView {
                     .help(appLocalized(isCropping ? "请先完成或取消裁切" : "导出成片（⌘E）"))
                     .accessibilityLabel("导出")
                     .firstUseTourTarget("editor.export", in: .editor, highlight: .rounded(16))
-                    EditorAppearanceToggleButton()
-                    Button { AppSettingsWindowController.shared.show() } label: {
-                        EditorToolbarIconSurface(systemName: "gearshape")
-                    }
-                    .buttonStyle(EditorToolbarPressButtonStyle())
-                    .help(appLocalized("设置…")).accessibilityLabel(appLocalized("设置…"))
                 }
             }
         }
         .frame(height: EditorChromeMetrics.titleBarHeight)
         .background(EditorTheme.chromeBar)
+        .background(EditorKeyboardRegion(context: .workspace))
         .zIndex(100)
+        .onChange(of: isCropping) { _, cropping in if cropping { projectDeleteArming.disarm() } }
+        .onChange(of: isEditingTitle) { _, editing in if editing { projectDeleteArming.disarm() } }
+        .onDisappear { projectDeleteArming.disarm() }
+    }
+
+    private var deleteProjectToolbarButton: some View {
+        let isArmed = projectDeleteArming.isArmed
+        return Button {
+            projectDeleteArming.trigger { hostActions.deleteProject() }
+        } label: {
+            ZStack {
+                if isArmed {
+                    Circle()
+                        .fill(Color(nsColor: .systemRed))
+                        .frame(width: 28, height: 28)
+                        .transition(.scale(scale: 0.72).combined(with: .opacity))
+                    InPlaceCountdownRingOverlay(arming: projectDeleteArming, inset: 2.5, lineWidth: 1.5)
+                        .frame(width: 28, height: 28)
+                    Image(systemName: "trash.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+                } else {
+                    EditorToolbarIconSurface(systemName: "trash")
+                }
+            }
+            .frame(width: 30, height: 30)
+            .animation(SpringMotion.quick, value: isArmed)
+        }
+        .buttonStyle(EditorToolbarPressButtonStyle(isDestructive: !isArmed))
+        .disabled(isCropping || isEditingTitle)
+        .help(appLocalized(isArmed ? "再次点击确认移到废纸篓" : "删除当前项目"))
+        .accessibilityLabel(appLocalized(isArmed ? "再次点击确认移到废纸篓" : "删除当前项目"))
+        .accessibilityIdentifier("editor.project.delete")
     }
 
     /// Canvas tools and transport share one floating capsule under the

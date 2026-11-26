@@ -6,9 +6,23 @@ import SwiftUI
 /// transaction as the other animation parameters (one drag / one undo).
 struct EditorFocusEffectInspector: View {
     @ObservedObject var editorStore: EditorStore
+    @ObservedObject private var liveInteractionUpdates: EditorInteractionUpdates
     var sourceImage: NSImage? = nil
     let selection: EditorSelection
     let onError: (String) -> Void
+
+    init(
+        editorStore: EditorStore,
+        sourceImage: NSImage? = nil,
+        selection: EditorSelection,
+        onError: @escaping (String) -> Void
+    ) {
+        self.editorStore = editorStore
+        _liveInteractionUpdates = ObservedObject(wrappedValue: editorStore.interactionUpdates)
+        self.sourceImage = sourceImage
+        self.selection = selection
+        self.onError = onError
+    }
 
     private var effect: FocusEffect? {
         switch selection {
@@ -33,6 +47,7 @@ struct EditorFocusEffectInspector: View {
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 8)
                 EditorToggle(isOn: Binding(get: { effect != nil }, set: {
+                    _ = editorStore.prepareForExternalAction(.projectReplacement)
                     update($0 ? FocusEffect(linear: isLinear) : nil)
                     commit()
                 }))
@@ -60,6 +75,7 @@ struct EditorFocusEffectInspector: View {
                         }
                     },
                     selection: Binding(get: { effect.target }, set: { target in
+                        _ = editorStore.prepareForExternalAction(.projectReplacement)
                         var updated = effect
                         updated.target = target
                         update(updated)

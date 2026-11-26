@@ -7,20 +7,8 @@ extension ExportWorkbench {
         VStack(alignment: .leading, spacing: 6) {
             exportCaption("文件")
             VStack(spacing: 2) {
-                Group {
-                    if isEditingOutputName {
-                        exportFileNameRow
-                    } else {
-                        Button { beginOutputNameEditing() } label: {
-                            exportFileNameRow
-                        }
-                        .buttonStyle(EditorToolbarPressButtonStyle(cornerRadius: EditorInterfaceRadius.control))
-                        .help(appLocalized("更改文件名"))
-                        .accessibilityLabel(appLocalized("更改文件名"))
-                        .accessibilityValue(selectedOutputURL?.lastPathComponent ?? "\(projectDisplayName).\(selectedOutputKind.fileExtension)")
-                    }
-                }
-                .disabled(exporter.isExporting)
+                exportFileNameRow
+                    .disabled(exporter.isExporting)
                 Button { chooseOutputLocation() } label: {
                     HStack(spacing: 8) {
                         AppLineIcon(kind: .folder, size: 14)
@@ -62,41 +50,82 @@ extension ExportWorkbench {
 
     var exportFileNameRow: some View {
         HStack(spacing: 8) {
-            if isEditingOutputName {
-                TextField("", text: $outputNameDraft)
-                    .textFieldStyle(.plain)
-                    .tint(nil)
-                    .font(.appUI(size: 13))
-                    .focused($outputNameFocused)
-                    .onSubmit { _ = commitOutputNameEditing() }
-                    .onExitCommand { cancelOutputNameEditing() }
-                    .onChange(of: outputNameDraft) { _, _ in
-                        outputNameError = nil
-                    }
-                    .onChange(of: outputNameFocused) { _, focused in
-                        guard !focused, isEditingOutputName else { return }
-                        if outputFileNameValidationError(outputNameDraft) == nil {
-                            _ = commitOutputNameEditing()
-                        } else {
-                            cancelOutputNameEditing()
+            ZStack(alignment: .leading) {
+                if isEditingOutputName {
+                    TextField("", text: $outputNameDraft)
+                        .labelsHidden()
+                        .textFieldStyle(.plain)
+                        .tint(nil)
+                        .font(.appUI(size: 13, weight: .medium))
+                        .focused($outputNameFocused)
+                        .onSubmit { _ = commitOutputNameEditing() }
+                        .onExitCommand { cancelOutputNameEditing() }
+                        .onChange(of: outputNameDraft) { _, _ in
+                            outputNameError = nil
                         }
-                    }
-                    .accessibilityLabel(appLocalized("文件名"))
-            } else {
-                Text(selectedOutputURL?.deletingPathExtension().lastPathComponent ?? projectDisplayName)
-                    .font(.appUI(size: 13, weight: .medium)).foregroundStyle(EditorTheme.primaryText)
-                    .lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 8)
+                        .onChange(of: outputNameFocused) { _, focused in
+                            guard !focused, isEditingOutputName else { return }
+                            commitOutputNameEditingFromBlur()
+                        }
+                        .accessibilityLabel(appLocalized("文件名"))
+                } else {
+                    Text(selectedOutputURL?.deletingPathExtension().lastPathComponent ?? projectDisplayName)
+                        .font(.appUI(size: 13, weight: .medium))
+                        .foregroundStyle(EditorTheme.primaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 20, maxHeight: 20, alignment: .leading)
+
             Text("." + selectedOutputKind.fileExtension)
-                .font(.appUI(size: 12)).foregroundStyle(EditorTheme.tertiaryText)
+                .font(.appUI(size: 12))
+                .foregroundStyle(EditorTheme.tertiaryText)
+                .fixedSize()
+
+            // 编辑态保留图标占位宽度，防止扩展名水平瞬移引发视觉抖动。
+            AppLineIcon(kind: .pencil, size: 12)
+                .foregroundStyle(EditorTheme.tertiaryText)
+                .opacity(isEditingOutputName ? 0 : 1)
+                .frame(width: 12, height: 12)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 36)
+        .contentShape(RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous))
+        .background(
+            EditorTheme.chrome(
+                isEditingOutputName
+                    ? 0.06
+                    : (isHoveringOutputName && !exporter.isExporting ? EditorStateWash.hover : 0)
+            ),
+            in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous)
+                .strokeBorder(
+                    isEditingOutputName
+                        ? EditorTheme.platinumAccent.opacity(0.45)
+                        : EditorTheme.chrome(isHoveringOutputName && !exporter.isExporting ? 0.06 : 0),
+                    lineWidth: 0.5
+                )
+                .allowsHitTesting(false)
+        }
+        .background(EditorTextInputRegionAnchor(region: outputNameInputRegion))
+        .onHover { isHoveringOutputName = $0 }
+        .overlay {
             if !isEditingOutputName {
-                AppLineIcon(kind: .pencil, size: 12).foregroundStyle(EditorTheme.tertiaryText)
+                Button { beginOutputNameEditing() } label: {
+                    RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous)
+                        .fill(.clear)
+                        .contentShape(RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help(appLocalized("更改文件名"))
+                .accessibilityLabel(appLocalized("更改文件名"))
+                .accessibilityValue(selectedOutputURL?.lastPathComponent ?? "\(projectDisplayName).\(selectedOutputKind.fileExtension)")
             }
         }
-        .padding(.horizontal, 10).frame(height: 36)
-        .background(EditorTheme.chrome(isEditingOutputName ? 0.06 : 0),
-                    in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous))
+        .transaction { $0.animation = nil }
     }
 
     var exportPreviewSummary: some View {

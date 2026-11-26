@@ -53,24 +53,3 @@ final class EditorKeyboardRegionView: NSView {
     var context = EditorTimelineKeyboardContext.other
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
-
-extension Notification.Name {
-    static let editorDidPerformTimelineEdit = Notification.Name(
-        "cn.laogou.macflow.editor-did-perform-timeline-edit"
-    )
-}
-
-extension EditorTimelineView {
-    /// revision 变化才提示，边界处无效按键不会冒出成功提示。
-    func performTimelineKeyboardEdit(_ actionName: String, _ edit: () -> Void) {
-        let previousRevision = editorStore.revision
-        edit()
-        publishTimelineEditFeedback(since: previousRevision, actionName: actionName)
-    }
-
-    func publishTimelineEditFeedback(since revision: UInt64, actionName: String) {
-        guard editorStore.revision != revision else { return }
-        NotificationCenter.default.post(name: .editorDidPerformTimelineEdit,
-            object: editorStore, userInfo: ["actionName": actionName])
-    }
-}

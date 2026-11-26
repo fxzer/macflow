@@ -9,9 +9,9 @@ import SwiftUI
 struct EditorZoomEnvelope: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var editorStore: EditorStore
-    let animation: ZoomAnimationClip
-    let track: ZoomAnimationTrack
-    let trackRevision: UInt64
+    @ObservedObject private var liveInteractionUpdates: EditorInteractionUpdates
+    private let initialAnimation: ZoomAnimationClip
+    private let timelineDuration: TimeInterval
     let scale: Binding<Double>
     let enter: Binding<Double>
     let exit: Binding<Double>
@@ -25,6 +25,33 @@ struct EditorZoomEnvelope: View {
     @State private var frozenTotal: Double?
     @State private var wipe: CGFloat = 1
     @State private var curveCache = EnvelopeCurveCache()
+    @State private var trackCache = EditorInspectorZoomTrackCache()
+
+    init(
+        editorStore: EditorStore,
+        animation: ZoomAnimationClip,
+        timelineDuration: TimeInterval,
+        scale: Binding<Double>,
+        enter: Binding<Double>,
+        exit: Binding<Double>,
+        playbackTime: TimeInterval,
+        onError: @escaping (String) -> Void
+    ) {
+        self.editorStore = editorStore
+        _liveInteractionUpdates = ObservedObject(wrappedValue: editorStore.interactionUpdates)
+        self.initialAnimation = animation
+        self.timelineDuration = timelineDuration
+        self.scale = scale
+        self.enter = enter
+        self.exit = exit
+        self.playbackTime = playbackTime
+        self.onError = onError
+    }
+
+    private var animation: ZoomAnimationClip {
+        editorStore.previewProject.zoomAnimations.first(where: { $0.id == initialAnimation.id })
+            ?? initialAnimation
+    }
 
     private enum Node: CaseIterable { case enterEnd, holdEnd, exitEnd }
 
@@ -192,10 +219,17 @@ struct EditorZoomEnvelope: View {
 
     // MARK: Curve
 
+    private func resolvedZoomTrack() -> (track: ZoomAnimationTrack, revision: UInt64) {
+        trackCache.resolved(
+            for: editorStore.previewProject.zoomAnimations,
+            duration: timelineDuration
+        )
+    }
+
     private func magnificationAt(_ t: Double) -> Double {
         // Sample the evaluated track, including adjacent hand-offs and saved
         // phase offsets. Authoring knobs still retain the requested durations.
-        track.sample(
+        resolvedZoomTrack().track.sample(
             at: animation.startTime + min(max(t, 0), curveDuration),
             motion: editorStore.previewProject.motion
         ).scale
@@ -203,18 +237,26 @@ struct EditorZoomEnvelope: View {
 
     private func curvePoints(plot: CGRect) -> [CGPoint] {
         let steps = max(Int(plot.width / 3), 24)
+        let resolved = resolvedZoomTrack()
         let key = EnvelopeCurveCache.Key(
-            trackRevision: trackRevision, animationID: animation.id, motion: editorStore.previewProject.motion,
+            trackRevision: resolved.revision, animationID: animation.id, motion: editorStore.previewProject.motion,
             steps: steps, plot: plot, total: total
         )
         if curveCache.key == key { return curveCache.points }
         let points = (0...steps).map { step -> CGPoint in
             let t = Double(step) / Double(steps) * curveDuration
-            return CGPoint(x: x(t, plot: plot), y: y(magnificationAt(t), plot: plot))
+            return CGPoint(x: x(t, plot: plot), y: y(magnificationAt(t, in: resolved.track), plot: plot))
         }
         curveCache.key = key
         curveCache.points = points
         return points
+    }
+
+    private func magnificationAt(_ t: Double, in track: ZoomAnimationTrack) -> Double {
+        track.sample(
+            at: animation.startTime + min(max(t, 0), curveDuration),
+            motion: editorStore.previewProject.motion
+        ).scale
     }
 
     private func drawing(plot: CGRect) -> EnvelopeDrawing {

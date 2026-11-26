@@ -99,6 +99,7 @@ extension EditorInspectorView {
                 EditorZoomFocusPreview(playbackController: playbackController, animation: animation) { previewTime in
                     ZoomFocusMap(
                         mediaSession: mediaSession,
+                        liveInteractionUpdates: editorStore.interactionUpdates,
                         outputTime: previewTime,
                         sourcePixelSize: sourcePixelSize,
                         focus: displayedZoomFocusBinding(index),
@@ -133,8 +134,7 @@ extension EditorInspectorView {
                     EditorZoomEnvelope(
                         editorStore: editorStore,
                         animation: zoomTrack.clip(id: animation.id) ?? animation,
-                        track: zoomTrack,
-                        trackRevision: resolvedZoom.revision,
+                        timelineDuration: timelineDuration,
                         scale: zoomAnimationDoubleBinding(index, keyPath: \.scale),
                         enter: zoomAnimationTransitionDurationBinding(index, entering: true),
                         exit: zoomAnimationTransitionDurationBinding(index, entering: false),

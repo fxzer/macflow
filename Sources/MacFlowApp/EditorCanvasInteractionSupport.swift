@@ -90,9 +90,11 @@ struct CanvasObjectInteractionChrome {
 
 @MainActor
 final class EditorCanvasDragPreviewRenderer {
-    private lazy var context = CIContext(options: [
-        .cacheIntermediates: false,
-    ])
+    private let colorProfile = try? CoreImageFrameColorProfile(contract: .sdrDesktop)
+    private lazy var context: CIContext = {
+        colorProfile?.makeContext(cacheIntermediates: false)
+            ?? CIContext(options: [.cacheIntermediates: false])
+    }()
 
     static func rasterScale(
         sourceSize: CGSize,
@@ -108,8 +110,12 @@ final class EditorCanvasDragPreviewRenderer {
     }
 
     func image(from source: CIImage, maximumPixelSize: CGSize) async -> NSImage? {
-        guard let output = await PreviewImageRasterizer.image(source, context: context,
-            maximumSize: maximumPixelSize), !Task.isCancelled else { return nil }
+        guard let output = await PreviewImageRasterizer.image(
+            source,
+            context: context,
+            maximumSize: maximumPixelSize,
+            colorSpace: colorProfile?.outputColorSpace
+        ), !Task.isCancelled else { return nil }
         return NSImage(cgImage: output, size: NSSize(width: output.width, height: output.height))
     }
 

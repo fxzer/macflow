@@ -3,6 +3,7 @@ import AVFoundation
 import Combine
 import CoreImage
 import RecorderCore
+import SwiftUI
 import XCTest
 @testable import MacFlowApp
 
@@ -163,16 +164,19 @@ final class Batch2BInteractionTests: XCTestCase {
 
     func testHoverPreviewFramesDoNotInvalidateTransportSubscribers() {
         let controller = EditorPlaybackController()
-        var wholeController = 0, preview = 0
+        var wholeController = 0, preview = 0, pausedImages = 0
         let whole = controller.objectWillChange.sink { wholeController += 1 }
         let frames = controller.previewState.objectWillChange.sink { preview += 1 }
+        let paused = controller.pausedImagesState.objectWillChange.sink { pausedImages += 1 }
         for frame in 0..<600 { controller.hoverPreviewTime = Double(frame) / 60 }
         XCTAssertEqual(wholeController, 0)
         XCTAssertEqual(preview, 600)
+        XCTAssertEqual(pausedImages, 0)
         controller.pausedScreenImage = NSImage(size: NSSize(width: 16, height: 16))
         XCTAssertEqual(wholeController, 0)
-        XCTAssertEqual(preview, 601)
-        withExtendedLifetime([whole, frames]) {}
+        XCTAssertEqual(preview, 600, "静态暂停图更新不得广播给高频 previewState")
+        XCTAssertEqual(pausedImages, 1)
+        withExtendedLifetime([whole, frames, paused]) {}
     }
 
     func testPausedGeneratorsUseFiniteModeSpecificMaximumSizes() {
@@ -194,5 +198,195 @@ final class Batch2BInteractionTests: XCTestCase {
         let output = try XCTUnwrap(image)
         XCTAssertEqual(output.width, 1_280)
         XCTAssertEqual(output.height, 720)
+    }
+
+    func testWorkspaceContextAllowsTimelineEditingWhileInspectorDoesNot() {
+        XCTAssertTrue(EditorTimelineKeyboardContext.workspace.allowsEditing)
+        XCTAssertFalse(EditorTimelineKeyboardContext.inspector.allowsEditing)
+    }
+
+    func testScrubPreviewFramesPublishToCanvasPreviewStateWithoutPublishingController() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("scrub-test-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = folder.appendingPathComponent("source.mp4")
+        let writer = try AVAssetWriter(outputURL: source, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64
+        ])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 64
+        ])
+        writer.add(input)
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        var buffer: CVPixelBuffer?
+        XCTAssertEqual(CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, nil, &buffer), kCVReturnSuccess)
+        let pixel = try XCTUnwrap(buffer)
+        for frame in 0..<45 {
+            while !input.isReadyForMoreMediaData { await Task.yield() }
+            XCTAssertTrue(adaptor.append(pixel, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 30)))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        XCTAssertEqual(writer.status, .completed)
+
+        var project = RecorderProject(capture: CaptureConfiguration(captureFrameRate: .fps30, recordsSystemAudio: false))
+        project.media = ProjectMediaManifest(screen: ProjectMediaReference(relativePath: "source.mp4"))
+        let media = EditorMediaSession()
+        await media.prepare(EditorMediaRequest(
+            editorSessionID: EditorSessionID(), sourceURL: source, cameraURL: nil, microphoneURL: nil,
+            sourceSequence: project.timeline.sourceSequence, mediaManifest: project.media, pointerEvents: []
+        ))
+        let prepared = try XCTUnwrap(media.prepared)
+        let controller = EditorPlaybackController()
+        await controller.install(prepared, audio: project.audio, primarySegmentAudioOverrides: [:], frameRate: 30)
+        defer { controller.invalidate() }
+
+        var wholeController = 0, preview = 0
+        let whole = controller.objectWillChange.sink { wholeController += 1 }
+        let frames = controller.previewState.objectWillChange.sink { preview += 1 }
+
+        controller.beginScrubbing()
+        let before = preview
+        controller.updateScrubbing(to: 0.75)
+        for _ in 0..<100 where controller.previewState.scrubTime == nil || abs((controller.previewState.scrubTime ?? -1) - 0.75) > 0.01 {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(controller.previewState.scrubTime ?? -1, 0.75, accuracy: 0.01)
+        XCTAssertEqual(controller.stationaryRenderTick?.outputTime ?? -1, 0.75, accuracy: 0.01)
+        XCTAssertGreaterThan(preview, before, "拖动时间轴准心时必须触发 previewState 更新画布")
+        XCTAssertEqual(wholeController, 0, "拖动刷帧不得广播整棵 playbackController 视图树")
+
+        controller.endScrubbing()
+        XCTAssertFalse(controller.scrubIsActive)
+        XCTAssertNil(controller.previewState.scrubTime)
+        withExtendedLifetime([whole, frames]) {}
+    }
+
+    func testBackgroundAndMotionInspectorControlsObserveLiveInteractionUpdates() {
+        let store = EditorStore(project: RecorderProject())
+        let catalog = SystemWallpaperCatalog()
+        let binding = Binding<Double>(get: { store.previewProject.canvas.patternScale }, set: { _ in })
+        let backgroundInspector = EditorBackgroundInspector(
+            editorStore: store, systemWallpaperCatalog: catalog, onChooseWallpaper: { nil }, onError: { _ in }
+        )
+        XCTAssertNil(
+            Mirror(reflecting: backgroundInspector).children.first { $0.label == "_liveInteractionUpdates" },
+            "拖动背景滑块时不应重绘壁纸/流彩缩略图网格"
+        )
+        let media = EditorMediaSession()
+        let playback = EditorPlaybackController()
+        let inspector = EditorInspectorView(
+            editorStore: store,
+            mediaSession: media,
+            playbackController: playback,
+            pointerEvents: [],
+            selectedInspector: .constant(.frame),
+            isCameraSyncEditing: .constant(false),
+            visibleTimelineTracks: .constant([.zoom]),
+            isCropping: false,
+            cropDraft: .constant(.full),
+            onChooseWallpaper: { nil },
+            onError: { _ in }
+        )
+        XCTAssertNil(
+            Mirror(reflecting: inspector).children.first { $0.label == "_liveInteractionUpdates" },
+            "检查器顶层不得直接订阅 60Hz liveInteractionUpdates"
+        )
+        XCTAssertNil(
+            Mirror(reflecting: inspector).children.first { $0.label == "_playbackPreviewState" },
+            "检查器顶层不得直接订阅高频 scrubTime/hoverTime/discontinuityID"
+        )
+
+        let pointBinding = Binding<NormalizedPoint>(
+            get: { store.previewProject.canvas.contentPosition },
+            set: { _ in }
+        )
+        let colorBinding = Binding<HexColor>(
+            get: { store.previewProject.canvas.borderColor },
+            set: { _ in }
+        )
+        let views: [Any] = [
+            EditorFocusEffectInspector(editorStore: store, selection: .canvas, onError: { _ in }),
+            ScreenMotionTargetInspector(editorStore: store, clipID: UUID(), onError: { _ in }),
+            CameraMotionTargetInspector(editorStore: store, clipID: UUID(), onError: { _ in }),
+            EditorOpeningTimeline(
+                editorStore: store, sequence: store.previewProject.openingSequence,
+                elements: [], stagger: binding, duration: binding,
+                title: { $0.rawValue }, icon: { _ in "" }, onError: { _ in }
+            ),
+            EditorZoomEnvelope(
+                editorStore: store,
+                animation: ZoomAnimationClip(startTime: 0, endTime: 1, scale: 1.5),
+                timelineDuration: 10, scale: binding, enter: binding, exit: binding,
+                playbackTime: 0, onError: { _ in }
+            ),
+            EditorTransactionalPositionPad(
+                editorStore: store, title: "位置", point: pointBinding,
+                commandScope: .canvas, actionName: "位置", onError: { _ in }
+            ),
+            EditorTransactionalColorInput(
+                editorStore: store, title: "颜色", value: colorBinding,
+                commandScope: .canvas, actionName: "颜色", onError: { _ in }
+            ),
+            ZoomFocusMap(
+                mediaSession: media, liveInteractionUpdates: store.interactionUpdates,
+                outputTime: 0, sourcePixelSize: CGSize(width: 100, height: 100),
+                focus: pointBinding
+            ),
+            EditorTransactionalSliderRow(
+                editorStore: store, title: "流彩大小", value: binding, range: 0.5...5.0,
+                commandScope: .canvas, format: .multiplier, onError: { _ in }
+            ),
+            EditorTransactionalKnob(
+                editorStore: store, title: "大小", value: binding, range: 0.5...5.0,
+                commandScope: .canvas, format: .multiplier, onError: { _ in }
+            ),
+        ]
+        for view in views {
+            let updates = Mirror(reflecting: view).children
+                .first { $0.label == "_liveInteractionUpdates" }?
+                .value as? ObservedObject<EditorInteractionUpdates>
+            XCTAssertTrue(updates?.wrappedValue === store.interactionUpdates,
+                          "\(type(of: view)) 必须订阅 interactionUpdates 才能在拖动期间实时跟手")
+        }
+    }
+
+    func testEditorConsoleHUDCoalescesDuplicateNotificationsDuringSliderDrag() {
+        let hud = EditorConsoleHUD.shared
+        var changes = 0
+        let sub = hud.objectWillChange.sink { changes += 1 }
+        hud.show(title: "画布边距", text: "100px")
+        let settledCount = changes
+        for _ in 0..<20 {
+            hud.show(title: "画布边距", text: "100px")
+        }
+        XCTAssertEqual(changes, settledCount, "相同数值重复刷新不得广播 HUD 重绘")
+        hud.release()
+        withExtendedLifetime(sub) {}
+    }
+
+    func testSliderCoalescerDeliversOnlyLatestSampleOnFlush() {
+        let coalescer = EditorDragFrameCoalescer(schedulesDisplayFrames: true)
+        let session = EditorDragFrameSession(coalescer: coalescer)
+        var delivered: [Double] = []
+        for step in 1...10 {
+            coalescer.submit(owner: session) { delivered.append(Double(step)) }
+        }
+        coalescer.flush(owner: session)
+        XCTAssertEqual(delivered, [10], "高频拖拽合批后每帧仅提交最新采样值")
+    }
+
+    func testHoverPreviewTimeQuantizesSubFrameJitterToFrameGrid() {
+        let duration: TimeInterval = 10.0
+        let first = EditorPlaybackController.quantizedHoverPreviewTime(1.001, frameRate: 60, duration: duration)
+        let second = EditorPlaybackController.quantizedHoverPreviewTime(1.004, frameRate: 60, duration: duration)
+        let third = EditorPlaybackController.quantizedHoverPreviewTime(1.020, frameRate: 60, duration: duration)
+        XCTAssertEqual(first, second, accuracy: 0.000_001)
+        XCTAssertGreaterThan(third, first)
+        XCTAssertEqual(EditorPlaybackController.quantizedHoverPreviewTime(10.0, frameRate: 60, duration: duration), 10.0)
+        XCTAssertEqual(EditorPlaybackController.quantizedHoverPreviewTime(0.0, frameRate: 60, duration: duration), 0.0)
     }
 }

@@ -62,8 +62,22 @@ struct MotionInspectorScopeHeader: View {
 struct ScreenMotionTargetInspector: View {
     var sourceImage: NSImage? = nil
     @ObservedObject var editorStore: EditorStore
+    @ObservedObject private var liveInteractionUpdates: EditorInteractionUpdates
     let clipID: UUID
     let onError: (String) -> Void
+
+    init(
+        sourceImage: NSImage? = nil,
+        editorStore: EditorStore,
+        clipID: UUID,
+        onError: @escaping (String) -> Void
+    ) {
+        self.sourceImage = sourceImage
+        self.editorStore = editorStore
+        _liveInteractionUpdates = ObservedObject(wrappedValue: editorStore.interactionUpdates)
+        self.clipID = clipID
+        self.onError = onError
+    }
 
     private var clip: ScreenMotionClip? {
         editorStore.previewProject.timeline.screenMotionClips.first { $0.id == clipID }
@@ -248,8 +262,20 @@ struct ScreenMotionTargetInspector: View {
 
 struct CameraMotionTargetInspector: View {
     @ObservedObject var editorStore: EditorStore
+    @ObservedObject private var liveInteractionUpdates: EditorInteractionUpdates
     let clipID: UUID
     let onError: (String) -> Void
+
+    init(
+        editorStore: EditorStore,
+        clipID: UUID,
+        onError: @escaping (String) -> Void
+    ) {
+        self.editorStore = editorStore
+        _liveInteractionUpdates = ObservedObject(wrappedValue: editorStore.interactionUpdates)
+        self.clipID = clipID
+        self.onError = onError
+    }
 
     private var clip: CameraMotionClip? {
         editorStore.previewProject.timeline.cameraMotionClips.first { $0.id == clipID }
@@ -517,9 +543,9 @@ struct MotionValueSlider: View {
     }
 
     private var barBody: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(appLocalized(title))
-                .font(.appUI(size: 13))
+                .font(.appUI(size: 12))
                 .foregroundStyle(EditorTheme.secondaryText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -529,7 +555,6 @@ struct MotionValueSlider: View {
                 value: value,
                 range: range,
                 format: inputFormat,
-                valueTextOverride: valueText,
                 isTextEditing: $isTextEditing,
                 edit: EditorInspectorParameterEditConfiguration(
                     draftText: inputFormat.editingText(for: value),

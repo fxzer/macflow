@@ -308,6 +308,11 @@ final class NativeTimelinePlayheadNSView: NSView {
         trackedScrollView = nil
     }
 
+    #if DEBUG
+    var isKnobHiddenForTesting: Bool { knobLayer.isHidden }
+    var knobPositionXForTesting: CGFloat { knobLayer.position.x }
+    #endif
+
     private func updateLayers(time: TimeInterval? = nil) {
         let time = time ?? playbackController?.outputTime ?? 0
         let contentWidth = part == .line ? bounds.width : max(
@@ -317,18 +322,24 @@ final class NativeTimelinePlayheadNSView: NSView {
         let fraction = min(max(time / max(duration, 0.001), 0), 1)
         let lineX = contentWidth * CGFloat(fraction)
         let visible = trackedScrollView?.documentVisibleRect
-        let knobX = leadingInset + lineX - (visible?.minX ?? 0)
+        let rawKnobX = leadingInset + lineX - (visible?.minX ?? 0)
         let viewportWidth = visible?.width ?? max(bounds.width - leadingInset, 0)
+        // 允许 1.5pt 的亚像素舍入误差，避免拖到时间轴末尾时因 NSScrollView 整数对齐误隐藏准心。
+        let knobVisible = part == .knob
+            && rawKnobX >= leadingInset - 1.5
+            && rawKnobX <= leadingInset + viewportWidth + 1.5
+        let clampedKnobX = min(max(rawKnobX, leadingInset), leadingInset + viewportWidth)
+        let clampedLineX = min(max(lineX - 0.75, 0), max(contentWidth - 1.5, 0))
+        let clampedRimX = min(max(lineX - 1.75, 0), max(contentWidth - 3.5, 0))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         lineRimLayer.isHidden = part != .line
         lineLayer.isHidden = part != .line
         // An offscreen playhead must disappear, never stick to a viewport edge.
-        knobLayer.isHidden = part != .knob || knobX < leadingInset
-            || knobX > leadingInset + viewportWidth
-        lineLayer.frame = CGRect(x: lineX - 0.75, y: 0, width: 1.5, height: bounds.height)
-        lineRimLayer.frame = CGRect(x: lineX - 1.75, y: 0, width: 3.5, height: bounds.height)
-        knobLayer.position = CGPoint(x: knobX, y: bounds.height - 12.5)
+        knobLayer.isHidden = !knobVisible
+        lineLayer.frame = CGRect(x: clampedLineX, y: 0, width: 1.5, height: bounds.height)
+        lineRimLayer.frame = CGRect(x: clampedRimX, y: 0, width: 3.5, height: bounds.height)
+        knobLayer.position = CGPoint(x: clampedKnobX, y: bounds.height - 12.5)
         CATransaction.commit()
     }
 

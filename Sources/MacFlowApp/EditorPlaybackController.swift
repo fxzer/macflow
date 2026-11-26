@@ -212,17 +212,18 @@ final class EditorPlaybackController: ObservableObject {
         }
     }
     @Published private(set) var endpoints: EditorPlaybackMediaEndpoints?
+    let pausedImagesState = EditorPlaybackPausedImagesState()
     let previewState = EditorPlaybackPreviewState()
     var pausedScreenImage: NSImage? {
-        get { previewState.screenImage }
-        set { previewState.screenImage = newValue }
+        get { pausedImagesState.screenImage }
+        set { pausedImagesState.screenImage = newValue }
     }
     var pausedCameraImage: NSImage? {
-        get { previewState.cameraImage }
-        set { previewState.cameraImage = newValue }
+        get { pausedImagesState.cameraImage }
+        set { pausedImagesState.cameraImage = newValue }
     }
-    // 原生渲染 tick 消费此代次，不向整棵 SwiftUI 树广播 seek 序号。
-    private(set) var discontinuityID: UInt64 = 0
+    // 原生渲染 tick 消费此代次；只通过 previewState 唤醒画布，不向时间线等广播 seek 序号。
+    var discontinuityID: UInt64 { previewState.discontinuityID }
     var pausedFrameMaximumSize = EditorPreviewResolutionMode.defaultValue.maximumDecodeSize
     @Published private(set) var errorMessage: String?
     /// Acknowledges that the camera-only timing composition/player has been
@@ -317,7 +318,13 @@ final class EditorPlaybackController: ObservableObject {
     var scrubSeekCoalescer = EditorScrubSeekCoalescer()
     var scrubIsActive = false
     var scrubSeekGeneration: UInt64 = 0
-    var scrubPreviewTime: TimeInterval?
+    var scrubPreviewTime: TimeInterval? {
+        get { previewState.scrubTime }
+        set {
+            guard previewState.scrubTime != newValue else { return }
+            previewState.scrubTime = newValue
+        }
+    }
     /// EDT-030 悬浮预览轴：暂停时指针扫过时间线，画布实时显示所指帧，但
     /// 逻辑时钟（`latestOutputTime`、播放头、时间码、总览）保持不动；只有
     /// 传输层被物理 seek 到所指帧。悬浮结束时传输层回到播放头，下一次播
@@ -440,11 +447,21 @@ final class EditorPlaybackController: ObservableObject {
         }
         lifecycle = .preparing
         let bundle = prepared.composition
-        let pixelBufferAttributes: [String: any Sendable] = [
-            // Keep decoded H.264 frames in the hardware-native NV12 format.
-            // Core Image consumes this directly; asking AVPlayer for BGRA
-            // inserted a full-frame YCbCr conversion and 2.67x memory traffic
-            // before every preview composition.
+        let primarySize = bundle.primaryVideoComposition?.renderSize
+            ?? bundle.primaryVideoTrack.naturalSize
+        let primaryPixelCount =
+            Int(primarySize.width.rounded()) * Int(primarySize.height.rounded())
+        let screenPixelFormat = primaryPixelCount > 0
+            && primaryPixelCount <= CaptureVideoEncoderSettings.fullChromaMaxSurfacePixels
+            ? kCVPixelFormatType_32BGRA
+            : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        let screenPixelBufferAttributes: [String: any Sendable] = [
+            // 小分辨率（<= 2560×1600，如区域/1× 屏幕）保留 BGRA，避免实时播放时
+            // 比暂停抽帧降一档色度；4K/5K 仍走 NV12 减少内存带宽。
+            kCVPixelBufferPixelFormatTypeKey as String: screenPixelFormat,
+            kCVPixelBufferMetalCompatibilityKey as String: true,
+        ]
+        let cameraPixelBufferAttributes: [String: any Sendable] = [
             kCVPixelBufferPixelFormatTypeKey as String:
                 kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
             kCVPixelBufferMetalCompatibilityKey as String: true,
@@ -460,7 +477,7 @@ final class EditorPlaybackController: ObservableObject {
             bundle: bundle
         )
         let screenOutput = AVPlayerItemVideoOutput(
-            pixelBufferAttributes: pixelBufferAttributes
+            pixelBufferAttributes: screenPixelBufferAttributes
         )
         item.add(screenOutput)
         let player = transportFactory(item, false)
@@ -468,7 +485,7 @@ final class EditorPlaybackController: ObservableObject {
         let cameraItem = bundle.cameraComposition.map { AVPlayerItem(asset: $0) }
         let cameraOutput = cameraItem.map { item in
             let output = AVPlayerItemVideoOutput(
-                pixelBufferAttributes: pixelBufferAttributes
+                pixelBufferAttributes: cameraPixelBufferAttributes
             )
             item.add(output)
             return output
@@ -507,7 +524,7 @@ final class EditorPlaybackController: ObservableObject {
             }
             if seekToken != requestedSeek
                 || abs(outputTime - requestedOutputTime) > 0.000_001 { continue }
-            // Keep first-frame protection, but a seek/Q/W during this await
+            // Keep first-frame protection, but a seek/Q/E during this await
             // owns a newer logical playhead. Chase it instead of committing
             // the earlier target back over the user's next edit.
             async let decodedFirstScreen = loadInitialFrame(
@@ -1324,7 +1341,7 @@ final class EditorPlaybackController: ObservableObject {
     }
 
     func advanceDiscontinuity() {
-        discontinuityID &+= 1
+        previewState.discontinuityID &+= 1
     }
 
     func resetPlaybackAnchor(

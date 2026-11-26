@@ -311,7 +311,3 @@ struct EditorWarningButtonStyle: ButtonStyle {
         }
     }
 }
-
-/// Timeline junction controls already draw their own compact identity. This
-/// style adds tactile hover/press feedback without adding another visible card
-/// or changing the existing 28pt hit target.

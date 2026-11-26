@@ -13,6 +13,7 @@ struct EditorView: View {
     @StateObject var editorStore: EditorStore
     @StateObject var mediaSession: EditorMediaSession
     @StateObject var playbackController: EditorPlaybackController
+    @StateObject var projectDeleteArming = InPlaceTimedArming()
     @Environment(\.undoManager) var undoManager
     @State var showsExportSheet = false
     @State var exportScope: EditorExportScope = .fullProject
@@ -144,10 +145,6 @@ struct EditorView: View {
             guard !isCropping else { return }
             isSplitterResizing = false
             showsInspector.toggle()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .editorDidPerformTimelineEdit)) { note in
-            guard let store = note.object as? EditorStore, store === editorStore else { return }
-            presentUndoToast(redo: false, actionName: note.userInfo?["actionName"] as? String ?? "编辑片段", isEdit: true)
         }
         .onChange(of: editorStore.selection) { _, selection in
             if editorStore.interaction == nil, let selection, let time = EditorTimelineSelectionReveal.time(

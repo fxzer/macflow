@@ -28,13 +28,14 @@ enum EditorInspectorRouting {
         }
     }
 
-    /// 主片段使用画面页的片段检查器，标题与编辑目标保持一致。
+    /// 主片段默认进入画面页展示片段信息；若用户已显式停留在声音页，
+    /// 切换主片段时保留在声音页以支持单段音量/静音调节。
     static func explicitTabAfterSelectionChange(
         _ selection: EditorSelection?,
         current: InspectorTab?
     ) -> InspectorTab? {
         if case .primarySegment = selection {
-            return .frame
+            return current == .audio ? .audio : .frame
         }
         guard let current else { return nil }
         if selection == .canvas,
@@ -182,7 +183,6 @@ struct EditorUndoToast: Equatable {
     let id: Int
     let isRedo: Bool
     let actionName: String
-    var isEdit = false
 }
 
 /// The chip shown at the top of the canvas after ⌘Z / ⇧⌘Z.
@@ -192,7 +192,7 @@ struct EditorUndoToastView: View {
     var body: some View {
         HStack(spacing: 7) {
             AppLineIcon(kind: toast.isRedo ? .redo : .undo, size: 13)
-            Text(appLocalized(toast.isEdit ? "已编辑 · ⌘Z 撤销" : (toast.isRedo ? "重做" : "撤销")))
+            Text(appLocalized(toast.isRedo ? "重做" : "撤销"))
                 .font(.appUI(size: 12, weight: .semibold))
             if !toast.actionName.isEmpty {
                 Text(appLocalized(toast.actionName))

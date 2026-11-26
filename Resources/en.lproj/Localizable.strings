@@ -219,7 +219,7 @@
 "收起全部壁纸" = "Hide All Wallpapers";
 "每天检查一次；下载与安装前仍会显示确认界面。" = "Checks once per day; download and installation still require confirmation.";
 "波纹删除播放头之前（Q）" = "Ripple Delete Before Playhead (Q)";
-"波纹删除播放头之后（W）" = "Ripple Delete After Playhead (W)";
+"波纹删除播放头之后（E）" = "Ripple Delete After Playhead (E)";
 "流畅模式按窗口尺寸合成，完整模式在播放与暂停时都保留源素材细节。" = "Smooth mode composites at window size; Full mode preserves source detail during playback and pause.";
 "流畅模式降低预览分辨率；完整模式保留素材细节" = "Smooth mode lowers preview resolution; Full mode preserves source detail";
 "添加柔化或突出" = "Add Blur or Spotlight";
@@ -882,7 +882,7 @@
 "波形：放大音频波形" = "Waveform: enlarged audio waveform";
 "恢复剪辑模式已开启：标尺显示所有剪切缝以合并或还原；点击退出" = "Restore Cut Mode is on: use cut boundaries to merge or restore; click to exit";
 "恢复剪辑模式：点击显示所有剪切缝，方便合并片段或还原已删除内容" = "Show cut boundaries to merge clips or restore deleted content";
-"悬浮预览已开启：指针扫过时间线实时预览并优先在预览轴剪辑（S/Q/W）" = "Skimming is on: move over the timeline to preview and edit at the skim position (S/Q/W)";
+"悬浮预览已开启：指针扫过时间线实时预览并优先在预览轴剪辑（S/Q/E）" = "Skimming is on: move over the timeline to preview and edit at the skim position (S/Q/E)";
 "悬浮预览已关闭：点击开启；开启后扫过时间线即可实时预览画面" = "Skimming is off: click to preview as you move over the timeline";
 "添加到画面" = "Add to Canvas";
 "预览选项" = "Preview Options";
@@ -1710,7 +1710,7 @@
 "调整主片段顺序" = "Adjust Main Clip Order";
 "裁切主片段" = "Trim Main Clip";
 "Q 波纹删除" = "Ripple Delete (Q)";
-"W 波纹删除" = "Ripple Delete (W)";
+"E 波纹删除" = "Ripple Delete (E)";
 "拆分缩放" = "Split Zoom";
 "添加缩放" = "Add Zoom";
 "调整画布比例" = "Adjust Canvas Aspect Ratio";
@@ -2014,6 +2014,9 @@
 "丢弃这次录制" = "Discard Recording";
 "再次点击确认重录" = "Click Again to Restart";
 "再次点击确认丢弃" = "Click Again to Discard";
+"确认重录" = "Confirm";
+"确认丢弃" = "Confirm";
+"再次点击确认移到废纸篓" = "Click Again to Move to Trash";
 "区域录制按钮" = "Record";
 "丢弃录制" = "Discard Recording";
 "新建录制…" = "New Recording…";
@@ -2094,3 +2097,20 @@
 "开启后恢复画布背景与边距设置" = "Turn on to restore canvas background and padding";
 "已取消导出" = "Export Cancelled";
 "正在导出，请等待完成或先在导出面板中取消导出后再退出。" = "Export is in progress. Wait for it to finish or cancel it in the Export panel before quitting.";
+"打开目录" = "Reveal";
+"准备中…" = "Preparing…";
+"导出 %d%%" = "Export %d%%";
+"复制文件路径" = "Copy File Path";
+"已复制路径" = "Path Copied";
+"正在导出成片" = "Exporting Video";
+"等待完成或取消导出后再退出。" = "Wait for the export to finish or cancel it before quitting.";
+"继续导出" = "Keep Exporting";
+"取消导出并退出" = "Cancel Export & Quit";
+"重录" = "Restart";
+"丢弃本次项目并重新录制" = "Discard this take and record again";
+"Q 修剪缩放开始" = "Q Trim Zoom Start";
+"E 修剪缩放结束" = "E Trim Zoom End";
+"Q 修剪屏幕动画" = "Q Trim Screen Animation";
+"E 修剪屏幕动画" = "E Trim Screen Animation";
+"Q 修剪摄像头动画" = "Q Trim Camera Animation";
+"E 修剪摄像头动画" = "E Trim Camera Animation";

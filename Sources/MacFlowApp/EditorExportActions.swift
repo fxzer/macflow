@@ -85,7 +85,12 @@ extension ExportWorkbench {
         outputNameAtEditingStart = outputNameDraft
         outputNameError = nil
         isEditingOutputName = true
-        DispatchQueue.main.async { outputNameFocused = true }
+        outputNameFocused = true
+        DispatchQueue.main.async {
+            if isEditingOutputName, !outputNameFocused {
+                outputNameFocused = true
+            }
+        }
     }
 
     @discardableResult
@@ -108,10 +113,54 @@ extension ExportWorkbench {
         return true
     }
 
+    func commitOutputNameEditingFromBlur() {
+        guard isEditingOutputName else { return }
+        if outputFileNameValidationError(outputNameDraft) == nil {
+            _ = commitOutputNameEditing()
+        } else {
+            cancelOutputNameEditing()
+        }
+    }
+
     func cancelOutputNameEditing() {
         isEditingOutputName = false
         outputNameFocused = false
         outputNameError = nil
+    }
+
+    func installOutputNameMouseMonitor() {
+        guard outputNameMouseMonitor == nil else { return }
+        outputNameMouseMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown]
+        ) { event in
+            guard isEditingOutputName else { return event }
+            if let eventWindow = event.window,
+               eventWindow.level.rawValue >= NSWindow.Level.popUpMenu.rawValue {
+                return event
+            }
+            if outputNameInputRegion.contains(event) {
+                return event
+            }
+            if let window = event.window,
+               EditorTextInputHitTesting.targetsTextInput(at: event.locationInWindow, in: window) {
+                return event
+            }
+            if let textView = event.window?.firstResponder as? NSTextView,
+               textView.isEditable {
+                event.window?.makeFirstResponder(nil)
+            }
+            DispatchQueue.main.async {
+                commitOutputNameEditingFromBlur()
+            }
+            return event
+        }
+    }
+
+    func removeOutputNameMouseMonitor() {
+        if let monitor = outputNameMouseMonitor {
+            NSEvent.removeMonitor(monitor)
+            outputNameMouseMonitor = nil
+        }
     }
 
     func normalizedOutputFileName(_ text: String) -> String {

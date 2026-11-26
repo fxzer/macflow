@@ -228,6 +228,7 @@ struct EditorHexColorInput: View {
 /// lifecycle as the transactional sliders.
 struct EditorTransactionalColorInput: View {
     @ObservedObject var editorStore: EditorStore
+    @ObservedObject private var liveInteractionUpdates: EditorInteractionUpdates
     let title: String
     let value: Binding<HexColor>
     let commandScope: EditorInteractionCommandScope
@@ -236,6 +237,27 @@ struct EditorTransactionalColorInput: View {
     let onError: (String) -> Void
     var presentsPalette = false
     @State private var ownedInteractionID: UUID?
+
+    init(
+        editorStore: EditorStore,
+        title: String,
+        value: Binding<HexColor>,
+        commandScope: EditorInteractionCommandScope,
+        selection: EditorSelection? = nil,
+        actionName: String,
+        onError: @escaping (String) -> Void,
+        presentsPalette: Bool = false
+    ) {
+        self.editorStore = editorStore
+        _liveInteractionUpdates = ObservedObject(wrappedValue: editorStore.interactionUpdates)
+        self.title = title
+        self.value = value
+        self.commandScope = commandScope
+        self.selection = selection
+        self.actionName = actionName
+        self.onError = onError
+        self.presentsPalette = presentsPalette
+    }
 
     var body: some View {
         Group {

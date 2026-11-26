@@ -1091,7 +1091,7 @@ var screenMotionTimelineClips: [EditorMotionTimelineClip] {
             EditorTimelineAuthoredOrder.normalize(&project.timeline.cameraMotionClips)
         }
 
-        let actionName = "\(edge == .left ? "Q" : "W") 修剪\(track == .screen ? "屏幕" : "摄像头")动画"
+        let actionName = "\(edge == .left ? "Q" : "E") 修剪\(track == .screen ? "屏幕" : "摄像头")动画"
         do {
             try editorStore.replaceProject(with: project, actionName: actionName)
             seekTimeline(to: edge == .left ? newTiming.startTime : newTiming.endTime)

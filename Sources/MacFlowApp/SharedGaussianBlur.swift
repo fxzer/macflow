@@ -16,15 +16,17 @@ enum SharedGaussianBlur {
         clampsEdges: Bool = true
     ) -> CIImage {
         guard radius > 0, !bounds.isEmpty, !bounds.isInfinite else { return image.cropped(to: bounds) }
+        let margin: CGFloat = clampsEdges ? 0 : ceil(radius * 3)
+        let workingBounds = bounds.insetBy(dx: -margin, dy: -margin)
         let scale = scale(for: bounds)
-        // 局部坐标避免带偏移的蒙版在缩放、还原时产生半像素位移。
-        var working = image.cropped(to: bounds)
-            .transformed(by: CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY))
+        // 局部坐标避免带偏移的蒙版在缩放、还原时产生半像素位移；非夹紧模式需保留画布外阴影支撑，模糊后再裁回 bounds。
+        var working = image.cropped(to: workingBounds)
+            .transformed(by: CGAffineTransform(translationX: -workingBounds.minX, y: -workingBounds.minY))
             .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         if clampsEdges { working = working.clampedToExtent() }
         return working.applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radius * scale])
             .transformed(by: CGAffineTransform(scaleX: 1 / scale, y: 1 / scale))
-            .transformed(by: CGAffineTransform(translationX: bounds.minX, y: bounds.minY))
+            .transformed(by: CGAffineTransform(translationX: workingBounds.minX, y: workingBounds.minY))
             .cropped(to: bounds)
     }
 }

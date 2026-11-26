@@ -46,7 +46,7 @@ final class Batch3ExperienceTests: XCTestCase {
             defaults.set(choice.rawValue, forKey: AppPreferences.appearancePreferenceKey)
             XCTAssertEqual(AppPreferences.appearancePreference, choice)
         }
-        for file in ["AppSettingsView.swift", "EditorAppearanceToggleButton.swift"] {
+        for file in ["AppSettingsView.swift"] {
             let source = try String(contentsOf: repository.appendingPathComponent("Sources/MacFlowApp/\(file)"), encoding: .utf8)
             XCTAssertTrue(source.contains("= AppAppearancePreference.defaultValue"), file)
         }

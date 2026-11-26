@@ -52,6 +52,7 @@ struct CanvasPreview: View {
     @ObservedObject var liveInteractionUpdates: EditorInteractionUpdates
     @ObservedObject var mediaSession: EditorMediaSession
     @ObservedObject var playbackController: EditorPlaybackController
+    @ObservedObject var pausedImagesState: EditorPlaybackPausedImagesState
     @ObservedObject var playbackPreviewState: EditorPlaybackPreviewState
     let renderProject: RecorderProject
     @Binding var previewResolutionMode: EditorPreviewResolutionMode
@@ -136,6 +137,7 @@ struct CanvasPreview: View {
         _liveInteractionUpdates = ObservedObject(wrappedValue: editorStore.interactionUpdates)
         self.mediaSession = mediaSession
         self.playbackController = playbackController
+        _pausedImagesState = ObservedObject(wrappedValue: playbackController.pausedImagesState)
         _playbackPreviewState = ObservedObject(wrappedValue: playbackController.previewState)
         self.renderProject = renderProject
         _previewResolutionMode = previewResolutionMode
@@ -220,7 +222,9 @@ struct CanvasPreview: View {
                         around: playbackController.outputTime,
                         using: $0.layout.playbackEvaluation,
                         isPlaying: playbackController.isPlaying,
-                        isInteracting: editorStore.interaction != nil || !isEditorActive
+                        isInteracting: editorStore.interaction != nil
+                            || playbackController.scrubIsActive
+                            || !isEditorActive
                     )
                 }
 
@@ -436,7 +440,9 @@ struct CanvasPreview: View {
                 cameraPreferredTransform: playbackController.endpoints?.cameraPreferredTransform ?? .identity,
                 cameraContentCrop: mediaSession.cameraContentCrop,
                 renderTick: activeTick,
-                usesPausedFrame: !playbackController.isPlaying && playbackController.hoverPreviewTime == nil,
+                usesPausedFrame: !playbackController.isPlaying
+                    && playbackController.hoverPreviewTime == nil
+                    && !playbackController.scrubIsActive,
                 renderPlan: plan, semanticScene: scene,
                 effectPrewarmPlans: isCropping ? [] : effectPrewarmPlans,
                 pausedScreenImage: playbackController.pausedScreenImage,

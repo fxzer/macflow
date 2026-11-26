@@ -78,6 +78,8 @@ enum SDRVideoColorContract {
 /// export must construct their Core Image contexts through this value instead
 /// of falling back to a display-dependent RGB space.
 struct CoreImageFrameColorProfile: @unchecked Sendable {
+    static let sharedUtilityContext = CIContext(options: [.cacheIntermediates: false])
+
     let contract: FrameColorContract
     let workingColorSpace: CGColorSpace
     let outputColorSpace: CGColorSpace

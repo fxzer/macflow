@@ -10,7 +10,8 @@ final class Batch2AInteractionTests: XCTestCase {
         let selection = EditorSelection.primarySegment(UUID())
         XCTAssertEqual(EditorInspectorRouting.tab(for: selection), .frame)
         for current in InspectorTab.allCases {
-            XCTAssertEqual(EditorInspectorRouting.explicitTabAfterSelectionChange(selection, current: current), .frame)
+            let expected: InspectorTab = current == .audio ? .audio : .frame
+            XCTAssertEqual(EditorInspectorRouting.explicitTabAfterSelectionChange(selection, current: current), expected)
         }
         XCTAssertEqual(EditorInspectorRouting.explicitTabAfterSelectionChange(selection, current: nil), .frame)
     }
@@ -163,5 +164,88 @@ final class Batch2AInteractionTests: XCTestCase {
             controls: controls, scale: 1))
         XCTAssertFalse(selection.insetBy(dx: -16, dy: -16).intersects(badge))
         XCTAssertFalse(controls.intersects(badge))
+    }
+
+    func testTimelineEdgeGutterKeepsPlayheadClearOfLeftTrackButtonAndRightWindowBorder() {
+        let viewport = EditorTimelineRulerScrubMapping.viewportWidth(
+            totalWidth: 1_000, labelWidth: 156, edgeGutter: 14
+        )
+        XCTAssertEqual(viewport, 816)
+
+        // Pressing in the left gutter clamps at 0s, then sweeps continuously rightward into the timeline.
+        let leftPress = EditorTimelineRulerScrubMapping.documentX(
+            forEdgeGutter: .left, localX: 8, gutterWidth: 14, viewportWidth: viewport, visibleMinX: 0
+        )
+        XCTAssertEqual(EditorTimelineMath.clampedTime(atX: Double(leftPress), width: Double(viewport), duration: 10), 0)
+        let leftSweepRight = EditorTimelineRulerScrubMapping.documentX(
+            forEdgeGutter: .left, localX: 14 + viewport / 2, gutterWidth: 14, viewportWidth: viewport, visibleMinX: 0
+        )
+        XCTAssertEqual(EditorTimelineMath.clampedTime(atX: Double(leftSweepRight), width: Double(viewport), duration: 10), 5, accuracy: 1e-6)
+
+        // Pressing in the right gutter clamps at duration, then sweeps continuously leftward into the timeline.
+        let rightPress = EditorTimelineRulerScrubMapping.documentX(
+            forEdgeGutter: .right, localX: 6, gutterWidth: 14, viewportWidth: viewport, visibleMinX: 0
+        )
+        XCTAssertEqual(EditorTimelineMath.clampedTime(atX: Double(rightPress), width: Double(viewport), duration: 10), 10)
+        let rightSweepLeft = EditorTimelineRulerScrubMapping.documentX(
+            forEdgeGutter: .right, localX: -(viewport / 2), gutterWidth: 14, viewportWidth: viewport, visibleMinX: 0
+        )
+        XCTAssertEqual(EditorTimelineMath.clampedTime(atX: Double(rightSweepLeft), width: Double(viewport), duration: 10), 5, accuracy: 1e-6)
+    }
+
+    func testPlayheadKnobStaysVisibleAtEndOfTimelineWithSubpixelScrollBounds() {
+        let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 816, height: 100))
+        let document = NSView(frame: NSRect(x: 0, y: 0, width: 816.75, height: 100))
+        scrollView.documentView = document
+
+        let controller = EditorPlaybackController()
+        let playhead = NativeTimelinePlayheadNSView(frame: NSRect(x: 0, y: 0, width: 1_000, height: 100))
+        playhead.configure(
+            controller,
+            duration: 10,
+            part: .knob,
+            scrollView: scrollView,
+            leadingInset: 170,
+            documentWidth: 816.75
+        )
+        playhead.editorPlaybackTimelineDidUpdate(
+            EditorPlaybackTimelineSnapshot(outputTime: 10, duration: 10, isPlaying: false)
+        )
+
+        XCTAssertFalse(playhead.isKnobHiddenForTesting, "到达时间轴最右端时准心不得因亚像素取整被隐藏")
+        XCTAssertEqual(playhead.knobPositionXForTesting, 170 + 816, accuracy: 0.1)
+    }
+
+    func testEdgeScrubSessionLocksViewportOriginDuringZoomedBackwardDrag() {
+        var session = EditorTimelineRulerScrubSession()
+        let firstX = session.documentX(
+            forEdgeGutter: .right,
+            localX: 10,
+            gutterWidth: 14,
+            viewportWidth: 800,
+            currentVisibleMinX: 400
+        )
+        XCTAssertEqual(firstX, 1_210)
+        // 即使内部 ScrollView 在第一次拖入后向右滚动（visibleMinX 从 400 跳到 420），
+        // 同一手势内向左回拖 2pt 仍应严格单调向左，不出现正反馈冲走。
+        let backwardX = session.documentX(
+            forEdgeGutter: .right,
+            localX: 8,
+            gutterWidth: 14,
+            viewportWidth: 800,
+            currentVisibleMinX: 420
+        )
+        XCTAssertEqual(backwardX, 1_208)
+        XCTAssertLessThan(backwardX, firstX)
+
+        session.reset()
+        let nextX = session.documentX(
+            forEdgeGutter: .right,
+            localX: 8,
+            gutterWidth: 14,
+            viewportWidth: 800,
+            currentVisibleMinX: 420
+        )
+        XCTAssertEqual(nextX, 1_228)
     }
 }
