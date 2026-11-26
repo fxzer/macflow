@@ -578,12 +578,13 @@ final class SharedRenderedPreviewNSView: NSView {
             contentRevision &+= 1
         }
 
+        let forceCopyPausedSeekFrame = !usesPausedFrame && renderTick?.isPlaying == false
         if let renderTick, let screenOutput,
            let decoded = decodedFrame(
                output: screenOutput,
                itemTime: renderTick.itemTime,
                preferredTransform: screenPreferredTransform,
-               allowCachedFrame: screenFrame != nil
+               allowCachedFrame: !forceCopyPausedSeekFrame && screenFrame != nil
            ) {
             screenFrame = decoded
             contentRevision &+= 1
@@ -595,7 +596,7 @@ final class SharedRenderedPreviewNSView: NSView {
                output: cameraOutput,
                itemTime: renderTick.itemTime,
                preferredTransform: cameraPreferredTransform,
-               allowCachedFrame: cameraFrame != nil
+               allowCachedFrame: !forceCopyPausedSeekFrame && cameraFrame != nil
            ) {
             cameraFrame = decoded
             cameraFrameMediaGeneration = renderTick.mediaGeneration

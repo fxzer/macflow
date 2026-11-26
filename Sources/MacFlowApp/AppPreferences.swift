@@ -108,7 +108,7 @@ enum AppPreferences {
     static var isTimelineHoverPreviewEnabled: Bool {
         let defaults = UserDefaults.standard
         guard defaults.object(forKey: editorTimelineHoverPreviewEnabledKey) != nil else {
-            return false
+            return true
         }
         return defaults.bool(forKey: editorTimelineHoverPreviewEnabledKey)
     }

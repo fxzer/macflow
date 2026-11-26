@@ -30,10 +30,10 @@ enum EditorTimelineClipEmphasis: Equatable {
 
     var strokeWidth: CGFloat {
         switch self {
-        case .idle: 0.65
-        case .hovered: 0.9
-        case .selected: 1.45
-        case .editing: 1.5
+        case .idle: 0.5
+        case .hovered: 0.65
+        case .selected: 1
+        case .editing: 1
         }
     }
 
@@ -98,7 +98,7 @@ extension EditorConsolePalette {
 
 extension View {
     /// `tint` is the track colour: a soft same-hue outline at rest and a
-    /// solid 1.5pt ring when selected. Without a tint (the neutral recording
+    /// solid 1pt ring when selected. Without a tint (the neutral recording
     /// clip) the rest outline is a graphite hairline and `selectionRing`
     /// colours only the selected ring. No glow or drawing outside the clip.
     func editorTimelineClipChrome(
@@ -116,7 +116,7 @@ extension View {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .strokeBorder(
                     active ? ring : (tint ?? EditorTheme.chrome()),
-                    lineWidth: active ? 1.5 : 0.75
+                    lineWidth: active ? 1 : 0.5
                 )
                 // Only the ink fades; geometry and media stay at their exact
                 // edit positions, including selection changes during a cut.

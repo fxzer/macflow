@@ -850,9 +850,9 @@ struct EditorTimelineView: View {
     @State var isRestoreCutMode = false
     @State var usesWaveformClips: Bool
     @Namespace var displayModeSelection
-    /// 时间轴悬浮预览轴开关（Skimming）：默认关闭，主动开启后按悬浮位置预览。
+    /// 时间轴悬浮预览轴开关（Skimming）：默认开启，扫过时间线即可实时预览。
     @AppStorage(AppPreferences.editorTimelineHoverPreviewEnabledKey)
-    var isHoverPreviewEnabled = false
+    var isHoverPreviewEnabled = true
     @AppStorage("editorTimelineSnappingEnabled") var isSnappingEnabled = false
     @State var manualZoomDragStart: TimeInterval?
     @State var manualZoomDragEnd: TimeInterval?
