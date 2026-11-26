@@ -85,7 +85,7 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
         Button {
             rippleDeleteAfterPlayhead()
         } label: {
-            EditorSymbolLabel("波纹删除播放头之后（W）", systemImage: "delete.right")
+            EditorSymbolLabel("波纹删除播放头之后（E）", systemImage: "delete.right")
         }
         .disabled(!canRippleDeleteAfterPlayhead(in: segment))
 
@@ -426,7 +426,9 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
             let safeDuration = max(duration, 0.001)
             let windowStart = visibleWindow.documentOriginX
             let windowEnd = windowStart + visibleWindow.width
-            for segment in primaryDisplaySegments where including(segment) {
+            let segments = primaryDisplaySegments
+            let seamTolerance: TimeInterval = 0.001
+            for (index, segment) in segments.enumerated() where including(segment) {
                 let segmentStart = CGFloat(segment.outputStart / safeDuration) * width
                 let segmentEnd = segmentStart
                     + max(CGFloat(segment.outputDuration / safeDuration) * width, 1)
@@ -435,21 +437,31 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
                 }
                 let localStart = max(segmentStart - windowStart, 0)
                 let localEnd = min(segmentEnd - windowStart, size.width)
-                // Keep the trim boundary and the compact title badge visually
-                // clear. The waveform previously painted over both, making a
-                // highly zoomed edit paradoxically harder to read at the exact
-                // frame edge the user was trying to trim.
                 let localWidth = max(localEnd - localStart, 1)
-                let edgeInset = min(CGFloat(5), localWidth * 0.22)
+                let touchesPrevious = index > 0
+                    && including(segments[index - 1])
+                    && abs(segments[index - 1].outputEnd - segment.outputStart) < seamTolerance
+                let touchesNext = index + 1 < segments.count
+                    && including(segments[index + 1])
+                    && abs(segment.outputEnd - segments[index + 1].outputStart) < seamTolerance
+                let defaultInset = min(CGFloat(5), localWidth * 0.22)
+                let leadingInset: CGFloat = segmentStart < windowStart
+                    ? 0
+                    : (touchesPrevious ? 0.5 : defaultInset)
+                let trailingInset: CGFloat = segmentEnd > windowEnd
+                    ? 0
+                    : (touchesNext ? 0.5 : defaultInset)
                 let waveformTopInset: CGFloat = 3
+                let maskWidth = max(localWidth - leadingInset - trailingInset, 1)
+                let corner: CGFloat = (touchesPrevious || touchesNext) ? 1 : 4
                 retainedSegments.addRoundedRect(
                     in: CGRect(
-                        x: localStart + edgeInset,
+                        x: localStart + leadingInset,
                         y: waveformTopInset,
-                        width: max(localWidth - edgeInset * 2, 1),
+                        width: maskWidth,
                         height: max(size.height - waveformTopInset - 2, 1)
                     ),
-                    cornerSize: CGSize(width: 4, height: 4)
+                    cornerSize: CGSize(width: corner, height: corner)
                 )
             }
             if excludingFloatingSegment, let draft = primaryReorderDraft {
