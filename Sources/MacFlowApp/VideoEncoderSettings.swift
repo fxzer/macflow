@@ -13,6 +13,57 @@ struct CaptureVideoSettings {
 }
 
 enum CaptureVideoEncoderSettings {
+    /// 4:4:4 + BGRA 全色度采集阈值（2560×1600 ≈ 4.1M px）。低于该像素量的区域、
+    /// 窗口及 1× 显示器在 60fps 下带宽可控，可避免 NV12 4:2:0 色度半采样导致细小
+    /// 彩色/灰色字体发虚；4K/5K 仍走低带宽 NV12，防止压低 ProMotion WindowServer 帧率。
+    static let fullChromaMaxSurfacePixels = 2_560 * 1_600
+    static let hevcMain444ProfileLevel = "HEVC_Main444_AutoLevel"
+
+    static let supportsHardwareHEVCMain444: Bool = {
+        var props: CFDictionary?
+        let status = VTCopySupportedPropertyDictionaryForEncoder(
+            width: 1_920,
+            height: 1_080,
+            codecType: kCMVideoCodecType_HEVC,
+            encoderSpecification: [
+                kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder
+                    as String: true,
+            ] as CFDictionary,
+            encoderIDOut: nil,
+            supportedPropertiesOut: &props
+        )
+        guard status == noErr,
+              let dict = props as? [String: Any],
+              let profileProp = dict[
+                  kVTCompressionPropertyKey_ProfileLevel as String
+              ] as? [String: Any],
+              let values = profileProp[
+                  kVTPropertySupportedValueListKey as String
+              ] as? [String]
+        else {
+            return false
+        }
+        return values.contains(hevcMain444ProfileLevel)
+    }()
+
+    static func prefersFullChromaCapture(
+        codec: CaptureCodec,
+        surfaceWidth: Int,
+        surfaceHeight: Int
+    ) -> Bool {
+        guard surfaceWidth > 0, surfaceHeight > 0 else { return false }
+        let pixels = Int64(surfaceWidth) * Int64(surfaceHeight)
+        guard pixels <= Int64(fullChromaMaxSurfacePixels) else { return false }
+        switch codec {
+        case .hevc:
+            return supportsHardwareHEVCMain444
+        case .proRes422:
+            return true
+        case .h264:
+            return false
+        }
+    }
+
     static func make(
         codec: CaptureCodec,
         width: Int,
@@ -21,7 +72,8 @@ enum CaptureVideoEncoderSettings {
         // 保留与 CIContext 无关的质量下限：屏幕内容帧间差异小，硬件编码器
         // 在只有 AverageBitRate 时会大幅下冲（实测 5K 请求 130 Mbps 只分配
         // 9.45 Mbps），小字号文字随之软化。
-        qualityFactor: Float = 0.90
+        qualityFactor: Float = 0.90,
+        prefersFullChroma: Bool = false
     ) -> CaptureVideoSettings {
         switch codec {
         case .proRes422:
@@ -42,9 +94,15 @@ enum CaptureVideoEncoderSettings {
                 frameRate: frameRate.rawValue
             )
             let avCodec: AVVideoCodecType = codec == .hevc ? .hevc : .h264
-            let profileLevel: String = codec == .hevc
-                ? kVTProfileLevel_HEVC_Main_AutoLevel as String
-                : AVVideoProfileLevelH264HighAutoLevel
+            let profileLevel: String
+            switch codec {
+            case .hevc:
+                profileLevel = (prefersFullChroma && supportsHardwareHEVCMain444)
+                    ? hevcMain444ProfileLevel
+                    : (kVTProfileLevel_HEVC_Main_AutoLevel as String)
+            case .h264, .proRes422:
+                profileLevel = AVVideoProfileLevelH264HighAutoLevel
+            }
             var compression: [String: Any] = [
                 AVVideoAverageBitRateKey: bitrate,
                 // 只描述编码器容量，采集仍是 VFR：每个完整 SCK 样本保留真实 PTS。

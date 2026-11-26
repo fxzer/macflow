@@ -23,31 +23,29 @@ enum NativeScreenRecordingBackendPolicy {
         }
     }
 
-    /// REC-001/REC-004/NAT-001: full-display HEVC is the expensive path where
-    /// moving every 5K IOSurface through our own callback, timestamp rewrite
-    /// and AVAssetWriter queue was measurably starving ScreenCaptureKit. On
-    /// macOS 15+, let `SCRecordingOutput` hand those frames directly to Apple's
-    /// HEVC writer. A metadata-only monitor still observes the real SCK PTS for
-    /// diagnostics and the shared audio/pointer epoch.
-    ///
-    /// Keep independent-window HEVC on our controllable writer: that path is
-    /// already close to 60 fps and depends on `.best` Retina capture semantics.
-    /// The proven native H.264 compatibility path remains limited to <=30 fps.
+    /// REC-001/REC-004/NAT-001: 仅高分辨率整屏（如 4K/5K Studio Display）走
+    /// `SCRecordingOutput` 直写以避免回调排队饿死 SCK。自选区域（`.area`）与单窗口
+    /// （`.window`）以及 <= 2560×1600 的普通显示器统一走可控 `CaptureOutput`：
+    /// `SCRecordingOutputConfiguration` 无法配置码率与质量因子，会导致小尺寸 1×
+    /// 区域文字被系统压到 ~1.2 Mbps 而明显发糊。
     static func canUseNativeWriter(
         source: CaptureSource,
         codec: CaptureCodec,
         requestedFramesPerSecond: Int,
         recordsSystemAudio: Bool,
-        nativeAPIIsAvailable: Bool
+        nativeAPIIsAvailable: Bool,
+        surfacePixelCount: Int? = nil
     ) -> Bool {
         _ = recordsSystemAudio
-        guard nativeAPIIsAvailable else { return false }
+        guard nativeAPIIsAvailable, source == .display else { return false }
+        if let surfacePixelCount,
+           surfacePixelCount <= CaptureVideoEncoderSettings.fullChromaMaxSurfacePixels {
+            return false
+        }
         if codec == .h264 {
             return requestedFramesPerSecond <= 30
         }
-        return codec == .hevc
-            && (source == .display || source == .area)
-            && requestedFramesPerSecond <= 60
+        return codec == .hevc && requestedFramesPerSecond <= 60
     }
 
     static func videoCodecType(for codec: CaptureCodec) -> AVVideoCodecType? {

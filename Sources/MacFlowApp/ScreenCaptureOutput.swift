@@ -192,10 +192,10 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
     /// must never take the whole recording down.
     private var audioDegraded = false
     private var maximumFrameInterval: TimeInterval = 0
-    /// REC-001/REC-002: retain ordered gaps, not just an average or a maximum.
-    /// One hour at 60 fps is about 1.7 MiB of Doubles, small enough to preserve
-    /// exact percentile and consecutive-stall evidence for the whole run.
-    private var frameIntervals: [TimeInterval] = []
+    /// REC-001/REC-002: bounded O(1) histogram accumulator retaining exact
+    /// threshold/stall counts and sub-millisecond percentile accuracy without
+    /// growing an unbounded interval array over multi-hour recordings.
+    private var frameIntervalAccumulator = FrameIntervalAccumulator()
     /// The once-per-second logger sorts only this bounded recent window. The
     /// complete run is sorted once, during finish, so diagnostics never become
     /// an increasing recording-time CPU cost.
@@ -243,6 +243,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
         codec: CaptureCodec,
         recordsSystemAudio: Bool,
         normalizesWindowContentRect: Bool = false,
+        prefersFullChroma: Bool = false,
         onTerminalFailure: @escaping (CaptureOutputTerminalEvent) -> Void
     ) throws {
         self.run = run
@@ -268,7 +269,8 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
             codec: codec,
             width: width,
             height: height,
-            frameRate: frameRate
+            frameRate: frameRate,
+            prefersFullChroma: prefersFullChroma
         )
         settings = captureSettings.settings
         bitrate = captureSettings.bitrate
@@ -299,7 +301,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
         }
         let message = "capture writer started size=\(width)x\(height) "
             + "qualityTarget=\(frameRate.rawValue)fps "
-            + "codec=\(codec.rawValue) "
+            + "codec=\(codec.rawValue) fullChroma=\(prefersFullChroma) "
             + "bitrate=\(bitrate) systemAudio=\(recordsSystemAudio)"
         Self.logger.notice("\(message, privacy: .public)")
     }
@@ -408,7 +410,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
             let interval = CMTimeGetSeconds(presentationTime - lastReceivedVideoTime)
             if interval.isFinite, interval > 0 {
                 maximumFrameInterval = max(maximumFrameInterval, interval)
-                frameIntervals.append(interval)
+                frameIntervalAccumulator.record(interval)
 #if DEBUG
                 recentFrameIntervals.append(interval)
 #endif
@@ -877,7 +879,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
         guard elapsed > 0, receivedFrameCount + idleFrameCount > 0 else { return nil }
         let intervalDiagnostics: FrameIntervalDiagnostics
         if includeIntervalDiagnostics {
-            intervalDiagnostics = FrameIntervalDiagnostics(consuming: &frameIntervals)
+            intervalDiagnostics = frameIntervalAccumulator.buildDiagnostics()
         } else {
             intervalDiagnostics = .empty
         }

@@ -178,7 +178,8 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
                     requestedFramesPerSecond: configuration.captureFrameRate.rawValue,
                     recordsSystemAudio: configuration.recordsSystemAudio,
                     nativeAPIIsAvailable: NativeScreenRecordingBackendPolicy
-                        .nativeCodecIsAvailable(configuration.captureCodec)
+                        .nativeCodecIsAvailable(configuration.captureCodec),
+                    surfacePixelCount: sourceWidth * sourceHeight
                 )
         } else {
             useNativeRecordingOutput = false
@@ -216,10 +217,20 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
         // 而 SCRecordingOutput 没有色彩配置 API、只会把缓冲区标成 709。
         // 若这里要求 sRGB，录制文件就是"sRGB 编码 + 709 标签"，播放器按 709
         // 曲线解码后暗部亮度接近翻倍，原始素材整体泛灰。
-        streamConfiguration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        let usesFullChromaSurface = !useNativeRecordingOutput
+            && CaptureVideoEncoderSettings.prefersFullChromaCapture(
+                codec: configuration.captureCodec,
+                surfaceWidth: streamSurfaceDimensions.width,
+                surfaceHeight: streamSurfaceDimensions.height
+            )
+        streamConfiguration.pixelFormat = usesFullChromaSurface
+            ? kCVPixelFormatType_32BGRA
+            : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         streamConfiguration.colorSpaceName =
             SDRVideoColorContract.rec709ColorSpace?.name ?? CGColorSpace.itur_709
-        streamConfiguration.colorMatrix = kCVImageBufferYCbCrMatrix_ITU_R_709_2
+        if !usesFullChromaSurface {
+            streamConfiguration.colorMatrix = kCVImageBufferYCbCrMatrix_ITU_R_709_2
+        }
         if #available(macOS 15.0, *) {
             // Keep capture and the writer on one explicit SDR path. This is
             // especially important on XDR/P3 displays, where an implicit HDR
@@ -331,6 +342,7 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
                 codec: configuration.captureCodec,
                 recordsSystemAudio: needsScreenCaptureKitAudioFallback,
                 normalizesWindowContentRect: configuration.source == .window,
+                prefersFullChroma: usesFullChromaSurface,
                 onTerminalFailure: { [weak self] event in
                     Task { @MainActor [weak self] in
                         self?.handleCaptureOutputTerminal(event)

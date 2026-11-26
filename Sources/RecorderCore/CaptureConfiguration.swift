@@ -365,6 +365,30 @@ public struct FrameIntervalDiagnostics: Codable, Equatable, Sendable {
 
     public static let empty = FrameIntervalDiagnostics(intervals: [])
 
+    public init(
+        sampleCount: Int,
+        p50: TimeInterval,
+        p90: TimeInterval,
+        p95: TimeInterval,
+        p99: TimeInterval,
+        maximum: TimeInterval,
+        over25Milliseconds: Int,
+        over33Milliseconds: Int,
+        over50Milliseconds: Int,
+        maximumConsecutiveOver33Milliseconds: Int
+    ) {
+        self.sampleCount = sampleCount
+        self.p50 = p50
+        self.p90 = p90
+        self.p95 = p95
+        self.p99 = p99
+        self.maximum = maximum
+        self.over25Milliseconds = over25Milliseconds
+        self.over33Milliseconds = over33Milliseconds
+        self.over50Milliseconds = over50Milliseconds
+        self.maximumConsecutiveOver33Milliseconds = maximumConsecutiveOver33Milliseconds
+    }
+
     public init(intervals: [TimeInterval]) {
         var mutableIntervals = intervals
         self.init(consuming: &mutableIntervals)
@@ -412,6 +436,117 @@ public struct FrameIntervalDiagnostics: Codable, Equatable, Sendable {
         guard lower != upper else { return sorted[lower] }
         let fraction = position - Double(lower)
         return sorted[lower] * (1 - fraction) + sorted[upper] * fraction
+    }
+}
+
+/// Fixed-memory O(1) streaming accumulator for capture frame-interval
+/// diagnostics. Exact counts, maximum and consecutive stall runs are tracked
+/// directly, while percentiles are interpolated from a bounded histogram (~11 KiB)
+/// instead of retaining every frame interval for the whole recording.
+public struct FrameIntervalAccumulator: Sendable {
+    private static let fineBucketWidth: TimeInterval = 0.000_25 // 0.25 ms
+    private static let fineBucketCount = 1_000                  // 0 ..< 250 ms
+    private static let coarseBucketWidth: TimeInterval = 0.005  // 5 ms
+    private static let coarseBucketCount = 350                  // 250 ..< 2000 ms
+    private static let fineLimit: TimeInterval = Double(fineBucketCount) * fineBucketWidth
+    private static let coarseLimit: TimeInterval = fineLimit + Double(coarseBucketCount) * coarseBucketWidth
+
+    private var fineBuckets = [Int](repeating: 0, count: fineBucketCount)
+    private var coarseBuckets = [Int](repeating: 0, count: coarseBucketCount)
+    private var overflowCount = 0
+    private var sampleCount = 0
+    private var maximum: TimeInterval = 0
+    private var over25Milliseconds = 0
+    private var over33Milliseconds = 0
+    private var over50Milliseconds = 0
+    private var currentOver33Run = 0
+    private var maximumConsecutiveOver33Milliseconds = 0
+
+    public init() {}
+
+    public mutating func record(_ interval: TimeInterval) {
+        guard interval.isFinite, interval > 0 else { return }
+        sampleCount += 1
+        maximum = max(maximum, interval)
+        if interval > 0.025 { over25Milliseconds += 1 }
+        if interval > (1.0 / 30.0) {
+            over33Milliseconds += 1
+            currentOver33Run += 1
+            maximumConsecutiveOver33Milliseconds = max(
+                maximumConsecutiveOver33Milliseconds,
+                currentOver33Run
+            )
+        } else {
+            currentOver33Run = 0
+        }
+        if interval > 0.050 { over50Milliseconds += 1 }
+
+        if interval < Self.fineLimit {
+            let index = min(Int(interval / Self.fineBucketWidth), Self.fineBucketCount - 1)
+            fineBuckets[index] += 1
+        } else if interval < Self.coarseLimit {
+            let index = min(
+                Int((interval - Self.fineLimit) / Self.coarseBucketWidth),
+                Self.coarseBucketCount - 1
+            )
+            coarseBuckets[index] += 1
+        } else {
+            overflowCount += 1
+        }
+    }
+
+    public func buildDiagnostics() -> FrameIntervalDiagnostics {
+        guard sampleCount > 0 else { return .empty }
+        return FrameIntervalDiagnostics(
+            sampleCount: sampleCount,
+            p50: percentile(0.50),
+            p90: percentile(0.90),
+            p95: percentile(0.95),
+            p99: percentile(0.99),
+            maximum: maximum,
+            over25Milliseconds: over25Milliseconds,
+            over33Milliseconds: over33Milliseconds,
+            over50Milliseconds: over50Milliseconds,
+            maximumConsecutiveOver33Milliseconds: maximumConsecutiveOver33Milliseconds
+        )
+    }
+
+    private func percentile(_ ratio: Double) -> TimeInterval {
+        guard sampleCount > 0 else { return 0 }
+        let targetRank = Double(sampleCount - 1) * min(max(ratio, 0), 1)
+        var cumulative = 0
+
+        for index in 0..<Self.fineBucketCount {
+            let count = fineBuckets[index]
+            guard count > 0 else { continue }
+            if targetRank < Double(cumulative + count) {
+                let low = Double(index) * Self.fineBucketWidth
+                let high = min(low + Self.fineBucketWidth, maximum)
+                let fraction = (targetRank - Double(cumulative)) / Double(count)
+                return low + (high - low) * fraction
+            }
+            cumulative += count
+        }
+
+        for index in 0..<Self.coarseBucketCount {
+            let count = coarseBuckets[index]
+            guard count > 0 else { continue }
+            if targetRank < Double(cumulative + count) {
+                let low = Self.fineLimit + Double(index) * Self.coarseBucketWidth
+                let high = min(low + Self.coarseBucketWidth, maximum)
+                let fraction = (targetRank - Double(cumulative)) / Double(count)
+                return low + (high - low) * fraction
+            }
+            cumulative += count
+        }
+
+        if overflowCount > 0 {
+            let low = Self.coarseLimit
+            let high = max(maximum, low)
+            let fraction = (targetRank - Double(cumulative)) / Double(overflowCount)
+            return low + (high - low) * fraction
+        }
+        return maximum
     }
 }
 

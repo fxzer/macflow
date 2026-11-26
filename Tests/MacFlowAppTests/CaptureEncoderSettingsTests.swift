@@ -70,4 +70,144 @@ final class CaptureEncoderSettingsTests: XCTestCase {
             "ITU_R_709_2"
         )
     }
+
+    func testAreaWindowAndLowResDisplayAlwaysBypassSCRecordingOutput() {
+        XCTAssertFalse(
+            NativeScreenRecordingBackendPolicy.canUseNativeWriter(
+                source: .area,
+                codec: .hevc,
+                requestedFramesPerSecond: 60,
+                recordsSystemAudio: false,
+                nativeAPIIsAvailable: true,
+                surfacePixelCount: 1_162 * 654
+            )
+        )
+        XCTAssertFalse(
+            NativeScreenRecordingBackendPolicy.canUseNativeWriter(
+                source: .window,
+                codec: .h264,
+                requestedFramesPerSecond: 30,
+                recordsSystemAudio: false,
+                nativeAPIIsAvailable: true,
+                surfacePixelCount: 1_280 * 800
+            )
+        )
+        XCTAssertFalse(
+            NativeScreenRecordingBackendPolicy.canUseNativeWriter(
+                source: .display,
+                codec: .hevc,
+                requestedFramesPerSecond: 60,
+                recordsSystemAudio: false,
+                nativeAPIIsAvailable: true,
+                surfacePixelCount: 1_920 * 1_080
+            )
+        )
+        XCTAssertTrue(
+            NativeScreenRecordingBackendPolicy.canUseNativeWriter(
+                source: .display,
+                codec: .hevc,
+                requestedFramesPerSecond: 60,
+                recordsSystemAudio: false,
+                nativeAPIIsAvailable: true,
+                surfacePixelCount: 5_120 * 2_880
+            )
+        )
+    }
+
+    func testFullChromaCapturePreferenceRespectsPixelBudgetAndHardwareMain444() throws {
+        XCTAssertFalse(
+            CaptureVideoEncoderSettings.prefersFullChromaCapture(
+                codec: .hevc,
+                surfaceWidth: 3_840,
+                surfaceHeight: 2_160
+            )
+        )
+        XCTAssertTrue(
+            CaptureVideoEncoderSettings.prefersFullChromaCapture(
+                codec: .proRes422,
+                surfaceWidth: 1_162,
+                surfaceHeight: 654
+            )
+        )
+        guard CaptureVideoEncoderSettings.supportsHardwareHEVCMain444 else {
+            return
+        }
+        XCTAssertTrue(
+            CaptureVideoEncoderSettings.prefersFullChromaCapture(
+                codec: .hevc,
+                surfaceWidth: 1_162,
+                surfaceHeight: 654
+            )
+        )
+        let produced = CaptureVideoEncoderSettings.make(
+            codec: .hevc,
+            width: 1_162,
+            height: 654,
+            frameRate: .fps60,
+            prefersFullChroma: true
+        )
+        let compression = try XCTUnwrap(
+            produced.settings[AVVideoCompressionPropertiesKey] as? [String: Any]
+        )
+        XCTAssertEqual(
+            compression[AVVideoProfileLevelKey] as? String,
+            CaptureVideoEncoderSettings.hevcMain444ProfileLevel
+        )
+
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("capture-settings-444-\(UUID().uuidString).mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: produced.settings)
+        input.expectsMediaDataInRealTime = true
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+            assetWriterInput: input,
+            sourcePixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: 1_162,
+                kCVPixelBufferHeightKey as String: 654,
+                kCVPixelBufferIOSurfacePropertiesKey as String: [:],
+            ]
+        )
+        XCTAssertTrue(writer.canAdd(input))
+        writer.add(input)
+        XCTAssertTrue(writer.startWriting(), "\(String(describing: writer.error))")
+        writer.startSession(atSourceTime: .zero)
+
+        let done = expectation(description: "444-frames")
+        final class Counter: @unchecked Sendable { var value = 0 }
+        let counter = Counter()
+        input.requestMediaDataWhenReady(on: DispatchQueue(label: "tmp.enc.444")) {
+            while input.isReadyForMoreMediaData {
+                if counter.value >= 12 {
+                    input.markAsFinished(); done.fulfill(); return
+                }
+                var buffer: CVPixelBuffer?
+                CVPixelBufferCreate(
+                    nil,
+                    1_162,
+                    654,
+                    kCVPixelFormatType_32BGRA,
+                    [kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary,
+                    &buffer
+                )
+                if let buffer {
+                    adaptor.append(
+                        buffer,
+                        withPresentationTime: CMTime(
+                            value: Int64(counter.value) * 1500,
+                            timescale: 90_000
+                        )
+                    )
+                }
+                counter.value += 1
+            }
+        }
+        wait(for: [done], timeout: 30)
+        let finished = expectation(description: "444-finish")
+        writer.finishWriting { finished.fulfill() }
+        wait(for: [finished], timeout: 30)
+        XCTAssertEqual(writer.status, .completed, "\(String(describing: writer.error))")
+    }
 }
