@@ -96,15 +96,16 @@ MacFlow 尚未发布正式版本。测试构建如有提供，可从 [Releases](
 git clone https://github.com/fxzer/macflow.git
 cd macflow
 
-# 找到自己证书的 40 位 SHA-1 指纹
-security find-identity -v -p codesigning
+# 如本机仅有一张 Apple Development 证书可省略 MACFLOW_SIGNING_IDENTITY
+bash build-app.sh
+open ".build/local/MacFlow.app"
 
-MACFLOW_SIGNING_IDENTITY="<SHA-1 指纹>" bash build-app.sh
-open ".build/local/MacFlow Dev.app"
+# 日常快速验证（增量 Debug 编译 + 复用已签名 Sparkle + 退出旧进程、覆盖安装并自动打开）
+bash build-app.sh --fast --install --quit
 ```
 
 - 脚本完成 Release 编译，组装图标、字体、本地化与 Sparkle，并签名整个 App。单独 `swift build` 不会生成 `.app`。
-- 开发版 `MacFlow Dev` 使用独立的偏好设置和系统权限；正式版本发布后，开发版也不会替换它或接收其更新。
+- 构建产物统一使用 `MacFlow` 应用名与 `cn.laogou.macflow` 标识，与正式打包共享偏好设置及系统权限。
 - Xcode 不在 `/Applications` 时，用 `DEVELOPER_DIR` 指定位置。首次构建需要联网下载 Sparkle。
 
 </details>

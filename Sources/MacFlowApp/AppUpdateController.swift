@@ -4,9 +4,7 @@ import Sparkle
 
 /// Owns the single Sparkle session for the installed application bundle.
 ///
-/// Local development deliberately uses a different bundle identifier. It may
-/// render the update controls for visual review, but it must never replace
-/// `MacFlow Dev.app` with a formal `MacFlow.app` release.
+/// Updates are enabled only when running with `cn.laogou.macflow`.
 @MainActor
 final class AppUpdateController: ObservableObject {
     static let shared = AppUpdateController()
