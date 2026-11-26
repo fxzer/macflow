@@ -851,7 +851,7 @@ enum ProjectStore {
         return try decodePointerEvents(at: url)
     }
 
-    private static func decodePointerEvents(at url: URL) throws -> [PointerEventRecord] {
+    static func decodePointerEvents(at url: URL) throws -> [PointerEventRecord] {
         let data = try Data(contentsOf: url)
         guard !data.isEmpty else { return [] }
 

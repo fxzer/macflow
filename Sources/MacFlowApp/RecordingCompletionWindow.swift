@@ -59,6 +59,7 @@ final class RecordingCompletionWindowController {
                 self.cancelDecision()
                 return
             }
+            guard !model.isExportingCompletedRecording else { return }
             // 关闭卡片即静默收起并保留自动归档项目，不再弹出二次确认或抢占前台焦点。
             Task { await model.requestCloseCompletedRecording(relativeTo: window) }
         }
@@ -66,11 +67,14 @@ final class RecordingCompletionWindowController {
         let card = RecordingCompletionCard(model: model, width: width,
             previewHeight: previewHeight, close: { [weak window] in window?.onCloseRequest?() },
             export: { [weak model] in
-                guard let model else { return }
-                WindowCoordinator.openCompletedRecordingForExport(model: model)
+                model?.exportCompletedRecording()
             },
-            discard: { [weak model, weak window] restart in
-                model?.requestDiscardCompletedRecording(restart: restart, relativeTo: window)
+            discard: { [weak model] restart in
+                guard let model else { return }
+                Task { @MainActor in
+                    if restart { _ = await model.rerecordCompletedRecording() }
+                    else { _ = await model.discardCompletedRecording(resumingLiveInputs: true) }
+                }
             },
             layoutChanged: { [weak self] in self?.resizeToFit(visible: visible) })
         let host = RecordingCompletionHostingView(rootView: card)

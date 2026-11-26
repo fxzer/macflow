@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import XCTest
 import RecorderCore
 @testable import MacFlowApp
@@ -279,6 +281,245 @@ final class CaptureSetupFlowTests: XCTestCase {
         XCTAssertEqual(restored.y, target.y, accuracy: 0.01)
         XCTAssertEqual(restored.width, target.width, accuracy: 0.01)
         XCTAssertEqual(restored.height, target.height, accuracy: 0.01)
+    }
+
+    func testWindowSelectionOverlayNeverShowsSecondaryConfirmationCard() throws {
+        let overlay = WindowSelectionOverlayView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800))
+        var cancelled = false
+        overlay.onCancel = { cancelled = true }
+        overlay.update(
+            cutoutFrame: CGRect(x: 100, y: 120, width: 640, height: 480),
+            windowIdentity: 42,
+            appName: "Finder",
+            windowTitle: "Desktop",
+            windowSize: CGSize(width: 640, height: 480),
+            appIcon: nil,
+            showsControls: false,
+            showsHint: true,
+            selectionLocked: false,
+            recordingHighlight: false
+        )
+        let buttons = overlay.subviews.flatMap { $0.subviews }.compactMap { $0 as? NSButton }
+        XCTAssertFalse(buttons.isEmpty, "应存在确认卡片内建按钮以便验证隐藏拦截状态")
+        XCTAssertTrue(buttons.allSatisfy { !$0.isEnabled && ($0.superview?.isHidden ?? true) })
+
+        let event = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .rightMouseDown,
+            location: NSPoint(x: 20, y: 20),
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: 0,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 1
+        ))
+        overlay.rightMouseDown(with: event)
+        XCTAssertTrue(cancelled)
+    }
+
+    func testRecordingCompletionDiscardArmsInPlaceAndTriggersOnSecondTapWithoutDialog() async throws {
+        let model = AppModel()
+        var discardCalls: [Bool] = []
+        let width: CGFloat = 392
+        let card = RecordingCompletionCard(
+            model: model,
+            width: width,
+            previewHeight: 210,
+            close: {},
+            export: {},
+            discard: { discardCalls.append($0) },
+            layoutChanged: {}
+        )
+        let hosting = NSHostingView(rootView: card)
+        NSApp.setActivationPolicy(.accessory)
+        NSApp.activate(ignoringOtherApps: true)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: width, height: 320),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        hosting.frame.size = hosting.fittingSize
+        window.setContentSize(hosting.fittingSize)
+        window.makeKeyAndOrderFront(nil)
+        defer { window.contentView = nil; window.close() }
+        hosting.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(80))
+
+        let initialSize = hosting.frame.size
+        func click(at point: NSPoint) {
+            for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+                if let event = NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil,
+                    eventNumber: 0, clickCount: 1, pressure: 1
+                ) {
+                    NSApp.sendEvent(event)
+                }
+            }
+        }
+
+        // 底部左数第一颗药丸按钮为「丢弃」：第 1 次点击只原地进入倒计时武装态，不触发丢弃也不弹确认窗。
+        let discardPoint = NSPoint(x: 64, y: 28)
+        click(at: discardPoint)
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertTrue(discardCalls.isEmpty)
+        XCTAssertFalse(AppDialogPresenter.isPresenting)
+        XCTAssertEqual(hosting.fittingSize.height, initialSize.height, accuracy: 0.5, "丢弃武装态不能改变完成卡高度")
+
+        // 3 秒内原地再点一次直接触发丢弃。
+        click(at: discardPoint)
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(discardCalls, [false])
+        XCTAssertFalse(AppDialogPresenter.isPresenting)
+    }
+
+    func testInPlaceTimedArmingRequiresSecondTapAndDisarmsCleanly() async {
+        let arming = InPlaceTimedArming()
+        var triggers = 0
+        XCTAssertFalse(arming.isArmed)
+
+        arming.trigger(duration: 3.0) { triggers += 1 }
+        XCTAssertTrue(arming.isArmed)
+        XCTAssertEqual(triggers, 0)
+
+        arming.disarm()
+        XCTAssertFalse(arming.isArmed)
+
+        arming.trigger(duration: 3.0) { triggers += 1 }
+        XCTAssertTrue(arming.isArmed)
+        XCTAssertEqual(triggers, 0)
+
+        arming.trigger(duration: 3.0) { triggers += 1 }
+        XCTAssertFalse(arming.isArmed)
+        XCTAssertEqual(triggers, 1)
+    }
+
+    func testRecordingCompletionCardTriggersExportAndCancelInPlaceWithoutEditor() async throws {
+        let model = AppModel()
+        var exportCalls = 0
+        var cancelCalls = 0
+        var revealedURLs: [URL] = []
+        let width: CGFloat = 392
+        let card = RecordingCompletionCard(
+            model: model,
+            width: width,
+            previewHeight: 210,
+            close: {},
+            export: { exportCalls += 1 },
+            cancelExport: { cancelCalls += 1 },
+            revealExport: { revealedURLs.append($0) },
+            discard: { _ in },
+            layoutChanged: {}
+        )
+        let hosting = NSHostingView(rootView: card)
+        NSApp.setActivationPolicy(.accessory)
+        NSApp.activate(ignoringOtherApps: true)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: width, height: 320),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        hosting.frame.size = hosting.fittingSize
+        window.setContentSize(hosting.fittingSize)
+        window.makeKeyAndOrderFront(nil)
+        defer { window.contentView = nil; window.close() }
+        hosting.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(80))
+
+        func click(at point: NSPoint) {
+            for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+                if let event = NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil,
+                    eventNumber: 0, clickCount: 1, pressure: 1
+                ) {
+                    NSApp.sendEvent(event)
+                }
+            }
+        }
+
+        // 中间药丸按钮为「导出成片」：点击直接触发原位导出，不进入编辑器。
+        let exportPoint = NSPoint(x: width / 2, y: 28)
+        click(at: exportPoint)
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(exportCalls, 1)
+        XCTAssertEqual(model.phase, .setup)
+
+        // 准备导出中再次点击同一位置按钮触发取消。
+        model.isPreparingCompletedRecordingExport = true
+        try await Task.sleep(for: .milliseconds(60))
+        click(at: exportPoint)
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(cancelCalls, 1)
+        XCTAssertTrue(revealedURLs.isEmpty)
+    }
+
+    func testTopStartCapsuleProgressesClockwiseFromTwelveOClockAndDoneReplacesDiscardAfterExport() async throws {
+        let rect = CGRect(x: 0, y: 0, width: 120, height: 44)
+        let firstQuarter = TopStartCapsule().path(in: rect).trimmedPath(from: 0, to: 0.25).boundingRect
+        XCTAssertGreaterThanOrEqual(firstQuarter.minX, rect.midX - 0.5)
+        XCTAssertLessThanOrEqual(firstQuarter.maxY, rect.midY + 0.5)
+
+        let model = AppModel()
+        var closeCalls = 0
+        var discardCalls = 0
+        let width: CGFloat = 392
+        let card = RecordingCompletionCard(
+            model: model,
+            width: width,
+            previewHeight: 210,
+            close: { closeCalls += 1 },
+            export: {},
+            discard: { _ in discardCalls += 1 },
+            layoutChanged: {}
+        )
+        let hosting = NSHostingView(rootView: card)
+        NSApp.setActivationPolicy(.accessory)
+        NSApp.activate(ignoringOtherApps: true)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: width, height: 320),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        hosting.frame.size = hosting.fittingSize
+        window.setContentSize(hosting.fittingSize)
+        window.makeKeyAndOrderFront(nil)
+        defer { window.contentView = nil; window.close() }
+
+        model.exporter.setLastExportForTesting(
+            url: URL(fileURLWithPath: "/tmp/macflow-demo.mp4"),
+            fileSize: 20_800_000
+        )
+        try await Task.sleep(for: .milliseconds(80))
+        hosting.frame.size = hosting.fittingSize
+        window.setContentSize(hosting.fittingSize)
+        hosting.layoutSubtreeIfNeeded()
+
+        for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+            if let event = NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: 64, y: 28), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1
+            ) {
+                NSApp.sendEvent(event)
+            }
+        }
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(closeCalls, 1, "导出完成后左下角应切换为「完成」按钮直接收起卡片")
+        XCTAssertEqual(discardCalls, 0)
     }
 }
 

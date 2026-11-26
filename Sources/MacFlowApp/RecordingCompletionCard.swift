@@ -4,10 +4,13 @@ import SwiftUI
 
 struct RecordingCompletionCard: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var exporter: VideoExporter
     let width: CGFloat
     let previewHeight: CGFloat
     let close: () -> Void
     let export: () -> Void
+    let cancelExport: (() -> Void)?
+    let revealExport: ((URL) -> Void)?
     let discard: (Bool) -> Void
     let layoutChanged: () -> Void
     @State private var image: CGImage?
@@ -16,11 +19,60 @@ struct RecordingCompletionCard: View {
     @State private var loadingPreview = true
     @State private var loadedPreviewSessionID: UUID?
 
+    @StateObject private var rerecordArming = InPlaceTimedArming()
+    @StateObject private var discardArming = InPlaceTimedArming()
     @State private var arrived = false
     @State private var isEditingTitle = false
     @State private var titleDraft = ""
     @State private var titleHovered = false
     @FocusState private var titleFieldFocused: Bool
+
+    init(
+        model: AppModel,
+        width: CGFloat,
+        previewHeight: CGFloat,
+        close: @escaping () -> Void,
+        export: @escaping () -> Void,
+        cancelExport: (() -> Void)? = nil,
+        revealExport: ((URL) -> Void)? = nil,
+        discard: @escaping (Bool) -> Void,
+        layoutChanged: @escaping () -> Void
+    ) {
+        self.model = model
+        self._exporter = ObservedObject(wrappedValue: model.exporter)
+        self.width = width
+        self.previewHeight = previewHeight
+        self.close = close
+        self.export = export
+        self.cancelExport = cancelExport
+        self.revealExport = revealExport
+        self.discard = discard
+        self.layoutChanged = layoutChanged
+    }
+
+    private var isExporting: Bool {
+        model.isPreparingCompletedRecordingExport || exporter.isExporting
+    }
+
+    private var isBusy: Bool {
+        model.isResolvingCompletedRecording || isExporting
+    }
+
+    private var completedExportURL: URL? {
+        guard !isExporting else { return nil }
+        return exporter.lastExportURL
+    }
+
+    private var displayedError: String? {
+        let messages = [
+            model.errorMessage,
+            model.completedRecordingExportError,
+            exporter.errorMessage,
+        ]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return messages.isEmpty ? nil : messages.joined(separator: "\n\n")
+    }
 
     /// The take itself is the card: its first frame, what it is called, and
     /// the actions that can be done with it.
@@ -55,29 +107,47 @@ struct RecordingCompletionCard: View {
                 }
             }
             .overlay(alignment: .topLeading) {
+                let isArmed = rerecordArming.isArmed
                 Button {
                     cancelTitleEdit()
-                    discard(true)
+                    discardArming.disarm()
+                    rerecordArming.trigger { discard(true) }
                 } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "record.circle")
-                        Text(appLocalized("重录"))
+                    ZStack {
+                        if isArmed {
+                            TopStartCapsule()
+                                .inset(by: 1.75)
+                                .trim(from: 1 - rerecordArming.countdownProgress, to: 1)
+                                .stroke(.white.opacity(0.75), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                                .id(rerecordArming.generation)
+                                .allowsHitTesting(false)
+                                .transition(.opacity)
+                        }
+                        HStack(spacing: 4) {
+                            Image(systemName: "record.circle")
+                            Text(appLocalized(isArmed ? "确认重录" : "重录"))
+                        }
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(isArmed ? Color.white : RecorderStyle.mediaInk)
                     }
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(RecorderStyle.mediaInk)
-                    .frame(width: 58, height: 26)
-                    .background(RecorderStyle.mediaOverlay, in: Capsule())
+                    .frame(width: 74, height: 26)
+                    .background(
+                        isArmed ? Color(red: 0.94, green: 0.56, blue: 0.14) : RecorderStyle.mediaOverlay,
+                        in: Capsule()
+                    )
                     .contentShape(Capsule())
+                    .animation(SpringMotion.quick, value: isArmed)
                 }
                 .buttonStyle(RecorderPlainPressButtonStyle(cornerRadius: 13))
-                .help(appLocalized("丢弃本次项目并重新录制（需确认）"))
-                .accessibilityLabel(appLocalized("丢弃并重新录制"))
+                .help(appLocalized(isArmed ? "再次点击确认重录" : "丢弃本次项目并重新录制"))
+                .accessibilityLabel(appLocalized(isArmed ? "再次点击确认重录" : "丢弃并重新录制"))
                 .accessibilityIdentifier("recording.completion.rerecord")
-                .disabled(model.isResolvingCompletedRecording)
+                .disabled(isBusy)
                 .padding(10)
             }
             .overlay(alignment: .topTrailing) {
                 Button {
+                    disarm()
                     commitTitleEditIfNeeded()
                     close()
                 } label: {
@@ -91,7 +161,7 @@ struct RecordingCompletionCard: View {
                 .help(appLocalized("收起卡片（项目已自动保存）"))
                 .accessibilityLabel(appLocalized("收起卡片（项目已自动保存）"))
                 .accessibilityIdentifier("recording.completion.close")
-                .disabled(model.isResolvingCompletedRecording)
+                .disabled(isBusy)
                 .padding(10)
             }
             .animation(SpringMotion.layout, value: image != nil)
@@ -113,7 +183,15 @@ struct RecordingCompletionCard: View {
             }
             .padding(.horizontal, 10).padding(.top, 14)
 
-            if let error = model.errorMessage, !error.isEmpty {
+            if let url = completedExportURL {
+                RecordingCompletionExportLocationRow(
+                    url: url,
+                    fileSize: exporter.lastExportFileSize,
+                    revealExport: revealExportFile(at:)
+                )
+            }
+
+            if let error = displayedError {
                 ScrollView {
                     Text(error)
                         .font(.appUI(size: 12)).foregroundStyle(RecorderStyle.muted)
@@ -125,30 +203,72 @@ struct RecordingCompletionCard: View {
             }
 
             HStack(spacing: RecordingCompletionLayout.actionSpacing) {
-                Button {
-                    cancelTitleEdit()
-                    discard(false)
-                } label: {
-                    Text(model.isResolvingCompletedRecording && model.recorderTransitionStage == .discardingRecording
-                        ? model.recorderTransitionStage.title : appLocalized("丢弃"))
-                        .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
+                if completedExportURL != nil {
+                    Button {
+                        disarm()
+                        commitTitleEditIfNeeded()
+                        close()
+                    } label: {
+                        Text("完成")
+                            .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(RecorderPillButtonStyle(kind: .soft))
+                    .help(appLocalized("完成并收起卡片（项目已自动保存）"))
+                    .accessibilityLabel(appLocalized("完成并收起卡片"))
+                    .accessibilityIdentifier("recording.completion.done")
+                    .disabled(isBusy)
+                } else {
+                    let isDiscardArmed = discardArming.isArmed
+                    let isDiscarding = model.isResolvingCompletedRecording && model.recorderTransitionStage == .discardingRecording
+                    Button {
+                        cancelTitleEdit()
+                        rerecordArming.disarm()
+                        discardArming.trigger { discard(false) }
+                    } label: {
+                        Text(isDiscarding
+                            ? model.recorderTransitionStage.title
+                            : appLocalized(isDiscardArmed ? "确认丢弃" : "丢弃"))
+                            .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(RecorderPillButtonStyle(kind: isDiscardArmed ? .record : .destructive))
+                    .overlay {
+                        if isDiscardArmed && !isDiscarding {
+                            TopStartCapsule()
+                                .inset(by: 2.5)
+                                .trim(from: 1 - discardArming.countdownProgress, to: 1)
+                                .stroke(.white.opacity(0.72), style: StrokeStyle(lineWidth: 1.75, lineCap: .round))
+                                .id(discardArming.generation)
+                                .allowsHitTesting(false)
+                                .transition(.opacity)
+                        }
+                    }
+                    .animation(SpringMotion.quick, value: isDiscardArmed)
+                    .help(appLocalized(isDiscardArmed ? "再次点击确认丢弃" : "移到废纸篓（可在废纸篓中找回）"))
+                    .accessibilityLabel(appLocalized(isDiscardArmed ? "再次点击确认丢弃" : "丢弃"))
+                    .accessibilityIdentifier("recording.completion.discard")
+                    .disabled(isBusy)
                 }
-                .buttonStyle(RecorderPillButtonStyle(kind: .destructive))
-                .help(appLocalized("移到废纸篓（可在废纸篓中找回）"))
-                .accessibilityIdentifier("recording.completion.discard")
+
+                RecordingCompletionExportButton(
+                    model: model,
+                    exporter: exporter,
+                    startExport: {
+                        disarm()
+                        commitTitleEditIfNeeded()
+                        export()
+                    },
+                    cancelExport: {
+                        cancelExport?() ?? model.cancelCompletedRecordingExport()
+                    },
+                    revealExport: { url in
+                        disarm()
+                        commitTitleEditIfNeeded()
+                        revealExportFile(at: url)
+                    }
+                )
 
                 Button {
-                    commitTitleEditIfNeeded()
-                    export()
-                } label: {
-                    Text(appLocalized("导出成片"))
-                        .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(RecorderPillButtonStyle(kind: .soft))
-                .help(appLocalized("导出成片"))
-                .accessibilityIdentifier("recording.completion.export")
-
-                Button {
+                    disarm()
                     commitTitleEditIfNeeded()
                     model.editCompletedRecording()
                 } label: {
@@ -158,9 +278,9 @@ struct RecordingCompletionCard: View {
                 .buttonStyle(RecorderPillButtonStyle(kind: .primary))
                 .keyboardShortcut(isEditingTitle ? nil : .defaultAction)
                 .accessibilityIdentifier("recording.completion.edit")
+                .disabled(isBusy)
             }
             .frame(height: RecordingCompletionLayout.actionHeight)
-            .disabled(model.isResolvingCompletedRecording)
             .padding(.top, 14)
         }
         .foregroundStyle(RecorderStyle.ink)
@@ -169,12 +289,32 @@ struct RecordingCompletionCard: View {
         .onAppear {
             withAnimation(SpringMotion.reducesMotion ? nil : SpringMotion.quick) { arrived = true }
         }
+        .onChange(of: isBusy) { _, busy in
+            if busy { disarm() }
+        }
+        .onDisappear { disarm() }
         .appControlFocusAppearance()
         .accessibilityIdentifier("recording.completion.card")
         .task(id: model.recordingURL) { await loadPreview() }
-        .onChange(of: model.errorMessage) { _, _ in
+        .onChange(of: displayedError) { _, _ in
             DispatchQueue.main.async { layoutChanged() }
         }
+        .onChange(of: completedExportURL) { _, _ in
+            DispatchQueue.main.async { layoutChanged() }
+        }
+    }
+
+    private func revealExportFile(at url: URL) {
+        if let revealExport {
+            revealExport(url)
+        } else {
+            FinderReveal.select(url)
+        }
+    }
+
+    private func disarm() {
+        rerecordArming.disarm()
+        discardArming.disarm()
     }
 
     @ViewBuilder
@@ -219,7 +359,7 @@ struct RecordingCompletionCard: View {
                 .contentShape(Capsule(style: .continuous))
             }
             .buttonStyle(.plain)
-            .disabled(model.isResolvingCompletedRecording)
+            .disabled(isBusy)
             .onHover { titleHovered = $0 }
             .help(appLocalized("点击重命名"))
             .accessibilityLabel(appLocalized("点击重命名"))
@@ -229,7 +369,8 @@ struct RecordingCompletionCard: View {
     }
 
     private func beginTitleEdit() {
-        guard !model.isResolvingCompletedRecording else { return }
+        guard !isBusy else { return }
+        disarm()
         titleDraft = model.project.title
         isEditingTitle = true
         DispatchQueue.main.async {
@@ -299,25 +440,5 @@ struct RecordingCompletionCard: View {
         catch { /* A missing thumbnail must never block saving or editing. */ }
         guard !Task.isCancelled else { return }
         loadingPreview = false
-    }
-}
-
-/// One bounded still-frame decode; the generator is isolated to this request.
-private final class RecordingCompletionPreviewRequest: @unchecked Sendable {
-    private let generator: AVAssetImageGenerator
-
-    init(asset: AVAsset) {
-        generator = AVAssetImageGenerator(asset: asset)
-        generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 960, height: 540)
-    }
-
-    func load() async throws -> CGImage {
-        try await withTaskCancellationHandler {
-            try Task.checkCancellation()
-            return try await generator.image(at: .zero).image
-        } onCancel: {
-            self.generator.cancelAllCGImageGeneration()
-        }
     }
 }

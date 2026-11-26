@@ -85,18 +85,33 @@ struct PointerEventOrderingState {
     }
 }
 
-private final class PointerEventBuffer: @unchecked Sendable {
+final class PointerEventBuffer: @unchecked Sendable {
     private static let relevantPointerModifierFlags: CGEventFlags = [
         .maskCommand, .maskAlternate, .maskControl, .maskShift,
         .maskAlphaShift, .maskSecondaryFn,
     ]
+    private static let spoolChunkSize = 4_096
     private let lock = NSLock()
+    private let spoolQueue = DispatchQueue(
+        label: "cn.laogou.macflow.pointer-spool",
+        qos: .utility
+    )
     private var startedAtUptime: TimeInterval?
     private var pausedAtUptime: TimeInterval?
     private var accumulatedPausedDuration: TimeInterval = 0
     private var captureFrame: CGRect?
     private var mainDisplayHeight: CGFloat = 0
     private var records: [PointerEventRecord] = []
+    private var spoolURL: URL?
+    private var spooledCount = 0
+    private var spoolFileHandle: FileHandle?
+    private var spoolDidFail = false
+    private var spoolFallbackRecords: [PointerEventRecord] = []
+    private let spoolEncoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return encoder
+    }()
     private var lastMoveTime: TimeInterval = -.infinity
     private var currentCursorAssetID: CursorAssetID?
     private var ordering = PointerEventOrderingState()
@@ -107,19 +122,31 @@ private final class PointerEventBuffer: @unchecked Sendable {
         captureFrame: CGRect,
         initialPointer: CGPoint,
         mainDisplayHeight: CGFloat,
-        initialCursorAssetID: CursorAssetID
+        initialCursorAssetID: CursorAssetID,
+        spoolURL: URL? = nil
     ) {
+        let previousSpoolURL: URL?
         lock.lock()
-        defer { lock.unlock() }
+        previousSpoolURL = self.spoolURL
         startedAtUptime = uptime
         pausedAtUptime = nil
         accumulatedPausedDuration = 0
         self.captureFrame = captureFrame
         self.mainDisplayHeight = mainDisplayHeight
         records.removeAll(keepingCapacity: true)
+        self.spoolURL = spoolURL
+        spooledCount = 0
         lastMoveTime = -.infinity
         ordering.reset()
         currentCursorAssetID = initialCursorAssetID
+        lock.unlock()
+        spoolQueue.async { [self] in
+            resetSpoolLockedOnQueue(removing: previousSpoolURL)
+            if let spoolURL {
+                try? FileManager.default.removeItem(at: spoolURL)
+            }
+        }
+        lock.lock()
         if let normalized = PointerCoordinateMapper.normalized(
             point: initialPointer,
             in: captureFrame
@@ -133,6 +160,7 @@ private final class PointerEventBuffer: @unchecked Sendable {
                 )
             )
         }
+        lock.unlock()
     }
 
     func recordCursorShapeChange(
@@ -198,24 +226,50 @@ private final class PointerEventBuffer: @unchecked Sendable {
 
     func stop() -> [PointerEventRecord] {
         lock.lock()
-        defer { lock.unlock() }
         startedAtUptime = nil
         pausedAtUptime = nil
         captureFrame = nil
         currentCursorAssetID = nil
-        // Quartz event-tap timestamps are normally delivered in monotonic
-        // order. Sorting and copying ~576k points at the end of a 40-minute
-        // 240 Hz track only delays finalization and briefly doubles memory.
-        // Preserve the old sorted guarantee only for the exceptional path in
-        // which callbacks actually arrived out of order.
-        let finalized = ordering.finalized(records)
-        // Transfer the backing storage to the caller. Keeping `records`
-        // alive here would retain the complete previous track until the next
-        // recording starts; assigning an empty array releases that ownership
-        // without copying the monotonic fast path.
+        let isMonotonic = ordering.isMonotonic
+        let remaining = records
+        let activeSpoolURL = spoolURL
+        let didSpool = spooledCount > 0
         records = []
+        spoolURL = nil
+        spooledCount = 0
         ordering.reset()
-        return finalized
+        lock.unlock()
+
+        guard didSpool, let activeSpoolURL else {
+            if let activeSpoolURL {
+                spoolQueue.async { [self] in
+                    resetSpoolLockedOnQueue(removing: activeSpoolURL)
+                }
+            }
+            return isMonotonic ? remaining : remaining.sorted { $0.time < $1.time }
+        }
+
+        return spoolQueue.sync {
+            if !remaining.isEmpty {
+                appendSpoolChunkOnQueue(remaining, to: activeSpoolURL)
+            }
+            try? spoolFileHandle?.synchronize()
+            try? spoolFileHandle?.close()
+            spoolFileHandle = nil
+            defer {
+                try? FileManager.default.removeItem(at: activeSpoolURL)
+                spoolDidFail = false
+                spoolFallbackRecords = []
+            }
+            var merged: [PointerEventRecord] = []
+            if let decoded = try? ProjectStore.decodePointerEvents(at: activeSpoolURL) {
+                merged = decoded
+            }
+            if !spoolFallbackRecords.isEmpty {
+                merged.append(contentsOf: spoolFallbackRecords)
+            }
+            return isMonotonic ? merged : merged.sorted { $0.time < $1.time }
+        }
     }
 
     func receive(
@@ -307,9 +361,67 @@ private final class PointerEventBuffer: @unchecked Sendable {
         ))
     }
 
+    func appendForTesting(_ record: PointerEventRecord) {
+        lock.lock()
+        appendRecordLocked(record)
+        lock.unlock()
+    }
+
     private func appendRecordLocked(_ record: PointerEventRecord) {
         ordering.observe(time: record.time)
         records.append(record)
+        guard let activeSpoolURL = spoolURL,
+              records.count >= Self.spoolChunkSize else { return }
+        let chunk = records
+        records = []
+        records.reserveCapacity(Self.spoolChunkSize)
+        spooledCount += chunk.count
+        spoolQueue.async { [self] in
+            self.appendSpoolChunkOnQueue(chunk, to: activeSpoolURL)
+        }
+    }
+
+    private func appendSpoolChunkOnQueue(_ chunk: [PointerEventRecord], to url: URL) {
+        guard !spoolDidFail else {
+            spoolFallbackRecords.append(contentsOf: chunk)
+            return
+        }
+        do {
+            if spoolFileHandle == nil {
+                let fm = FileManager.default
+                try fm.createDirectory(
+                    at: url.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                if !fm.fileExists(atPath: url.path) {
+                    guard fm.createFile(atPath: url.path, contents: nil) else {
+                        throw CocoaError(.fileWriteUnknown)
+                    }
+                }
+                spoolFileHandle = try FileHandle(forWritingTo: url)
+                try spoolFileHandle?.seekToEnd()
+            }
+            var data = Data()
+            data.reserveCapacity(chunk.count * 96)
+            for record in chunk {
+                data.append(try spoolEncoder.encode(record))
+                data.append(0x0A)
+            }
+            try spoolFileHandle?.write(contentsOf: data)
+        } catch {
+            spoolDidFail = true
+            spoolFallbackRecords.append(contentsOf: chunk)
+        }
+    }
+
+    private func resetSpoolLockedOnQueue(removing url: URL?) {
+        try? spoolFileHandle?.close()
+        spoolFileHandle = nil
+        spoolDidFail = false
+        spoolFallbackRecords = []
+        if let url {
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     private static func pointerModifiers(from flags: CGEventFlags) -> [PointerModifier] {
@@ -487,7 +599,10 @@ final class PointerEventRecorder {
     ]
 
     @discardableResult
-    func start(frameSource: PointerCaptureFrameSource) async -> PointerRecordingStart? {
+    func start(
+        frameSource: PointerCaptureFrameSource,
+        spoolURL: URL? = nil
+    ) async -> PointerRecordingStart? {
         _ = stop()
         guard let initialFrame = frameSource.currentFrame() else { return nil }
         self.frameSource = frameSource
@@ -507,7 +622,8 @@ final class PointerEventRecorder {
             captureFrame: initialFrame,
             initialPointer: NSEvent.mouseLocation,
             mainDisplayHeight: CGDisplayBounds(CGMainDisplayID()).height,
-            initialCursorAssetID: initialCursorAssetID
+            initialCursorAssetID: initialCursorAssetID,
+            spoolURL: spoolURL
         )
         previousMouseCoalescingEnabled = NSEvent.isMouseCoalescingEnabled
         NSEvent.isMouseCoalescingEnabled = false

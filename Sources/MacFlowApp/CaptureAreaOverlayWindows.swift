@@ -33,22 +33,10 @@ final class CaptureAreaRecordingOverlayView: NSView {
             width: bounds.width * selection.width,
             height: bounds.height * selection.height
         ).integral
-
-        context.setFillColor(NSColor.black.withAlphaComponent(CaptureSelectionStyle.recordingDimmingAlpha).cgColor)
-        context.fill(bounds)
-        context.clear(selectedRect)
-
-        let lineWidth = CaptureSelectionStyle.recordingBorderWidth
-        let borderRect = selectedRect.insetBy(dx: lineWidth / 2, dy: lineWidth / 2)
-        context.saveGState()
-        context.setShadow(
-            offset: .zero,
-            blur: CaptureSelectionStyle.borderShadowRadius,
-            color: CaptureSelectionStyle.borderShadowNSColor.cgColor
+        CaptureSelectionStyle.drawRecordingOverlay(
+            in: bounds,
+            targetRect: selectedRect,
+            context: context
         )
-        context.setStrokeColor(CaptureSelectionStyle.recordingBorderNSColor.cgColor)
-        context.setLineWidth(lineWidth)
-        context.stroke(borderRect)
-        context.restoreGState()
     }
 }

@@ -852,22 +852,11 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
     }
 
     private func drawRecordingHighlight(in context: CGContext) {
-        context.setFillColor(NSColor.black.withAlphaComponent(CaptureSelectionStyle.recordingDimmingAlpha).cgColor)
-        context.fill(bounds)
-        guard let selectionRect else { return }
-        context.clear(selectionRect)
-        let lineWidth = CaptureSelectionStyle.recordingBorderWidth
-        let borderRect = selectionRect.insetBy(dx: lineWidth / 2, dy: lineWidth / 2)
-        context.saveGState()
-        context.setShadow(
-            offset: .zero,
-            blur: CaptureSelectionStyle.borderShadowRadius,
-            color: CaptureSelectionStyle.borderShadowNSColor.cgColor
+        CaptureSelectionStyle.drawRecordingOverlay(
+            in: bounds,
+            targetRect: selectionRect,
+            context: context
         )
-        context.setStrokeColor(CaptureSelectionStyle.recordingBorderNSColor.cgColor)
-        context.setLineWidth(lineWidth)
-        context.stroke(borderRect)
-        context.restoreGState()
     }
 
     // Compact only the toolbar; region geometry and drag handles retain their

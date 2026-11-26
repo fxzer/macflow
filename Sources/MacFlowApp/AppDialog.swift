@@ -276,8 +276,17 @@ enum AppDialogPresenter {
         }
     }
 
+    #if DEBUG
+    static var testingResponseHandler: (@MainActor (AppDialog, NSWindow?) -> AppDialog.Response?)?
+    #endif
+
     static func response(to dialog: AppDialog, relativeTo owner: NSWindow? = nil) async -> AppDialog.Response {
-        await withCheckedContinuation { continuation in
+        #if DEBUG
+        if let testingResponse = testingResponseHandler?(dialog, owner) {
+            return testingResponse
+        }
+        #endif
+        return await withCheckedContinuation { continuation in
             present(dialog, relativeTo: owner) { continuation.resume(returning: $0) }
         }
     }

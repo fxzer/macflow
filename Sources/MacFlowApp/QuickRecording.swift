@@ -56,11 +56,9 @@ extension AppModel {
             recordingTargetIsResolving = false
             quickRecordingTask = nil
             if restored {
-                recordingTargetNotice = nil
                 startConfirmedRecordingCountdown()
             } else {
                 selectCaptureSource(source)
-                recordingTargetNotice = unavailableTargetMessage(for: source)
             }
         }
     }
@@ -74,21 +72,10 @@ extension AppModel {
         return .display(id: display.id, name: display.name)
     }
 
-    private func unavailableTargetMessage(for source: CaptureSource) -> String {
-        let message = switch source {
-        case .display: "上次显示器不可用，请单击要录制的屏幕"
-        case .window: "上次窗口不可用，请单击要录制的窗口"
-        case .area: "上次区域不可用，请重新框选"
-        case .device: "上次设备未连接，请重新选择"
-        }
-        return appLocalized(message)
-    }
-
     func startConfirmedRecordingCountdown() {
         guard phase == .setup, quickRecordingTask == nil,
               let target = captureSetup.target else { return }
         RecordingTargetPreferences.remember(target)
-        recordingTargetNotice = nil
         quickRecordingGeneration &+= 1
         let generation = quickRecordingGeneration
         let seconds = RecordingTargetPreferences.countdownSeconds()

@@ -445,7 +445,7 @@ final class CaptureWindowSelector {
             guard !geometry.frame.contains(screenPoint) else {
                 hoveredWindow = selectedWindow
                 trackedGeometry = geometry
-                updateOverlays(for: selectedWindow, targetFrameOverride: geometry.frame)
+                startSelectedWindow(token: token)
                 return
             }
             unlockMissingSelection(token: token)
@@ -482,7 +482,7 @@ final class CaptureWindowSelector {
         guard activeToken == click.token,
               selectionClickGeneration == click.generation,
               selectedWindowID == window.id else { return }
-        updateOverlays(for: window, targetFrameOverride: geometry.frame)
+        startSelectedWindow(token: click.token)
     }
 
     private func isClickTargetStillValid(_ click: PendingSelectionClick) -> Bool {
@@ -555,12 +555,6 @@ final class CaptureWindowSelector {
         orderFront: Bool = true
     ) {
         let targetFrame = targetFrameOverride ?? window.map { appKitFrame(for: $0.frame) }
-        let controlPanel = targetFrame.flatMap { target in
-            CaptureOverlayScreenPolicy.largestIntersectionIndex(
-                targetFrame: target,
-                screenFrames: overlayPanels.map(\.frame)
-            ).map { overlayPanels[$0] }
-        }
 
         let pointerPanelIndex = CaptureOverlayScreenPolicy.keyScreenIndex(
             pointer: NSEvent.mouseLocation,
@@ -573,12 +567,8 @@ final class CaptureWindowSelector {
                 $0.offsetBy(dx: -panel.frame.minX, dy: -panel.frame.minY)
                     .intersection(panel.contentView?.bounds ?? .zero)
             }
-            let showsControls = !isRecordingHighlight
-                && selectedWindowID == window?.id
-                && selectedWindowID != nil
-                && window != nil
-                && panel === controlPanel
-            let showsHint = !isRecordingHighlight && !showsControls && panel === pointerPanel
+            let showsControls = false
+            let showsHint = !isRecordingHighlight && panel === pointerPanel
             panel.update(
                 cutoutFrame: localCutout,
                 window: window,

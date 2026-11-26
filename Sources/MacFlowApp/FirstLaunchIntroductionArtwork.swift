@@ -29,7 +29,10 @@ extension FirstLaunchIntroduction {
         let blurred = source.clampedToExtent()
             .applyingGaussianBlur(sigma: Double(image.width) * 0.05)
             .cropped(to: source.extent)
-        return CIContext(options: [.cacheIntermediates: false]).createCGImage(blurred, from: source.extent)
+        return CoreImageFrameColorProfile.sharedUtilityContext.createCGImage(
+            blurred,
+            from: source.extent
+        )
     }
 
     static func font(size: CGFloat, weight: NSFont.Weight) -> NSFont {

@@ -260,7 +260,7 @@ private struct SettingsFolderRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Button {
-                NSWorkspace.shared.activateFileViewerSelecting([url])
+                FinderReveal.select(url)
             } label: {
                 HStack(spacing: 11) {
                     SettingsFolderArtwork(kind: kind, open: hovered)

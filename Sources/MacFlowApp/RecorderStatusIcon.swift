@@ -17,9 +17,19 @@ enum RecorderStatusIcon: Sendable {
     @MainActor private static let recordingImage = makeImage(.recording)
     @MainActor private static let pausedImage = makeImage(.paused)
 
+    private static let statusGlyphScale: CGFloat = 0.93
+
     @MainActor
     private static func makeImage(_ icon: Self) -> NSImage {
         let image = NSImage(size: NSSize(width: 20, height: 20), flipped: false) { _ in
+            if let cgContext = NSGraphicsContext.current?.cgContext {
+                cgContext.saveGState()
+                cgContext.translateBy(x: 10, y: 10)
+                cgContext.scaleBy(x: statusGlyphScale, y: statusGlyphScale)
+                cgContext.translateBy(x: -10, y: -10)
+            }
+            defer { NSGraphicsContext.current?.cgContext.restoreGState() }
+
             let color: NSColor = switch icon {
             case .app: .black
             case .recording: .systemRed
@@ -30,7 +40,7 @@ enum RecorderStatusIcon: Sendable {
                 roundedRect: NSRect(x: 1.75, y: 1.75, width: 16.5, height: 16.5),
                 xRadius: 4.2, yRadius: 4.2
             )
-            outline.lineWidth = 1.6
+            outline.lineWidth = 1.65
             outline.stroke()
 
             switch icon {

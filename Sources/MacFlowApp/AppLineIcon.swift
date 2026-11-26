@@ -18,7 +18,7 @@ struct AppLineIcon: View {
         case magnet, clock, cube, link, photoAdd, paste, expand, aspect, target, move
         case pin, speed, drop, halfCircle, bookmark, swap, speakerOff, cameraOff
         case search, noSymbol, chevronLeft, chevronUp, noFrame, portrait, arrowRight
-        case arrowUpLeft, arrowDownRight, deleteLeft, deleteRight, list, presets
+        case arrowUpLeft, arrowDownRight, deleteLeft, deleteRight, list, presets, copy
     }
 
     let kind: Kind
@@ -184,6 +184,16 @@ struct AppLineIcon: View {
                 line([(7.4, 7.6), (7.6, 12.6)]); line([(10.6, 7.6), (10.4, 12.6)])
             case .pencil:
                 line([(3, 15), (3.6, 11.6), (12, 3.2), (14.8, 6), (6.4, 14.4), (3, 15)]); line([(10.4, 4.8), (13.2, 7.6)])
+            case .copy:
+                rounded(6.2, 5.8, 8.8, 9.7, 1.8)
+                p.move(to: CGPoint(x: 6.2, y: 12.2))
+                p.addLine(to: CGPoint(x: 4.5, y: 12.2))
+                p.addQuadCurve(to: CGPoint(x: 3, y: 10.7), control: CGPoint(x: 3, y: 12.2))
+                p.addLine(to: CGPoint(x: 3, y: 4))
+                p.addQuadCurve(to: CGPoint(x: 4.5, y: 2.5), control: CGPoint(x: 3, y: 2.5))
+                p.addLine(to: CGPoint(x: 10.3, y: 2.5))
+                p.addQuadCurve(to: CGPoint(x: 11.8, y: 4), control: CGPoint(x: 11.8, y: 2.5))
+                p.addLine(to: CGPoint(x: 11.8, y: 5.8))
             case .share:
                 line([(9, 11), (9, 2)]); line([(5.5, 5.5), (9, 2), (12.5, 5.5)])
                 p.move(to: CGPoint(x: 5.5, y: 8.5)); p.addLine(to: CGPoint(x: 4.5, y: 8.5)); p.addQuadCurve(to: CGPoint(x: 3, y: 10), control: CGPoint(x: 3, y: 8.5)); p.addLine(to: CGPoint(x: 3, y: 14)); p.addQuadCurve(to: CGPoint(x: 4.5, y: 15.5), control: CGPoint(x: 3, y: 15.5)); p.addLine(to: CGPoint(x: 13.5, y: 15.5)); p.addQuadCurve(to: CGPoint(x: 15, y: 14), control: CGPoint(x: 15, y: 15.5)); p.addLine(to: CGPoint(x: 15, y: 10)); p.addQuadCurve(to: CGPoint(x: 13.5, y: 8.5), control: CGPoint(x: 15, y: 8.5)); p.addLine(to: CGPoint(x: 12.5, y: 8.5))

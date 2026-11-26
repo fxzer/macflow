@@ -112,6 +112,7 @@ struct ProjectHistoryCardView: View {
     @State private var isHovered = false
     @State private var isTitleHovered = false
     @State private var isTrashHovered = false
+    @StateObject private var trashArming = InPlaceTimedArming()
     @State private var isLoadingPreview = true
     @State private var titleDraft = ""
     @FocusState private var isTitleFieldFocused: Bool
@@ -176,7 +177,7 @@ struct ProjectHistoryCardView: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                if isHovered || isRenaming {
+                if isHovered || isRenaming || trashArming.isArmed {
                     quickActionButtons
                         .padding(8)
                         .transition(.opacity)
@@ -222,6 +223,7 @@ struct ProjectHistoryCardView: View {
         }
         .onChange(of: isRenaming) { _, renaming in
             if renaming {
+                trashArming.disarm()
                 titleDraft = item.displayTitle
                 DispatchQueue.main.async {
                     isTitleFieldFocused = true
@@ -229,6 +231,9 @@ struct ProjectHistoryCardView: View {
             } else {
                 isTitleFieldFocused = false
             }
+        }
+        .onDisappear {
+            trashArming.disarm()
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(item.displayTitle)
@@ -248,18 +253,31 @@ struct ProjectHistoryCardView: View {
             .help(appLocalized("在访达中显示"))
             .accessibilityLabel(appLocalized("在访达中显示"))
 
-            Button(action: onTrash) {
-                Image(systemName: "trash")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(isTrashHovered ? RecorderStyle.destructiveInk : RecorderStyle.mediaInk)
-                    .frame(width: 24, height: 24)
-                    .background(RecorderStyle.mediaOverlay, in: Circle())
-                    .contentShape(Circle())
+            let isArmed = trashArming.isArmed
+            Button {
+                trashArming.trigger { onTrash() }
+            } label: {
+                ZStack {
+                    if isArmed {
+                        Circle()
+                            .fill(RecorderStyle.recording)
+                            .transition(.scale(scale: 0.7).combined(with: .opacity))
+                        InPlaceCountdownRingOverlay(arming: trashArming, inset: 2, lineWidth: 1.5)
+                    } else {
+                        Circle().fill(RecorderStyle.mediaOverlay)
+                    }
+                    Image(systemName: isArmed ? "trash.fill" : "trash")
+                        .font(.system(size: 10.5, weight: isArmed ? .bold : .semibold))
+                        .foregroundStyle(isArmed ? .white : (isTrashHovered ? RecorderStyle.destructiveInk : RecorderStyle.mediaInk))
+                }
+                .frame(width: 24, height: 24)
+                .contentShape(Circle())
+                .animation(SpringMotion.quick, value: isArmed)
             }
             .buttonStyle(RecorderPlainPressButtonStyle(cornerRadius: 12))
             .onHover { isTrashHovered = $0 }
-            .help(appLocalized("移到废纸篓…"))
-            .accessibilityLabel(appLocalized("移到废纸篓…"))
+            .help(appLocalized(isArmed ? "再次点击确认移到废纸篓" : "移到废纸篓"))
+            .accessibilityLabel(appLocalized(isArmed ? "再次点击确认移到废纸篓" : "移到废纸篓"))
         }
     }
 
@@ -360,7 +378,10 @@ struct ProjectHistoryCardView: View {
         Button(appLocalized("在访达中显示"), action: onRevealInFinder)
         Divider()
         Button(appLocalized("重命名…"), action: beginRename)
-        Button(appLocalized("移到废纸篓…"), role: .destructive, action: onTrash)
+        Button(appLocalized("移到废纸篓"), role: .destructive) {
+            trashArming.disarm()
+            onTrash()
+        }
     }
 
     private var borderColor: Color {

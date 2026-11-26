@@ -241,8 +241,8 @@ final class ProjectHistoryPanelController {
             onCommitRename: { [weak self] item, newTitle in
                 self?.commitInlineRename(for: item, to: newTitle)
             },
-            onRequestTrash: { [weak self, weak panel] item in
-                self?.presentTrashDialog(for: item, relativeTo: panel)
+            onRequestTrash: { [weak self] item in
+                self?.trashProject(item)
             },
             onRequestClearAll: { [weak self, weak panel] in
                 self?.presentClearAllDialog(relativeTo: panel)
@@ -272,35 +272,23 @@ final class ProjectHistoryPanelController {
         }
     }
 
-    private func presentTrashDialog(for item: ProjectHistoryItem, relativeTo window: NSWindow?) {
+    private func trashProject(_ item: ProjectHistoryItem) {
         guard let model else { return }
         if model.isProjectCurrentlyInUse(at: item.url) {
             viewModel.statusNotice = appLocalized("该项目当前正在使用中，请先关闭后再删除。")
             return
         }
-        let dialog = AppDialog(
-            title: "删除这个项目？",
-            message: "项目和其中的录制素材将移到废纸篓，需要时可从废纸篓恢复。",
-            symbol: "trash",
-            itemTitle: item.displayTitle,
-            actions: [
-                .init(id: "cancel", title: "取消", role: .cancel),
-                .init(id: "delete", title: "移到废纸篓", role: .destructive)
-            ]
-        )
-        AppDialogPresenter.present(dialog, relativeTo: window) { [weak self, weak model] response in
-            guard let self, let model, response.actionID == "delete" else { return }
-            Task { @MainActor in
-                do {
-                    try await model.trashProjectFromHistory(at: item.url)
-                    self.viewModel.statusNotice = nil
-                    self.viewModel.refresh(model: model)
-                } catch {
-                    self.viewModel.statusNotice = String(
-                        format: appLocalized("无法删除项目：%@"),
-                        appErrorDescription(error)
-                    )
-                }
+        Task { @MainActor [weak self, weak model] in
+            guard let self, let model else { return }
+            do {
+                try await model.trashProjectFromHistory(at: item.url)
+                self.viewModel.statusNotice = nil
+                self.viewModel.refresh(model: model)
+            } catch {
+                self.viewModel.statusNotice = String(
+                    format: appLocalized("无法删除项目：%@"),
+                    appErrorDescription(error)
+                )
             }
         }
     }

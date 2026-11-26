@@ -164,6 +164,7 @@ final class CaptureSetupSelectorPresenter: CaptureSetupSelectorPresenting {
     func stopAll(preservingRetiringSelections: Bool) {
         windowSelector.stop(preservingRetiringPanels: preservingRetiringSelections)
         displaySelector.stop(preservingRetiringPanels: preservingRetiringSelections)
+        displaySelector.hideRecordingOverlay()
         deviceSelector.stop()
         areaSelector.cancel(preservingRetiringPanels: preservingRetiringSelections)
         areaSelector.hideRecordingOverlay()
@@ -172,6 +173,11 @@ final class CaptureSetupSelectorPresenter: CaptureSetupSelectorPresenting {
     func beginRecordingPresentation(configuration: CaptureConfiguration) {
         displaySelector.stop(preservingRetiringPanels: true)
         deviceSelector.stop()
+        if configuration.source == .display {
+            displaySelector.showRecordingOverlay(on: configuration.displayID)
+        } else {
+            displaySelector.hideRecordingOverlay()
+        }
         if configuration.source == .window,
            let windowID = configuration.windowID {
             windowSelector.lockSelectionForRecording(windowID: windowID)

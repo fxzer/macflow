@@ -386,7 +386,7 @@ struct ProjectHistoryPanelView: View {
                                 onOpen: { onOpenProject(item.url) },
                                 onSelect: { viewModel.selectedItemID = item.id },
                                 onRevealInFinder: {
-                                    NSWorkspace.shared.activateFileViewerSelecting([item.url])
+                                    FinderReveal.select(item.url)
                                 },
                                 onBeginRename: {
                                     viewModel.selectedItemID = item.id

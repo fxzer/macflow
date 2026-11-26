@@ -25,7 +25,7 @@ final class MacFlowApplicationDelegate: NSObject,
 
     static func shouldTriggerSystemTerminate(isWaiting: Bool, terminationPending: Bool,
                                              dialogPresenting: Bool, phase: AppPhase) -> Bool {
-        !isWaiting && !terminationPending && (!dialogPresenting || phase == .recordingComplete)
+        !isWaiting && !terminationPending && !dialogPresenting
     }
 
     static func terminationDialogOwner(keyWindow: NSWindow?, mainWindow: NSWindow?) -> NSWindow? {
@@ -171,8 +171,7 @@ final class MacFlowApplicationDelegate: NSObject,
         guard Self.shouldTriggerSystemTerminate(isWaiting: isWaitingForTerminationReply,
               terminationPending: model.isApplicationTerminationPending,
               dialogPresenting: AppDialogPresenter.isPresenting, phase: model.phase),
-              !model.isResolvingCompletedRecording,
-              (model.phase == .recordingComplete || !AppDialogPresenter.isPresenting) else {
+              !model.isResolvingCompletedRecording else {
             if !AppDialogPresenter.bringActiveModalFrontIfNeeded() { WindowCoordinator.bringCurrentWindowFront() }
             return .terminateCancel
         }
@@ -555,6 +554,23 @@ enum RecorderPanelPolicy {
         frame(centeredOn: visibleFrame, contentSize: contentSize,
               visibleFrame: visibleFrame)
     }
+
+    /// 区域/窗口/显示器都有全屏选择覆盖层和确认工具，期间隐藏主控制条，避免与选区底部「取消/录制」重叠；
+    /// 仅 iOS 设备选择通过主控制条自身浮层展示，保持可见。
+    static func hidesSetupBarForSelection(
+        phase: AppPhase,
+        selectionIsActive: Bool,
+        source: CaptureSource?
+    ) -> Bool {
+        phase == .setup && selectionIsActive && source != .device
+    }
+
+    static func shouldNudgeOnAttentionReveal(
+        wasVisible: Bool,
+        reducesMotion: Bool
+    ) -> Bool {
+        wasVisible && !reducesMotion
+    }
 }
 
 @MainActor
@@ -608,8 +624,11 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
     var window: NSPanel { panel }
 
     private var hidesSetupForSelection: Bool {
-        currentPhase == .setup && selectionIsActive
-            && selectionSource != .device && selectionSource != .area
+        RecorderPanelPolicy.hidesSetupBarForSelection(
+            phase: currentPhase,
+            selectionIsActive: selectionIsActive,
+            source: selectionSource
+        )
     }
 
     private func makeRoot(for phase: AppPhase) -> RecorderMainWindowRoot {
@@ -922,6 +941,61 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
         guard activating else { panel.orderFrontRegardless(); return }
         NSApplication.shared.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+    }
+
+    /// 点「新建录制…」时在当前鼠标所在屏幕居中唤出控制台，并做一次轻量横向弹性晃动提示位置。
+    func presentCenteredAttention(activating: Bool = true) {
+        guard currentPhase == .setup else {
+            bringToFront(activating: activating)
+            return
+        }
+        if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+            ?? NSScreen.main ?? NSScreen.screens.first {
+            let layout = measuredWindowLayout ?? .compact(
+                RecorderPanelPolicy.contentSize(
+                    for: .setup,
+                    recordsMicrophone: model.configuration.recordsMicrophone,
+                    isCountdownPending: model.isQuickRecordingPending
+                ) ?? RecorderPanelPolicy.setupSize
+            )
+            applyFrame(
+                RecorderPanelPolicy.frameForRequestedScreen(
+                    savedFrame: nil,
+                    layout: layout,
+                    visibleFrame: screen.visibleFrame
+                ),
+                display: true,
+                animate: false
+            )
+            panel.refreshPointerInteraction()
+        }
+        let wasVisible = panel.isVisible && panel.alphaValue > 0.01
+        transition.show(panel, animated: !wasVisible)
+        if activating {
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            panel.makeKeyAndOrderFront(nil)
+        } else {
+            panel.orderFrontRegardless()
+        }
+        if RecorderPanelPolicy.shouldNudgeOnAttentionReveal(
+            wasVisible: wasVisible,
+            reducesMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        ) {
+            performAttentionNudgeAnimation()
+        }
+    }
+
+    private func performAttentionNudgeAnimation() {
+        guard let layer = hostingView.layer else { return }
+        layer.removeAnimation(forKey: "attentionNudge")
+        let nudge = CAKeyframeAnimation(keyPath: "transform.translation.x")
+        nudge.values = [0, -10, 9, -6, 3.5, -1.5, 0]
+        nudge.keyTimes = [0, 0.16, 0.34, 0.52, 0.70, 0.86, 1.0]
+        nudge.duration = 0.42
+        nudge.timingFunctions = (0..<6).map { _ in
+            CAMediaTimingFunction(controlPoints: 0.25, 0.8, 0.25, 1)
+        }
+        layer.add(nudge, forKey: "attentionNudge")
     }
 
     func shutdown() {

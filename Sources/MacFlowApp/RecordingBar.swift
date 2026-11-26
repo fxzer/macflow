@@ -207,7 +207,7 @@ struct RecordingBar: View {
                         .transition(.scale(scale: 0.65).combined(with: .opacity))
                     Circle()
                         .inset(by: 5)
-                        .trim(from: 0, to: armedCountdownProgress)
+                        .trim(from: 1 - armedCountdownProgress, to: 1)
                         .stroke(.white.opacity(0.65), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                         .id(armedGeneration)

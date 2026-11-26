@@ -29,9 +29,10 @@ enum RecorderStyle {
     /// Live indicators retain green; text/icons use a darker green on paper.
     static let mint = Color(red: 0.30, green: 0.85, blue: 0.55)
     /// 全站原生 Toggle(.switch) 统一清爽绿，浅/深色自适应。
-    static let switchTint = Color(nsColor: adaptive(
+    static let switchTintNSColor = adaptive(
         NSColor(calibratedRed: 0.16, green: 0.77, blue: 0.47, alpha: 1),
-        NSColor(calibratedRed: 0.20, green: 0.84, blue: 0.52, alpha: 1)))
+        NSColor(calibratedRed: 0.20, green: 0.84, blue: 0.52, alpha: 1))
+    static let switchTint = Color(nsColor: switchTintNSColor)
     static let positiveInk = Color(nsColor: adaptive(
         NSColor(calibratedRed: 0.10, green: 0.46, blue: 0.28, alpha: 1),
         NSColor(calibratedRed: 0.30, green: 0.85, blue: 0.55, alpha: 1)))

@@ -21,9 +21,11 @@ final class CaptureDisplaySelector {
     private var screenParametersObserver: NSObjectProtocol?
     private var activeToken: CaptureSelectionToken?
     private let transition = CaptureSelectionTransition()
+    private var recordingOverlayWindow: CaptureAreaRecordingOverlayWindow?
 
     func start(displays: [CaptureDisplay], token: CaptureSelectionToken) {
         stop()
+        hideRecordingOverlay()
         activeToken = token
         self.displays = displays
         hoveredDisplayID = nil
@@ -106,6 +108,41 @@ final class CaptureDisplaySelector {
     func stop(preservingRetiringPanels: Bool = false) {
         closeSelection(animated: false)
         if !preservingRetiringPanels { transition.finishImmediately() }
+    }
+
+    func showRecordingOverlay(on displayID: UInt32?) {
+        guard let screen = AppKitCaptureDisplayResolver.resolveScreen(requestedID: displayID) else {
+            hideRecordingOverlay()
+            return
+        }
+        hideRecordingOverlay()
+        let window = CaptureAreaRecordingOverlayWindow(
+            contentRect: screen.frame,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.setFrame(screen.frame, display: false)
+        window.contentView = DisplayRecordingOverlayView(
+            frame: CGRect(origin: .zero, size: screen.frame.size)
+        )
+        window.isReleasedWhenClosed = false
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.ignoresMouseEvents = true
+        window.hidesOnDeactivate = false
+        window.level = CaptureWindowLevelPolicy.level(for: .recordingGuideOverlay)
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        window.sharingType = .readOnly
+        window.orderFrontRegardless()
+        recordingOverlayWindow = window
+    }
+
+    func hideRecordingOverlay() {
+        recordingOverlayWindow?.orderOut(nil)
+        recordingOverlayWindow?.close()
+        recordingOverlayWindow = nil
     }
 
     private func closeSelection(animated: Bool) {
@@ -356,5 +393,21 @@ private struct DisplaySelectionOverlay: View {
         .animation(SpringMotion.crossfade, value: focused)
         .allowsHitTesting(!presentation.retiring)
         .onAppear { arrived = true }
+    }
+}
+
+private final class DisplayRecordingOverlayView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        CaptureSelectionStyle.drawDisplayRecordingOverlay(in: bounds, context: context)
     }
 }

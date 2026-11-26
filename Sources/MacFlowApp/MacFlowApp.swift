@@ -129,7 +129,7 @@ struct RecorderMainWindowRoot: View {
             ZStack {
                 switch phase {
                 case .setup:
-                    if model.isQuickRecordingPending || model.isWaitingForRerecordCamera {
+                    if model.isQuickRecordingPending {
                         island { RecorderCountdownBar(model: model) }
                     } else {
                         island { SetupView(model: model) }

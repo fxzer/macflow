@@ -66,7 +66,7 @@ final class RecordingHotKeyCaptureNativeView: NSView {
     }
 
     override func becomeFirstResponder() -> Bool {
-        validationError = nil
+        clearValidationError()
         isCapturing = true
         RecordingHotKeyStatus.shared.beginShortcutCapture()
         return true
@@ -74,6 +74,7 @@ final class RecordingHotKeyCaptureNativeView: NSView {
 
     override func resignFirstResponder() -> Bool {
         isCapturing = false
+        clearValidationError()
         RecordingHotKeyStatus.shared.endShortcutCapture()
         return true
     }
@@ -116,6 +117,12 @@ final class RecordingHotKeyCaptureNativeView: NSView {
         }
     }
 
+    private func clearValidationError() {
+        validationError = nil
+        setAccessibilityHelp(appLocalized("点击后按下带修饰键的组合；按 Esc 取消录入。"))
+        needsDisplay = true
+    }
+
     private func showValidationError(_ message: String) {
         validationError = appLocalized(message)
         setAccessibilityHelp(validationError)
@@ -135,9 +142,8 @@ final class RecordingHotKeyCaptureNativeView: NSView {
             showValidationError("快捷键冲突或注册失败，请重选")
             return
         }
-        validationError = nil
         shortcut = candidate
+        clearValidationError()
         window?.makeFirstResponder(nil)
-        needsDisplay = true
     }
 }

@@ -9,6 +9,7 @@ final class WindowSelectionOverlayView: NSView {
     var onCanvasClick: ((CGPoint) -> Void)?
     private let dimmingLayer = CAShapeLayer()
     private let outlineLayer = CAShapeLayer()
+    private let cornerOutlineLayer = CAShapeLayer()
     private let card = NSView()
     private let iconView = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "")
@@ -46,8 +47,18 @@ final class WindowSelectionOverlayView: NSView {
         outlineLayer.shadowOpacity = 1
         outlineLayer.shadowRadius = CaptureSelectionStyle.borderShadowRadius
         outlineLayer.shadowOffset = .zero
+        cornerOutlineLayer.fillColor = nil
+        cornerOutlineLayer.strokeColor = CaptureSelectionStyle.recordingBorderNSColor.cgColor
+        cornerOutlineLayer.lineWidth = CaptureSelectionStyle.recordingCornerLineWidth
+        cornerOutlineLayer.lineCap = .square
+        cornerOutlineLayer.lineJoin = .miter
+        cornerOutlineLayer.shadowColor = CaptureSelectionStyle.borderShadowNSColor.cgColor
+        cornerOutlineLayer.shadowOpacity = 1
+        cornerOutlineLayer.shadowRadius = CaptureSelectionStyle.borderShadowRadius
+        cornerOutlineLayer.shadowOffset = .zero
         layer?.addSublayer(dimmingLayer)
         layer?.addSublayer(outlineLayer)
+        layer?.addSublayer(cornerOutlineLayer)
         addSubview(hintHost)
         hintHost.autoresizingMask = [.width, .height]
         card.wantsLayer = true
@@ -252,20 +263,24 @@ final class WindowSelectionOverlayView: NSView {
         let maskPath = CGMutablePath()
         maskPath.addRect(bounds)
         var borderPath: CGPath?
+        var bracketPath: CGPath?
         if hasTarget, let target = visibleTarget {
             maskPath.addRoundedRect(in: target.insetBy(dx: -1, dy: -1), cornerWidth: 9, cornerHeight: 9)
-            borderPath = CGPath(roundedRect: target.insetBy(dx: 1.5, dy: 1.5),
-                                cornerWidth: 9, cornerHeight: 9, transform: nil)
+            if recordingHighlight {
+                let outer = CaptureSelectionStyle.recordingOuterFrame(
+                    for: target,
+                    in: bounds,
+                    strokeWidth: CaptureSelectionStyle.recordingCornerLineWidth
+                )
+                bracketPath = CaptureSelectionStyle.cornerBracketPath(around: outer)
+            } else {
+                borderPath = CGPath(roundedRect: target.insetBy(dx: 1.5, dy: 1.5),
+                                    cornerWidth: 9, cornerHeight: 9, transform: nil)
+            }
         }
         let reducesMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let previousMask = dimmingLayer.presentation()?.path ?? dimmingLayer.path
         let previousBorder = outlineLayer.presentation()?.path ?? outlineLayer.path
-        let lineWidth: CGFloat = recordingHighlight
-            ? CaptureSelectionStyle.recordingBorderWidth
-            : CaptureSelectionStyle.selectionBorderWidth
-        let strokeColor = recordingHighlight
-            ? CaptureSelectionStyle.recordingBorderNSColor.cgColor
-            : CaptureSelectionStyle.selectionBorderNSColor.cgColor
         let lockedNow = selectionLocked && outlineLayer.lineWidth < 3 && borderPath != nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -278,8 +293,14 @@ final class WindowSelectionOverlayView: NSView {
         ).cgColor
         outlineLayer.frame = bounds
         outlineLayer.path = borderPath
-        outlineLayer.strokeColor = strokeColor
-        outlineLayer.lineWidth = lineWidth
+        outlineLayer.strokeColor = CaptureSelectionStyle.selectionBorderNSColor.cgColor
+        outlineLayer.lineWidth = CaptureSelectionStyle.selectionBorderWidth
+        cornerOutlineLayer.frame = bounds
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            cornerOutlineLayer.strokeColor = CaptureSelectionStyle.recordingBorderNSColor.cgColor
+        }
+        cornerOutlineLayer.lineWidth = CaptureSelectionStyle.recordingCornerLineWidth
+        cornerOutlineLayer.path = bracketPath
         CATransaction.commit()
         guard !reducesMotion, !recordingHighlight else { return }
         // The frame glides from one window to the next instead of jumping,
@@ -395,7 +416,7 @@ private struct WindowSpotlightHintOverlay: View {
                         : .mode(.window),
                     title: state.title,
                     detail: state.detail,
-                    actionText: state.hasWindow ? "单击选择，再确认录制" : nil
+                    actionText: state.hasWindow ? "单击录制" : nil
                 )
                 .padding(.bottom, CaptureSelectionStyle.hintBottomPadding)
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))

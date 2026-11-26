@@ -154,15 +154,6 @@ enum WindowCoordinator {
         editorWindowController.show(model: model, preferredVisibleFrame: preferredVisibleFrame)
     }
 
-    static func openCompletedRecordingForExport(model: AppModel) {
-        guard model.phase == .recordingComplete,
-              !model.isResolvingCompletedRecording,
-              !AppDialogPresenter.isPresenting,
-              model.currentSession != nil,
-              model.recordingURL != nil else { return }
-        model.editCompletedRecording(openingExport: true)
-    }
-
     static var isManualGuideActive: Bool {
         permissionWindowController?.isManualGuideActive == true
     }
@@ -186,26 +177,61 @@ enum WindowCoordinator {
         projectHistoryPanelController.hide(animated: animated)
     }
 
+    enum NewRecordingMenuAction: Equatable {
+        case bringCurrentWindowFront
+        case selectSource(CaptureSource)
+        case presentCenteredConsole
+        case closeEditorFirst
+        case stopRecording
+        case cancelPreparation
+    }
+
+    static func newRecordingMenuAction(
+        phase: AppPhase,
+        source: CaptureSource?,
+        isBlockedByOnboardingOrPermission: Bool
+    ) -> NewRecordingMenuAction {
+        guard !isBlockedByOnboardingOrPermission else { return .bringCurrentWindowFront }
+        switch phase {
+        case .setup:
+            if let source { return .selectSource(source) }
+            return .presentCenteredConsole
+        case .editor:
+            return .closeEditorFirst
+        case .recording:
+            return source == nil ? .stopRecording : .bringCurrentWindowFront
+        case .preparing:
+            return source == nil ? .cancelPreparation : .bringCurrentWindowFront
+        case .recordingComplete, .finishing:
+            return .bringCurrentWindowFront
+        }
+    }
+
     /// 菜单栏「新建录制…」或直达采集源（显示器/窗口/区域/iOS 设备）的统一跨阶段调度入口。
+    /// 不指定具体采集源时（如点「新建录制…」），只居中唤出控制台并轻晃提示，不盲录上次目标；
+    /// 一键重录上次目标由全局快捷键单独负责。
     static func startNewRecordingFromMenu(source: CaptureSource?) {
         guard let model else { return }
         projectHistoryPanelController.hide(animated: false)
         RecorderPopoverPresenter.shared.dismiss()
 
-        if isManualGuideActive || model.showsRequiredPermissionGate {
+        let action = newRecordingMenuAction(
+            phase: model.phase,
+            source: source,
+            isBlockedByOnboardingOrPermission: isManualGuideActive || model.showsRequiredPermissionGate
+        )
+        switch action {
+        case .bringCurrentWindowFront:
             bringCurrentWindowFront()
-            return
-        }
-
-        switch model.phase {
-        case .setup:
-            if let source {
-                model.cancelQuickRecordingCountdown()
-                model.selectCaptureSource(source)
-            } else {
-                model.handleQuickRecordingHotKey()
-            }
-        case .editor:
+        case let .selectSource(chosen):
+            model.cancelQuickRecordingCountdown()
+            model.selectCaptureSource(chosen)
+        case .presentCenteredConsole:
+            model.cancelQuickRecordingCountdown()
+            model.captureSetup.cancelCurrentSelection()
+            endCaptureSourceSelection()
+            recorderPanelController?.presentCenteredAttention(activating: true)
+        case .closeEditorFirst:
             if model.exporter.isExporting || model.isMediaExchangeRunning {
                 bringCurrentWindowFront()
                 model.errorMessage = "请先完成当前项目的打开、保存或导出操作。"
@@ -214,14 +240,10 @@ enum WindowCoordinator {
             model.requestCloseProject {
                 WindowCoordinator.startNewRecordingFromMenu(source: source)
             }
-        case .recordingComplete:
-            bringCurrentWindowFront()
-        case .recording:
-            if source == nil { model.stopRecording() }
-        case .preparing:
-            if source == nil { model.cancelRecordingPreparation() }
-        case .finishing:
-            bringCurrentWindowFront()
+        case .stopRecording:
+            model.stopRecording()
+        case .cancelPreparation:
+            model.cancelRecordingPreparation()
         }
     }
 

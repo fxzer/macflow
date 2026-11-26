@@ -167,8 +167,11 @@ struct RecorderInputPopover: View {
                         Text("未授权").foregroundStyle(RecorderStyle.muted)
                         Spacer()
                         Button("前往系统设置") {
-                            if kind == .camera { model.openCameraPrivacySettings() }
-                            else { model.openMicrophonePrivacySettings() }
+                            let isCamera = kind == .camera
+                            RecorderPopoverPresenter.shared.dismissAndPerform {
+                                if isCamera { model.openCameraPrivacySettings() }
+                                else { model.openMicrophonePrivacySettings() }
+                            }
                         }.buttonStyle(.plain)
                     }.padding(.horizontal, 10).padding(.vertical, 8)
                 } else if status == .notDetermined {

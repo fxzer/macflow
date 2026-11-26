@@ -12,12 +12,113 @@ enum CaptureSelectionStyle {
     static let dimmingAlpha: CGFloat = 0.36
     static let recordingDimmingAlpha: CGFloat = 0.42
     static let selectionBorderWidth: CGFloat = 2
-    static let recordingBorderWidth: CGFloat = 1.5
     static let selectionBorderNSColor = NSColor(calibratedWhite: 1, alpha: 0.92)
-    static let recordingBorderNSColor = NSColor(calibratedWhite: 1, alpha: 0.85)
+    static let recordingBorderNSColor = RecorderStyle.switchTintNSColor
+    static let recordingCornerLength: CGFloat = 18
+    static let recordingCornerLineWidth: CGFloat = 2
     static let borderShadowNSColor = NSColor(calibratedWhite: 0, alpha: 0.28)
     static let borderShadowRadius: CGFloat = 3
     static let hintBottomPadding: CGFloat = 72
+
+    /// 录制角标画在选区外侧，既不吃掉 1px 画面边缘，也能在贴近屏幕边缘时夹紧保留可见 L 角。
+    static func recordingOuterFrame(
+        for targetRect: CGRect,
+        in bounds: CGRect,
+        strokeWidth: CGFloat
+    ) -> CGRect {
+        let outset = strokeWidth / 2 + 1.5
+        let ideal = targetRect.insetBy(dx: -outset, dy: -outset)
+        let safeMargin = max(strokeWidth / 2 + 1, 2)
+        let safeBounds = bounds.insetBy(dx: safeMargin, dy: safeMargin)
+        guard !safeBounds.isEmpty, !safeBounds.isNull else { return targetRect }
+        let minX = max(ideal.minX, safeBounds.minX)
+        let minY = max(ideal.minY, safeBounds.minY)
+        let maxX = min(ideal.maxX, safeBounds.maxX)
+        let maxY = min(ideal.maxY, safeBounds.maxY)
+        guard maxX - minX >= 4, maxY - minY >= 4 else { return targetRect }
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+    }
+
+    static func cornerBracketPath(
+        around rect: CGRect,
+        preferredLength: CGFloat = recordingCornerLength
+    ) -> CGPath {
+        let arm = min(preferredLength, max(6, min(rect.width, rect.height) * 0.25))
+        let path = CGMutablePath()
+        // 左下
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY + arm))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.minX + arm, y: rect.minY))
+        // 右下
+        path.move(to: CGPoint(x: rect.maxX - arm, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + arm))
+        // 左上
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY - arm))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX + arm, y: rect.maxY))
+        // 右上
+        path.move(to: CGPoint(x: rect.maxX - arm, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - arm))
+        return path
+    }
+
+    /// 区域录制共享蒙版：选区内部完全透明，外侧压暗 + 单层洁白四角 L 型标识（其余边缘不画线框）。
+    static func drawRecordingOverlay(
+        in bounds: CGRect,
+        targetRect: CGRect?,
+        context: CGContext
+    ) {
+        context.setFillColor(NSColor.black.withAlphaComponent(recordingDimmingAlpha).cgColor)
+        context.fill(bounds)
+        guard let targetRect, targetRect.width >= 2, targetRect.height >= 2 else { return }
+        context.clear(targetRect)
+
+        let frameRect = recordingOuterFrame(
+            for: targetRect,
+            in: bounds,
+            strokeWidth: recordingCornerLineWidth
+        )
+        strokeCornerBrackets(around: frameRect, in: context)
+    }
+
+    static func displayRecordingCornerFrame(in bounds: CGRect) -> CGRect {
+        let inset: CGFloat = 5
+        guard bounds.width > inset * 2 + 12, bounds.height > inset * 2 + 12 else { return bounds }
+        return bounds.insetBy(dx: inset, dy: inset)
+    }
+
+    /// 整屏录制提示：不遮罩任何屏幕，仅在被录制显示器四角贴边展示细绿 L 型标识。
+    static func drawDisplayRecordingOverlay(in bounds: CGRect, context: CGContext) {
+        context.clear(bounds)
+        strokeCornerBrackets(
+            around: displayRecordingCornerFrame(in: bounds),
+            in: context,
+            preferredLength: 22,
+            shadowColor: NSColor(calibratedWhite: 0, alpha: 0.35),
+            shadowBlur: 3
+        )
+    }
+
+    private static func strokeCornerBrackets(
+        around rect: CGRect,
+        in context: CGContext,
+        preferredLength: CGFloat = recordingCornerLength,
+        shadowColor: NSColor = borderShadowNSColor,
+        shadowBlur: CGFloat = borderShadowRadius
+    ) {
+        let brackets = cornerBracketPath(around: rect, preferredLength: preferredLength)
+        context.saveGState()
+        context.setShadow(offset: .zero, blur: shadowBlur, color: shadowColor.cgColor)
+        context.setLineCap(.square)
+        context.setLineJoin(.miter)
+        context.setStrokeColor(recordingBorderNSColor.cgColor)
+        context.setLineWidth(recordingCornerLineWidth)
+        context.addPath(brackets)
+        context.strokePath()
+        context.restoreGState()
+    }
 }
 
 enum CaptureSpotlightHintIcon {

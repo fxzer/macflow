@@ -141,20 +141,6 @@ struct SetupView: View {
         RecorderSetupSurface(model: model)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(RecorderAccessibilityID.phaseSetup)
-        .popover(isPresented: Binding(
-            get: { model.recordingTargetNotice != nil },
-            set: { if !$0 { model.recordingTargetNotice = nil } }
-        ), arrowEdge: .top) {
-            Text(model.recordingTargetNotice ?? "")
-                .font(.appUI(size: 12, weight: .medium)).padding(14)
-                .accessibilityIdentifier("recorder.target.notice")
-        }
-        .onChange(of: model.captureSetup.target) { _, target in
-            if target != nil && model.captureSetup.canStartRecording { model.recordingTargetNotice = nil }
-        }
-        .onChange(of: model.captureSetup.canStartRecording) { _, available in
-            if available { model.recordingTargetNotice = nil }
-        }
         .onAppear {
             do { try ProjectStore.validateSavedProjectsFolder() }
             catch { model.errorMessage = error.localizedDescription }

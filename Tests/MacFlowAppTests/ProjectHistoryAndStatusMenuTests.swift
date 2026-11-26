@@ -251,6 +251,142 @@ final class ProjectHistoryAndStatusMenuTests: XCTestCase {
         XCTAssertEqual(keyEquiv?.modifiers, [.control])
     }
 
+    @MainActor
+    func testNewRecordingMenuCentersSetupConsoleInsteadOfAutoStartingLastTarget() {
+        XCTAssertEqual(
+            WindowCoordinator.newRecordingMenuAction(
+                phase: .setup,
+                source: nil,
+                isBlockedByOnboardingOrPermission: false
+            ),
+            .presentCenteredConsole
+        )
+        XCTAssertEqual(
+            WindowCoordinator.newRecordingMenuAction(
+                phase: .setup,
+                source: .area,
+                isBlockedByOnboardingOrPermission: false
+            ),
+            .selectSource(.area)
+        )
+        XCTAssertEqual(
+            WindowCoordinator.newRecordingMenuAction(
+                phase: .recording,
+                source: nil,
+                isBlockedByOnboardingOrPermission: false
+            ),
+            .stopRecording
+        )
+        XCTAssertEqual(
+            WindowCoordinator.newRecordingMenuAction(
+                phase: .preparing,
+                source: nil,
+                isBlockedByOnboardingOrPermission: false
+            ),
+            .cancelPreparation
+        )
+        XCTAssertEqual(
+            WindowCoordinator.newRecordingMenuAction(
+                phase: .editor,
+                source: nil,
+                isBlockedByOnboardingOrPermission: false
+            ),
+            .closeEditorFirst
+        )
+    }
+
+    func testRecordingOverlayOuterFrameClearsTargetAndProducesCornerBrackets() {
+        let bounds = CGRect(x: 0, y: 0, width: 1_920, height: 1_080)
+        let target = CGRect(x: 100, y: 120, width: 800, height: 500)
+        let outer = CaptureSelectionStyle.recordingOuterFrame(
+            for: target,
+            in: bounds,
+            strokeWidth: CaptureSelectionStyle.recordingCornerLineWidth
+        )
+        XCTAssertTrue(outer.contains(target))
+        XCTAssertGreaterThan(outer.width, target.width)
+        XCTAssertGreaterThan(outer.height, target.height)
+
+        let edgeTarget = CGRect(x: 0, y: 0, width: 400, height: 300)
+        let clampedOuter = CaptureSelectionStyle.recordingOuterFrame(
+            for: edgeTarget,
+            in: bounds,
+            strokeWidth: CaptureSelectionStyle.recordingCornerLineWidth
+        )
+        XCTAssertGreaterThan(clampedOuter.minX, bounds.minX)
+        XCTAssertGreaterThan(clampedOuter.minY, bounds.minY)
+
+        let brackets = CaptureSelectionStyle.cornerBracketPath(around: outer)
+        XCTAssertEqual(brackets.boundingBoxOfPath.integral, outer.integral)
+
+        let displayCornerFrame = CaptureSelectionStyle.displayRecordingCornerFrame(in: bounds)
+        XCTAssertEqual(displayCornerFrame, bounds.insetBy(dx: 5, dy: 5))
+        let displayBrackets = CaptureSelectionStyle.cornerBracketPath(
+            around: displayCornerFrame,
+            preferredLength: 22
+        )
+        XCTAssertEqual(displayBrackets.boundingBoxOfPath.integral, displayCornerFrame.integral)
+    }
+
+    func testSetupBarHidesDuringAreaWindowAndDisplaySelectionToPreventControlOverlap() {
+        XCTAssertTrue(
+            RecorderPanelPolicy.hidesSetupBarForSelection(
+                phase: .setup,
+                selectionIsActive: true,
+                source: .area
+            )
+        )
+        XCTAssertTrue(
+            RecorderPanelPolicy.hidesSetupBarForSelection(
+                phase: .setup,
+                selectionIsActive: true,
+                source: .window
+            )
+        )
+        XCTAssertTrue(
+            RecorderPanelPolicy.hidesSetupBarForSelection(
+                phase: .setup,
+                selectionIsActive: true,
+                source: .display
+            )
+        )
+        XCTAssertFalse(
+            RecorderPanelPolicy.hidesSetupBarForSelection(
+                phase: .setup,
+                selectionIsActive: true,
+                source: .device
+            )
+        )
+        XCTAssertFalse(
+            RecorderPanelPolicy.hidesSetupBarForSelection(
+                phase: .setup,
+                selectionIsActive: false,
+                source: .area
+            )
+        )
+    }
+
+    func testAttentionNudgeOnlyRunsWhenSetupConsoleWasAlreadyVisible() {
+        XCTAssertFalse(
+            RecorderPanelPolicy.shouldNudgeOnAttentionReveal(
+                wasVisible: false,
+                reducesMotion: false
+            )
+        )
+        XCTAssertTrue(
+            RecorderPanelPolicy.shouldNudgeOnAttentionReveal(
+                wasVisible: true,
+                reducesMotion: false
+            )
+        )
+        XCTAssertFalse(
+            RecorderPanelPolicy.shouldNudgeOnAttentionReveal(
+                wasVisible: true,
+                reducesMotion: true
+            )
+        )
+    }
+
     func testRecordingFocusHandbackPolicyAcrossAllCaptureSources() {
         let selfPID: pid_t = 100
         let browserPID: pid_t = 200
