@@ -1172,18 +1172,26 @@ public enum FrameSceneEvaluator {
             outerCornerRadius ?? (kind.isDevice ? min(outerRect.width, outerRect.height) * (kind.isPhone ? 0.11 : 0.065) / max(scale, 0.0001) : style.defaultOuterCornerRadius),
             0
         ), 160)
-        let outerCornerRadius = min(
+        let rawOuterCornerRadius = min(
             authoredOuterRadius * scale,
             min(outerRect.width, outerRect.height) / 2
         )
+        // Window/browser outer corners larger than the title bar slice directly
+        // into the recorded screen corners and clip the traffic lights.
+        let outerCornerRadius = kind.isDevice
+            ? rawOuterCornerRadius
+            : min(rawOuterCornerRadius, max(topInset * 0.85, 0))
         let authoredContentRadius = min(max(
             contentCornerRadius ?? (kind.isDevice ? max(outerCornerRadius - min(topInset, leftInset), 0) / max(scale, 0.0001) : style.defaultContentCornerRadius),
             0
         ), 160)
-        let contentCornerRadius = min(
+        let rawContentCornerRadius = min(
             authoredContentRadius * scale,
             min(geometry.finalRect.width, geometry.finalRect.height) / 2
         )
+        let contentCornerRadius = kind.isDevice
+            ? min(rawContentCornerRadius, max(outerCornerRadius - min(topInset, leftInset), 0))
+            : rawContentCornerRadius
         return .chrome(
             FrameScreenChromeScene(
                 kind: kind,

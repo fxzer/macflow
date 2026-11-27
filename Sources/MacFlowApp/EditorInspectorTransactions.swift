@@ -477,11 +477,28 @@ func editorCanvasBinding<Value>(
     actionName: String,
     onError: @escaping (String) -> Void
 ) -> Binding<Value> {
+    editorCanvasTransformBinding(
+        store: store,
+        get: { $0[keyPath: keyPath] },
+        set: { $0[keyPath: keyPath] = $1 },
+        actionName: actionName,
+        onError: onError
+    )
+}
+
+@MainActor
+func editorCanvasTransformBinding<Value>(
+    store: EditorStore,
+    get: @escaping (CanvasStyle) -> Value,
+    set: @escaping (inout CanvasStyle, Value) -> Void,
+    actionName: String,
+    onError: @escaping (String) -> Void
+) -> Binding<Value> {
     editorDomainBinding(
         store: store,
         commandScope: .canvas,
-        get: { $0.canvas[keyPath: keyPath] },
-        set: { $0.canvas[keyPath: keyPath] = $1 },
+        get: { get($0.canvas) },
+        set: { set(&$0.canvas, $1) },
         replace: { try store.replaceCanvas(with: $0.canvas, actionName: actionName) },
         onError: onError
     )

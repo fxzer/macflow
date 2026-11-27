@@ -772,11 +772,15 @@ struct EditorInspectorView: View {
                 } else {
                     sliderRow(
                         "内容圆角",
-                        value: screenFrameRadiusBinding(
-                            \.screenFrameContentCornerRadius,
-                            fallback: canvas.screenFrame.defaultContentCornerRadius,
-                            actionName: "调整样机内容圆角"
-                        ),
+                        value: canvas.screenFrame.isDeviceFrame
+                            ? deviceConcentricContentRadiusBinding(
+                                fallback: canvas.screenFrame.defaultContentCornerRadius
+                            )
+                            : screenFrameRadiusBinding(
+                                \.screenFrameContentCornerRadius,
+                                fallback: canvas.screenFrame.defaultContentCornerRadius,
+                                actionName: "调整样机内容圆角"
+                            ),
                         range: 0...160, format: .points
                     )
                 }
@@ -896,15 +900,22 @@ struct EditorInspectorView: View {
                                 range: 0.65...1.6, format: .multiplier
                             )
                         }
+                        let isDevice = editorStore.previewProject.canvas.screenFrame.isDeviceFrame
+                        let outerRange: ClosedRange<Double> = isDevice ? 0...160 : 0...38
                         sliderRow(
                             "框体外圆角",
-                            value: screenFrameRadiusBinding(
-                                \.screenFrameOuterCornerRadius,
-                                fallback: editorStore.previewProject.canvas.screenFrame
-                                    .defaultOuterCornerRadius,
-                                actionName: "调整样机外圆角"
-                            ),
-                            range: 0...160, format: .points
+                            value: isDevice
+                                ? deviceConcentricOuterRadiusBinding(
+                                    fallback: editorStore.previewProject.canvas.screenFrame
+                                        .defaultOuterCornerRadius
+                                )
+                                : screenFrameRadiusBinding(
+                                    \.screenFrameOuterCornerRadius,
+                                    fallback: editorStore.previewProject.canvas.screenFrame
+                                        .defaultOuterCornerRadius,
+                                    actionName: "调整样机外圆角"
+                                ),
+                            range: outerRange, format: .points
                         )
                     }
                     .padding(.top, 6)
@@ -922,6 +933,63 @@ struct EditorInspectorView: View {
         return Binding(
             get: { optionalBinding.wrappedValue ?? fallback },
             set: { optionalBinding.wrappedValue = $0 }
+        )
+    }
+
+    private func deviceAuthoredBezel(for canvas: CanvasStyle) -> Double {
+        let crop = canvas.crop.clamped()
+        let sourceAspect = max(Double(sourcePixelSize.width) / max(Double(sourcePixelSize.height), 1), 0.01)
+        let croppedAspect = max(sourceAspect * crop.width / crop.height, 0.01)
+        let shortEdge: Double
+        if canvas.aspectRatio == .adaptive {
+            let layout = canvas.adaptiveLayout(sourceAspectRatio: croppedAspect)
+            shortEdge = max(min(layout.contentSize.width, layout.contentSize.height), 1)
+        } else {
+            let dims = canvas.pixelDimensions(resolution: .fullHD, sourceAspectRatio: sourceAspect)
+            let w = Double(dims.width)
+            let h = Double(dims.height)
+            let pad = min(max(canvas.padding, 0), min(w, h) * 0.42)
+            let aw = max(w - pad * 2, 2)
+            let ah = max(h - pad * 2, 2)
+            let fitH = aw / croppedAspect <= ah ? aw / croppedAspect : ah
+            let fitW = fitH * croppedAspect
+            shortEdge = max(min(fitW, fitH), 1)
+        }
+        let authoredFrameScale = min(max(canvas.screenFrameScale, 0.6), 1.6)
+        let bezel = min(max(shortEdge * 0.026 * authoredFrameScale, 2), shortEdge * 0.07)
+        return bezel / max(authoredFrameScale, 0.000_1)
+    }
+
+    private func deviceConcentricContentRadiusBinding(fallback: Double) -> Binding<Double> {
+        editorCanvasTransformBinding(
+            store: editorStore,
+            get: { $0.screenFrameContentCornerRadius ?? fallback },
+            set: { canvas, proposed in
+                let bezel = deviceAuthoredBezel(for: canvas)
+                let content = min(max(proposed, 0), max(160 - bezel, 0))
+                canvas.screenFrameContentCornerRadius = content
+                canvas.cornerRadius = content
+                canvas.screenFrameOuterCornerRadius = min(content + bezel, 160)
+            },
+            actionName: "调整样机内容圆角",
+            onError: onError
+        )
+    }
+
+    private func deviceConcentricOuterRadiusBinding(fallback: Double) -> Binding<Double> {
+        editorCanvasTransformBinding(
+            store: editorStore,
+            get: { $0.screenFrameOuterCornerRadius ?? fallback },
+            set: { canvas, proposed in
+                let bezel = deviceAuthoredBezel(for: canvas)
+                let outer = min(max(proposed, 0), 160)
+                let content = max(outer - bezel, 0)
+                canvas.screenFrameOuterCornerRadius = outer
+                canvas.screenFrameContentCornerRadius = content
+                canvas.cornerRadius = content
+            },
+            actionName: "调整样机外圆角",
+            onError: onError
         )
     }
 

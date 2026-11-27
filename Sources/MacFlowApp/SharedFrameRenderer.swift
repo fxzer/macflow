@@ -983,7 +983,19 @@ enum SharedFrameRenderer {
             max(toolbarRect.height * 0.23, 1.5),
             toolbarRect.height * 0.32
         )
-        let controlMargin = max(toolbarRect.height * 0.31, controlDiameter)
+        let scaledOuterRadius = min(
+            outerCornerRadius,
+            min(outerRect.width, outerRect.height) / 2
+        )
+        let topCornerOffset = max(scaledOuterRadius - (toolbarRect.height - controlDiameter) / 2, 0)
+        let cornerArcInset = scaledOuterRadius > topCornerOffset
+            ? (scaledOuterRadius - sqrt(max(scaledOuterRadius * scaledOuterRadius - topCornerOffset * topCornerOffset, 0))) * 1.15
+            : 0
+        let controlMargin = max(
+            toolbarRect.height * 0.31,
+            controlDiameter,
+            cornerArcInset + controlDiameter * 0.35
+        )
         let controlSpacing = controlDiameter * 1.62
         let controlColors = [
             HexColor(rgb24: 0xFF_5F_57),
@@ -1749,7 +1761,8 @@ enum SharedFrameRenderer {
         canvasRect: CGRect,
         scale patternScale: Double,
         opacity patternOpacity: Double,
-        translation: CGPoint
+        translation: CGPoint,
+        includesBackground: Bool = true
     ) -> CIImage {
         let palette = patternPalette(for: preset)
         let background = CIImage(
@@ -1762,12 +1775,14 @@ enum SharedFrameRenderer {
         )
         let tileSize = (requestedSize * 2).rounded() / 2
         let opacity = (min(max(patternOpacity, 0), 1) * 100).rounded() / 100
-        guard opacity > 0 else { return background }
+        guard opacity > 0 else {
+            return includesBackground ? background : CIImage(color: .clear).cropped(to: canvasRect)
+        }
         let key = "\(preset.rawValue)|\(tileSize)|\(opacity)" as NSString
         guard let tile = backgroundPatternTileCache.image(for: key, create: {
             makePatternTile(preset: preset, tileSize: tileSize, opacity: opacity)
         }) else {
-            return background
+            return includesBackground ? background : CIImage(color: .clear).cropped(to: canvasRect)
         }
         // Only the transparent line/dot overlay is tiled. Tiling an opaque
         // white tile lets Core Image sample the tile boundary during scaling,
@@ -1782,7 +1797,7 @@ enum SharedFrameRenderer {
                 ),
             ]
         ).cropped(to: canvasRect)
-        return overlay.composited(over: background)
+        return includesBackground ? overlay.composited(over: background) : overlay
     }
 
     private nonisolated static func patternPalette(
@@ -1860,13 +1875,14 @@ enum SharedFrameRenderer {
                 context.addLine(to: CGPoint(x: tileSize, y: 0))
                 context.strokePath()
             } else {
+                // Draw only two orthogonal edges per tile so abutting tiles never
+                // double-stroke shared grid lines.
                 let inset = lineWidth / 2
-                context.stroke(CGRect(
-                    x: inset,
-                    y: inset,
-                    width: max(tileSize - lineWidth, 1),
-                    height: max(tileSize - lineWidth, 1)
-                ))
+                context.move(to: CGPoint(x: 0, y: inset))
+                context.addLine(to: CGPoint(x: tileSize, y: inset))
+                context.move(to: CGPoint(x: inset, y: 0))
+                context.addLine(to: CGPoint(x: inset, y: tileSize))
+                context.strokePath()
             }
         }
 
@@ -1915,7 +1931,8 @@ enum SharedFrameRenderer {
                 translation: CGPoint(
                     x: (time * tileSize * 0.10).truncatingRemainder(dividingBy: tileSize),
                     y: (time * tileSize * 0.065).truncatingRemainder(dividingBy: tileSize)
-                )
+                ),
+                includesBackground: false
             )
             let glowAlpha = 0.85 * CGFloat(patternOpacity)
             let glow = CIFilter(
