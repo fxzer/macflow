@@ -275,7 +275,7 @@ struct RecorderSavePopover: View {
                 RecorderSaveActionRow(title: memo.isVisible ? "收起备忘录" : "打开备忘录", symbol: "text.alignleft", showsChevron: false) {
                     RecorderPopoverPresenter.shared.dismissAndPerform { WindowCoordinator.toggleRecorderMemo() }
                 }
-                RecorderSaveActionRow(title: "设置…", symbol: "gearshape", showsChevron: false) {
+                RecorderSaveActionRow(title: "偏好设置…", symbol: "gearshape", showsChevron: false) {
                     RecorderPopoverPresenter.shared.dismissAndPerform {
                         AppSettingsWindowController.shared.show()
                     }

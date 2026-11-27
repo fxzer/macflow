@@ -241,7 +241,7 @@ final class MacFlowApplicationDelegate: NSObject,
         ))
         menu.addItem(.separator())
         menu.addItem(dockActionItem(
-            title: appLocalized("设置…"),
+            title: appLocalized("偏好设置…"),
             symbol: "gearshape",
             action: #selector(openSettingsFromStatusItem(_:))
         ))
@@ -317,10 +317,10 @@ final class MacFlowApplicationDelegate: NSObject,
         }
 
         if let settings = applicationMenu.items.first(where: {
-            $0.keyEquivalent == "," || $0.title.hasPrefix("设置")
+            $0.keyEquivalent == "," || $0.title.hasPrefix("设置") || $0.title.hasPrefix("偏好设置")
         }) {
             settings.target = self
-            settings.title = appLocalized("设置…")
+            settings.title = appLocalized("偏好设置…")
             settings.action = #selector(openSettingsFromStatusItem(_:))
             settings.keyEquivalent = ","
             settings.keyEquivalentModifierMask = [.command]

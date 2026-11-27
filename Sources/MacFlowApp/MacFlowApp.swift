@@ -60,7 +60,7 @@ private struct MacFlowSettingsScene: Scene {
         Settings { AppSettingsView() }
         .commands {
             CommandGroup(replacing: .appSettings) {
-                Button(appLocalized("设置…")) {
+                Button(appLocalized("偏好设置…")) {
                     AppSettingsWindowController.shared.show()
                 }
                 .keyboardShortcut(",", modifiers: .command)

@@ -227,7 +227,7 @@ final class RecorderStatusMenuController: NSObject, NSMenuDelegate {
 
         // 4. 应用管理
         let settings = makeItem(
-            title: appLocalized("设置…"),
+            title: appLocalized("偏好设置…"),
             symbol: "gearshape",
             action: #selector(openSettings(_:)),
             keyEquivalent: ",",

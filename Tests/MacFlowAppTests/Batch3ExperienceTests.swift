@@ -127,7 +127,7 @@ final class Batch3ExperienceTests: XCTestCase {
     }
 
     func testCanonicalTerminologyExistsInBothLocalizationsAndOldTermsAreGone() throws {
-        let keys = ["设置…", "使用引导", "使用引导…", "前往系统设置", "前往系统设置：%@",
+        let keys = ["偏好设置…", "使用引导", "使用引导…", "前往系统设置", "前往系统设置：%@",
                     "在访达中显示", "在访达中显示导出文件", "流畅预览", "完整分辨率",
                     "恢复 ⌃R 默认快捷键", "导出项目源文件…", "录制历史", "项目目录"]
         for language in ["en", "zh-Hans"] {
@@ -136,7 +136,7 @@ final class Batch3ExperienceTests: XCTestCase {
             let table = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String])
             for key in keys { XCTAssertNotNil(table[key], "\(language): \(key)") }
         }
-        let obsolete = ["偏好设置…", "首次使用引导", "在 Finder 中显示", "Ctrl+R", "清晰预览", "导出源文件…", "前往授权", "打开录屏权限设置"]
+        let obsolete = ["\"设置…\"", "首次使用引导", "在 Finder 中显示", "Ctrl+R", "清晰预览", "导出源文件…", "前往授权", "打开录屏权限设置"]
         let sources = try FileManager.default.contentsOfDirectory(at: repository.appendingPathComponent("Sources/MacFlowApp"), includingPropertiesForKeys: nil)
         for file in sources where file.pathExtension == "swift" {
             let source = try String(contentsOf: file, encoding: .utf8)
