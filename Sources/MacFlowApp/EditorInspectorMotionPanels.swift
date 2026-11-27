@@ -159,6 +159,47 @@ extension EditorInspectorView {
                         )
                     }
                     .padding(.top, 4)
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(appLocalized("缓动曲线"))
+                            .font(EditorTypography.controlLabel)
+                            .foregroundStyle(EditorTheme.primaryText)
+                        EditorTileSelector(
+                            options: ZoomEasingPreset.allCases,
+                            title: { $0.shortName },
+                            icon: zoomEasingIcon,
+                            selection: zoomAnimationEasingBinding(index),
+                            columnCount: 3
+                        )
+                        .accessibilityIdentifier("editor.zoom.easing")
+                    }
+                    if animation.easing == .custom {
+                        VStack(spacing: 6) {
+                            sliderRow(
+                                "控制点 X1",
+                                value: zoomAnimationCustomCurveBinding(index, keyPath: \.x1),
+                                range: 0...1,
+                                format: .decimal2
+                            )
+                            sliderRow(
+                                "控制点 Y1",
+                                value: zoomAnimationCustomCurveBinding(index, keyPath: \.y1),
+                                range: 0...1,
+                                format: .decimal2
+                            )
+                            sliderRow(
+                                "控制点 X2",
+                                value: zoomAnimationCustomCurveBinding(index, keyPath: \.x2),
+                                range: 0...1,
+                                format: .decimal2
+                            )
+                            sliderRow(
+                                "控制点 Y2",
+                                value: zoomAnimationCustomCurveBinding(index, keyPath: \.y2),
+                                range: 0...1,
+                                format: .decimal2
+                            )
+                        }
+                    }
                     zoomTransitionAvailability(animation, resolved: zoomTrack.clip(id: animation.id))
                     Button {
                         applySelectedZoomScaleToAll(animation.scale)
@@ -292,5 +333,16 @@ extension EditorInspectorView {
             )
         }
 
+    }
+
+    private func zoomEasingIcon(_ preset: ZoomEasingPreset) -> String {
+        switch preset {
+        case .linear: "line.diagonal"
+        case .quadratic: "point.topleft.down.curvedto.point.bottomright.up"
+        case .cubic: "waveform.path"
+        case .quintic: "wind"
+        case .spring: "dot.radiowaves.left.and.right"
+        case .custom: "slider.horizontal.3"
+        }
     }
 }

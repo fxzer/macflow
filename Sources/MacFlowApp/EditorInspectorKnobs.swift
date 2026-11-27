@@ -155,7 +155,7 @@ struct EditorTransactionalKnob: View {
                         )
                         .accessibilityHidden(true)
                     }
-                    .help(appLocalized("拖动调整 · Option 滚动 · Shift 精调"))
+                    .help(appLocalized("上下或绕圈拖动 · Option 滚动 · Shift 精调"))
             }
             .frame(height: 70)
             EditorTransactionalReadout(

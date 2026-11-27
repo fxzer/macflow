@@ -1990,6 +1990,17 @@
 "所选位置没有空间添加缩放，请选择空白位置。" = "No room for a zoom here. Choose an empty range.";
 "选择窗口后可只录制该 App 的声音" = "Select a window to record only that app’s audio";
 "拖动调整 · Option 滚动 · Shift 精调" = "Drag to adjust · Option-scroll · Shift for precision";
+"上下或绕圈拖动 · Option 滚动 · Shift 精调" = "Drag up/down or around · Option-scroll · Shift for precision";
+"缓动曲线" = "Easing Curve";
+"二次" = "Quad";
+"三次" = "Cubic";
+"五次" = "Quint";
+"弹簧" = "Spring";
+"自定义" = "Custom";
+"控制点 X1" = "Control X1";
+"控制点 Y1" = "Control Y1";
+"控制点 X2" = "Control X2";
+"控制点 Y2" = "Control Y2";
 "拖动调整宽度，双击恢复默认" = "Drag to resize; double-click to reset";
 "显示/隐藏检查器" = "Show/Hide Inspector";
 "固定画布比例可能产生额外留白；选择“适应”可让四边边距相等。" = "A fixed canvas ratio may leave extra space. Choose Adaptive for equal margins.";

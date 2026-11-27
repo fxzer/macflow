@@ -108,6 +108,58 @@ extension EditorInspectorView {
         )
     }
 
+    func zoomAnimationEasingBinding(_ index: Int) -> Binding<ZoomEasingPreset> {
+        let id = editorStore.previewProject.zoomAnimations.indices.contains(index)
+            ? editorStore.previewProject.zoomAnimations[index].id
+            : selectedZoomID
+        return Binding<ZoomEasingPreset>(
+            get: {
+                guard let id,
+                      let current = editorStore.previewProject.zoomAnimations.first(where: { $0.id == id })
+                else { return .spring }
+                return current.easing
+            },
+            set: { value in
+                guard let id,
+                      let current = editorStore.previewProject.zoomAnimations.first(where: { $0.id == id }),
+                      current.easing != value
+                else { return }
+                var updated = current
+                if value == .custom, current.easing != .custom, current.easing != .spring {
+                    updated.customCurve = current.easing.curve
+                }
+                updated.easing = value
+                updateZoomAnimation(updated)
+            }
+        )
+    }
+
+    func zoomAnimationCustomCurveBinding(
+        _ index: Int,
+        keyPath: WritableKeyPath<ZoomBezierCurve, Double>
+    ) -> Binding<Double> {
+        let id = editorStore.previewProject.zoomAnimations.indices.contains(index)
+            ? editorStore.previewProject.zoomAnimations[index].id
+            : selectedZoomID
+        return Binding<Double>(
+            get: {
+                guard let id,
+                      let current = editorStore.previewProject.zoomAnimations.first(where: { $0.id == id })
+                else { return 0.5 }
+                return current.customCurve[keyPath: keyPath]
+            },
+            set: { value in
+                guard let id,
+                      let current = editorStore.previewProject.zoomAnimations.first(where: { $0.id == id })
+                else { return }
+                var updated = current
+                updated.easing = .custom
+                updated.customCurve[keyPath: keyPath] = min(max(value, 0), 1)
+                updateZoomAnimation(updated)
+            }
+        )
+    }
+
     func zoomAnimationTransitionDurationBinding(_ index: Int, entering: Bool) -> Binding<Double> {
         let id = editorStore.previewProject.zoomAnimations.indices.contains(index)
             ? editorStore.previewProject.zoomAnimations[index].id
