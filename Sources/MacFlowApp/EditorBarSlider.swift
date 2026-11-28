@@ -35,11 +35,6 @@ struct EditorBarSlider: View {
     @State private var draft = ""
     @State private var draftIsValid = true
     @FocusState private var isFocused: Bool
-    /// Focus that came from a click shows no ring; only keyboard focus does.
-    @State private var focusedByPointer = false
-    /// The value before a click jumped, kept until the double-click interval
-    /// has passed so a double-click can take the jump back.
-    @State private var clickOrigin: Double?
     @FocusState private var fieldFocused: Bool
 
     private let trackHeight: CGFloat = 24
@@ -68,13 +63,6 @@ struct EditorBarSlider: View {
             ZStack(alignment: .leading) {
                 Capsule(style: .continuous)
                     .fill(insideTile ? EditorTheme.panelSurface : EditorTheme.chrome(0.06))
-                    .overlay {
-                        let keyboardFocused = isFocused && !focusedByPointer
-                        Capsule(style: .continuous).strokeBorder(
-                            keyboardFocused ? barFill : EditorTheme.chrome(0.05),
-                            lineWidth: keyboardFocused ? 1.5 : 0.5
-                        )
-                    }
 
                 Capsule(style: .continuous)
                     .fill(barFill)
@@ -99,6 +87,7 @@ struct EditorBarSlider: View {
                         .accessibilityLabel(appLocalized(accessibilityTitle ?? title))
                         .accessibilityIdentifier("editor.parameter.exact-value.\(title)")
                         .textFieldStyle(.plain)
+                        .focusEffectDisabled()
                         .font(.appUI(size: 11, weight: .semibold).monospacedDigit())
                         .multilineTextAlignment(.center)
                         .foregroundStyle(draftIsValid ? EditorTheme.primaryText : EditorTheme.recording)
@@ -135,7 +124,6 @@ struct EditorBarSlider: View {
                         onPress: { pressed in
                             isPressed = pressed
                             if pressed {
-                                focusedByPointer = true
                                 isFocused = true
                             }
                         },
@@ -169,25 +157,10 @@ struct EditorBarSlider: View {
                             }
                         },
                         onDragEnd: { endDrag() },
-                        onClickPreview: { location in
+                        onSingleClick: { location in
                             guard isEnabled, !isTextEditing else { return }
-                            // Jump at once, wherever the click lands; the
-                            // edit is only committed once it cannot become
-                            // the first half of a double-click.
-                            clickOrigin = value
                             onBegin()
                             changeValue(to: Double((location.x - inset - minimumBar) / travel))
-                        },
-                        onClickCommit: {
-                            guard clickOrigin != nil else { return }
-                            clickOrigin = nil
-                            EditorConsoleHUD.shared.release()
-                            onEnd()
-                        },
-                        onClickRevert: {
-                            guard let origin = clickOrigin else { return }
-                            clickOrigin = nil
-                            onChange(origin)
                             EditorConsoleHUD.shared.release()
                             onEnd()
                         },
@@ -207,16 +180,12 @@ struct EditorBarSlider: View {
                 requestsFocus: isDragging,
                 isEnabled: isEnabled && !isTextEditing,
                 onFocusChange: { focused in
-                    if focused { focusedByPointer = false }
                     isFocused = focused
                 },
                 onStep: { direction, coarse in step(direction, coarse: coarse) }
             )
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-        }
-        .onChange(of: isFocused) { _, focused in
-            if !focused { focusedByPointer = false }
         }
         .onChange(of: value) { _, _ in
             if !isDragging {
@@ -308,19 +277,14 @@ struct EditorBarSlider: View {
     }
 }
 
-/// Arbitrate clicks around one model transaction. A stationary click jumps at
-/// once (preview), and commits after the system's double-click interval; if
-/// that click turns out to be the first half of a double-click, the jump is
-/// taken back before exact entry opens, so a double-click never leaves an
-/// implicit change. Real drags begin as soon as the pointer moves.
+/// 协调滑块拖拽、单击定位与双击直达输入：移动满 3pt 立即 0 延迟拖动；
+/// 原地松手先等待极短双击判定窗口，确认无第二击后再执行跳值，消除双击时的「前跳→闪回」撕裂。
 private struct EditorBarPointerInput: NSViewRepresentable {
     let onPress: (Bool) -> Void
     let onDragBegin: (CGPoint) -> Void
     let onDragChange: (CGPoint, CGSize) -> Void
     let onDragEnd: () -> Void
-    let onClickPreview: (CGPoint) -> Void
-    let onClickCommit: () -> Void
-    let onClickRevert: () -> Void
+    let onSingleClick: (CGPoint) -> Void
     let onDoubleClick: () -> Void
 
     func makeNSView(context: Context) -> PointerView { PointerView() }
@@ -347,10 +311,13 @@ private struct EditorBarPointerInput: NSViewRepresentable {
 
         override func mouseDown(with event: NSEvent) {
             if pendingClick != nil {
+                let previousLocation = pendingLocation
                 cancelPendingClick()
-                // A second click of a double-click takes the jump back; a
-                // separate new click keeps the first one.
-                if event.clickCount > 1 { input?.onClickRevert() } else { input?.onClickCommit() }
+                // 若是双击的第二下，静默取消待执行的单击跳值，保持原值直接准备打开输入框；
+                // 若是超窗外的全新单击，立即补齐上一击的定位。
+                if event.clickCount <= 1, let previousLocation {
+                    input?.onSingleClick(previousLocation)
+                }
             }
             start = convert(event.locationInWindow, from: nil)
             doubleClick = event.clickCount > 1
@@ -380,16 +347,17 @@ private struct EditorBarPointerInput: NSViewRepresentable {
             } else {
                 let location = convert(event.locationInWindow, from: nil)
                 pendingLocation = location
-                input?.onClickPreview(location)
                 let currentGeneration = generation
                 let work = DispatchWorkItem { [weak self] in
                     guard let self, self.generation == currentGeneration else { return }
+                    let target = self.pendingLocation ?? location
                     self.pendingClick = nil
                     self.pendingLocation = nil
-                    self.input?.onClickCommit()
+                    self.input?.onSingleClick(target)
                 }
                 pendingClick = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: work)
+                let delay = min(NSEvent.doubleClickInterval, 0.24)
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
             }
         }
 
@@ -401,7 +369,6 @@ private struct EditorBarPointerInput: NSViewRepresentable {
         }
 
         func cancel() {
-            if pendingClick != nil { input?.onClickCommit() }
             cancelPendingClick()
             input?.onPress(false)
             if dragging {

@@ -450,9 +450,12 @@ final class Batch2BInteractionTests: XCTestCase {
         XCTAssertEqual(DynamicBackgroundPreset.gradientCases.count, 9)
 
         var canvas = CanvasStyle()
+        XCTAssertEqual(canvas.patternScale, 1.2, accuracy: 0.000_1)
+        XCTAssertEqual(canvas.patternOpacity, 0.8, accuracy: 0.000_1)
         canvas.patternScale = 0.75
         canvas.patternOpacity = 0.40
         canvas.patternAnimated = true
+        canvas.patternSpotlightColor = HexColor(rgb24: 0xF4_72_B6)
         canvas.gradientScale = 1.65
         canvas.gradientOpacity = 0.85
         canvas.gradientAnimated = false
@@ -462,6 +465,7 @@ final class Batch2BInteractionTests: XCTestCase {
         XCTAssertEqual(decoded.patternScale, 0.75, accuracy: 0.000_1)
         XCTAssertEqual(decoded.patternOpacity, 0.40, accuracy: 0.000_1)
         XCTAssertTrue(decoded.patternAnimated)
+        XCTAssertEqual(decoded.patternSpotlightColor, HexColor(rgb24: 0xF4_72_B6))
         XCTAssertEqual(decoded.gradientScale, 1.65, accuracy: 0.000_1)
         XCTAssertEqual(decoded.gradientOpacity, 0.85, accuracy: 0.000_1)
         XCTAssertFalse(decoded.gradientAnimated)
@@ -546,6 +550,48 @@ final class Batch2BInteractionTests: XCTestCase {
             time: 0.8
         )
         XCTAssertEqual(meanPixelDifference(between: staticG0, and: staticG1, extent: canvasRect), 0, accuracy: 0.000_1)
+
+        let defaultPattern = SharedFrameRenderer.backgroundImage(
+            scene: animatedPattern,
+            canvasRect: canvasRect,
+            wallpaperSource: nil,
+            time: 0
+        )
+        var customSpotlightScene = animatedPattern
+        customSpotlightScene.patternSpotlightColor = HexColor(rgb24: 0xF4_72_B6)
+        let customPattern = SharedFrameRenderer.backgroundImage(
+            scene: customSpotlightScene,
+            canvasRect: canvasRect,
+            wallpaperSource: nil,
+            time: 0
+        )
+        XCTAssertGreaterThan(meanPixelDifference(between: defaultPattern, and: customPattern, extent: canvasRect), 0.005)
+    }
+
+    func testPatternCoverageRemainsConsistentBetweenLowAndFullRasterResolutions() {
+        for preset in [BackgroundPatternPreset.engineeringWhiteGrid, .architecturalDots] {
+            let lowRect = CGRect(x: 0, y: 0, width: 600, height: 600)
+            let fullRect = CGRect(x: 0, y: 0, width: 1_800, height: 1_800)
+            let scene = FrameBackgroundScene(
+                source: .pattern(preset),
+                blurRadius: 0,
+                patternScale: CanvasStyle.defaultPatternScale,
+                patternOpacity: CanvasStyle.defaultPatternOpacity,
+                patternAnimated: false
+            )
+            let lowImage = SharedFrameRenderer.backgroundImage(scene: scene, canvasRect: lowRect, wallpaperSource: nil, time: 0)
+            let fullImage = SharedFrameRenderer.backgroundImage(scene: scene, canvasRect: fullRect, wallpaperSource: nil, time: 0)
+            // 将全清画布与低清画布均下采样至相同 600×600 视口尺度比较平均亮度差，
+            // 若线宽/点半径随分辨率等比缩放，两者整幅纹理覆盖度应接近，不得骤减变淡。
+            let scaledFull = fullImage.applyingFilter("CILanczosScaleTransform", parameters: [
+                kCIInputScaleKey: lowRect.width / fullRect.width,
+                kCIInputAspectRatioKey: 1.0,
+            ])
+            let white = CIImage(color: CIColor(red: 0.975, green: 0.975, blue: 0.975)).cropped(to: lowRect)
+            let lowContrast = meanPixelDifference(between: lowImage, and: white, extent: lowRect)
+            let fullContrast = meanPixelDifference(between: scaledFull, and: white, extent: lowRect)
+            XCTAssertGreaterThan(fullContrast, lowContrast * 0.70, "\(preset.rawValue) 全清分辨率下纹理覆盖骤淡")
+        }
     }
 
     private func meanPixelDifference(between lhs: CIImage, and rhs: CIImage, extent: CGRect) -> Double {

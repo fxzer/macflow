@@ -153,16 +153,6 @@ struct CustomWallpaperCardView: View {
                                 lineWidth: isSelected ? 2 : 0.75
                             )
                     }
-                    .overlay(alignment: .topLeading) {
-                        if isSelected {
-                            EditorSymbol("checkmark", size: 9.5)
-                                .font(.appUI(size: 8, weight: .semibold))
-                                .foregroundStyle(.black.opacity(0.84))
-                                .frame(width: 16, height: 16)
-                                .background(.white, in: Circle())
-                                .padding(4)
-                        }
-                    }
                     .overlay(alignment: .bottomLeading) {
                         if asset.isVideo {
                             EditorSymbol("play.fill", size: 9.5)
@@ -180,19 +170,26 @@ struct CustomWallpaperCardView: View {
             .accessibilityLabel(title)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             .overlay(alignment: .topTrailing) {
-                if isHovered {
-                    Button(action: onRemove) {
-                        EditorSymbol("xmark", size: 8.5)
-                            .font(.appUI(size: 8, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 16, height: 16)
-                            .background(.black.opacity(0.62), in: Circle())
+                ZStack {
+                    if isHovered {
+                        Button(action: onRemove) {
+                            EditorSymbol("xmark", size: 8.5)
+                                .font(.appUI(size: 8, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 16, height: 16)
+                                .background(.black.opacity(0.62), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(appLocalized("移除自定义壁纸"))
+                        .accessibilityLabel(appLocalized("移除自定义壁纸"))
+                        .transition(.opacity)
+                    } else if isSelected {
+                        BackgroundSelectionCheckmarkBadge()
+                            .transition(.opacity)
                     }
-                    .buttonStyle(.plain)
-                    .padding(4)
-                    .help(appLocalized("移除自定义壁纸"))
-                    .accessibilityLabel(appLocalized("移除自定义壁纸"))
                 }
+                .padding(5)
+                .animation(SpringMotion.quick, value: isHovered)
             }
             .onHover { isHovered = $0 }
             .contextMenu {
@@ -236,5 +233,22 @@ struct CustomWallpaperThumbnail: View {
                 isVideo: asset.isVideo
             )
         }
+    }
+}
+
+/// 高对比双环圆形选中角标：深石墨实底 + 纯白对勾 + 亮白外环，确保纯白、纯黑及彩色背景卡片均清晰可见。
+struct BackgroundSelectionCheckmarkBadge: View {
+    var body: some View {
+        EditorSymbol("checkmark", size: 9.5)
+            .font(.appUI(size: 8.5, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 16, height: 16)
+            .background(Color(white: 0.12).opacity(0.90), in: Circle())
+            .overlay {
+                Circle()
+                    .strokeBorder(Color.white.opacity(0.86), lineWidth: 1.1)
+            }
+            .shadow(color: Color.black.opacity(0.28), radius: 2, y: 1)
+            .allowsHitTesting(false)
     }
 }

@@ -2,15 +2,6 @@ import RecorderCore
 import SwiftUI
 
 extension EditorInspectorView {
-    var backgroundBlurSection: some View {
-        VStack(spacing: 8) {
-            if editorStore.previewProject.canvas.backgroundSource.usesWallpaperMedia {
-                sliderRow("背景模糊", value: canvasBinding(\.backgroundBlur, actionName: "调整背景模糊"),
-                          range: 0...80, format: .points, compact: usesCompactBackgroundLayout)
-            }
-        }
-    }
-
     @ViewBuilder
     func zoomTransitionAvailability(_ animation: ZoomAnimationClip, resolved: ZoomAnimationClip?) -> some View {
         if let resolved {

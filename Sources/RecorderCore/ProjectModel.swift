@@ -356,6 +356,28 @@ public enum BackgroundPatternPreset: String, CaseIterable, Codable, Sendable, Id
     case lightIsometricMesh = "浅银等角网"
 
     public var id: String { rawValue }
+
+    /// 浅色背景预设需加深高亮笔触以提高对比度，暗色预设则提亮光晕色彩。
+    public var isLightAppearance: Bool {
+        switch self {
+        case .engineeringWhiteGrid, .architecturalDots, .lightIsometricMesh:
+            true
+        case .obsidianGrid, .midnightDots, .isometricMesh:
+            false
+        }
+    }
+
+    /// 各纹理预设默认的聚光灯色值（未自定义时使用）。
+    public var defaultSpotlightColor: HexColor {
+        switch self {
+        case .obsidianGrid: HexColor(rgb24: 0x8C_B8_F5)
+        case .midnightDots: HexColor(rgb24: 0xF5_C7_75)
+        case .isometricMesh: HexColor(rgb24: 0xD6_C7_B3)
+        case .engineeringWhiteGrid: HexColor(rgb24: 0x8A_C2_FC)
+        case .architecturalDots: HexColor(rgb24: 0xAD_A3_FA)
+        case .lightIsometricMesh: HexColor(rgb24: 0x7A_D6_DB)
+        }
+    }
 }
 
 public struct DynamicGradientRGB: Sendable {
@@ -1041,6 +1063,8 @@ public struct NormalizedCrop: Codable, Equatable, Sendable {
 
 public struct CanvasStyle: Codable, Equatable, Sendable {
     public static let defaultPadding: Double = 30
+    public static let defaultPatternScale: Double = 1.2
+    public static let defaultPatternOpacity: Double = 0.8
 
     public var aspectRatio: CanvasAspectRatio
     public var customAspectRatio: CanvasCustomAspectRatio
@@ -1076,6 +1100,8 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
     public var patternOpacity: Double
     /// Enables slow drift & ambient glow on pattern backgrounds.
     public var patternAnimated: Bool
+    /// 可选自定义纹理聚光灯色值；为空时使用预设默认光色。
+    public var patternSpotlightColor: HexColor?
     /// Scales the glow spread of gradient-flow backgrounds independently from patterns.
     public var gradientScale: Double
     /// Controls the glow intensity of gradient-flow backgrounds independently from patterns.
@@ -1104,9 +1130,10 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
         screenFrameContentCornerRadius: Double? = nil,
         screenFrameTitle: String = "",
         screenFrameBrowserAddress: String = "",
-        patternScale: Double = 1,
-        patternOpacity: Double = 1,
+        patternScale: Double = defaultPatternScale,
+        patternOpacity: Double = defaultPatternOpacity,
         patternAnimated: Bool = false,
+        patternSpotlightColor: HexColor? = nil,
         gradientScale: Double = 1,
         gradientOpacity: Double = 1,
         gradientAnimated: Bool = true
@@ -1138,6 +1165,7 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
         self.patternScale = min(max(patternScale, 0.4), 6.0)
         self.patternOpacity = min(max(patternOpacity, 0.0), 1.0)
         self.patternAnimated = patternAnimated
+        self.patternSpotlightColor = patternSpotlightColor
         self.gradientScale = min(max(gradientScale, 0.4), 6.0)
         self.gradientOpacity = min(max(gradientOpacity, 0.0), 1.0)
         self.gradientAnimated = gradientAnimated
@@ -1167,6 +1195,7 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
         case patternScale
         case patternOpacity
         case patternAnimated
+        case patternSpotlightColor
         case gradientScale
         case gradientOpacity
         case gradientAnimated
@@ -1226,14 +1255,18 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
             forKey: .screenFrameBrowserAddress
         ) ?? "").prefix(240))
         patternScale = min(max(
-            try container.decodeIfPresent(Double.self, forKey: .patternScale) ?? 1,
+            try container.decodeIfPresent(Double.self, forKey: .patternScale) ?? Self.defaultPatternScale,
             0.4
         ), 6.0)
         patternOpacity = min(max(
-            try container.decodeIfPresent(Double.self, forKey: .patternOpacity) ?? 1,
+            try container.decodeIfPresent(Double.self, forKey: .patternOpacity) ?? Self.defaultPatternOpacity,
             0.0
         ), 1.0)
         patternAnimated = try container.decodeIfPresent(Bool.self, forKey: .patternAnimated) ?? false
+        patternSpotlightColor = try container.decodeIfPresent(
+            HexColor.self,
+            forKey: .patternSpotlightColor
+        )
         gradientScale = min(max(
             try container.decodeIfPresent(Double.self, forKey: .gradientScale) ?? 1,
             0.4
@@ -1276,6 +1309,7 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
         try container.encode(patternScale, forKey: .patternScale)
         try container.encode(patternOpacity, forKey: .patternOpacity)
         try container.encode(patternAnimated, forKey: .patternAnimated)
+        try container.encodeIfPresent(patternSpotlightColor, forKey: .patternSpotlightColor)
         try container.encode(gradientScale, forKey: .gradientScale)
         try container.encode(gradientOpacity, forKey: .gradientOpacity)
         try container.encode(gradientAnimated, forKey: .gradientAnimated)

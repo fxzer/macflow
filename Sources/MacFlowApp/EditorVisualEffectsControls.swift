@@ -436,7 +436,7 @@ private extension ScreenFrameStyle {
         case .windowDark: "macOS 窗口·深色"
         case .browserLight: "浏览器·浅色"
         case .browserDark: "浏览器·深色"
-        case .devicePhone: "自适应设备框"
+        case .devicePhone: "设备边框"
         case .deviceTablet: "通用平板样机"
         case .devicePhonePortrait: "手机·竖屏"
         case .devicePhoneLandscape: "手机·横屏"
@@ -512,11 +512,13 @@ struct EditorMockupCard: View {
             let size = proxy.size
             mockup(in: size)
                 .overlay {
-                    RoundedRectangle(cornerRadius: mockupCornerRadius(in: size), style: .continuous)
+                    let isDevice = style.isDeviceFrame
+                    let cornerStyle: RoundedCornerStyle = isDevice ? .circular : .continuous
+                    RoundedRectangle(cornerRadius: mockupCornerRadius(in: size), style: cornerStyle)
                         .strokeBorder(EditorTheme.platinumAccent, lineWidth: 2)
                         .opacity(isSelected ? 1 : 0)
                     if !isSelected {
-                        RoundedRectangle(cornerRadius: mockupCornerRadius(in: size), style: .continuous)
+                        RoundedRectangle(cornerRadius: mockupCornerRadius(in: size), style: cornerStyle)
                             .strokeBorder(unselectedOutline, lineWidth: 0.75)
                     }
                 }
@@ -593,16 +595,17 @@ struct EditorMockupCard: View {
             // Device: a graphite bezel with a fine machined rim.
             let width = size.width
             let bezel = max(width * 0.045, 3)
-            screen(radius: 4)
+            let outerRadius = bezel * 3.2
+            screen(radius: max(outerRadius - bezel, 0), cornerStyle: .circular)
                 .padding(bezel)
                 .frame(width: width, height: width / 1.6 + bezel * 2)
                 .background {
-                    RoundedRectangle(cornerRadius: bezel * 3.2, style: .continuous)
+                    RoundedRectangle(cornerRadius: outerRadius, style: .circular)
                         .fill(LinearGradient(colors: [Color(white: 0.16), Color(white: 0.08)],
                                              startPoint: .top, endPoint: .bottom))
                 }
                 .overlay {
-                    RoundedRectangle(cornerRadius: bezel * 3.2, style: .continuous)
+                    RoundedRectangle(cornerRadius: outerRadius, style: .circular)
                         .strokeBorder(LinearGradient(colors: [Color(white: 0.72), Color(white: 0.32)],
                                                      startPoint: .top, endPoint: .bottom), lineWidth: 0.8)
                 }
@@ -610,7 +613,7 @@ struct EditorMockupCard: View {
         }
     }
 
-    private func screen(radius: CGFloat) -> some View {
+    private func screen(radius: CGFloat, cornerStyle: RoundedCornerStyle = .continuous) -> some View {
         ZStack {
             Color(white: 0.9)
             if let screenImage {
@@ -624,6 +627,6 @@ struct EditorMockupCard: View {
                 }
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: cornerStyle))
     }
 }

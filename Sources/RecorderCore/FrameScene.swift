@@ -73,6 +73,7 @@ public struct FrameBackgroundScene: Equatable, Sendable {
     public var patternScale: Double
     public var patternOpacity: Double
     public var patternAnimated: Bool
+    public var patternSpotlightColor: HexColor?
     public var gradientScale: Double
     public var gradientOpacity: Double
     public var gradientAnimated: Bool
@@ -80,9 +81,10 @@ public struct FrameBackgroundScene: Equatable, Sendable {
     public init(
         source: BackgroundSource,
         blurRadius: Double,
-        patternScale: Double = 1.0,
-        patternOpacity: Double = 1.0,
+        patternScale: Double = CanvasStyle.defaultPatternScale,
+        patternOpacity: Double = CanvasStyle.defaultPatternOpacity,
         patternAnimated: Bool = false,
+        patternSpotlightColor: HexColor? = nil,
         gradientScale: Double = 1.0,
         gradientOpacity: Double = 1.0,
         gradientAnimated: Bool = true
@@ -92,6 +94,7 @@ public struct FrameBackgroundScene: Equatable, Sendable {
         self.patternScale = max(patternScale, 0.1)
         self.patternOpacity = min(max(patternOpacity, 0), 1)
         self.patternAnimated = patternAnimated
+        self.patternSpotlightColor = patternSpotlightColor
         self.gradientScale = max(gradientScale, 0.1)
         self.gradientOpacity = min(max(gradientOpacity, 0), 1)
         self.gradientAnimated = gradientAnimated
@@ -870,6 +873,7 @@ public enum FrameSceneEvaluator {
                 patternScale: project.canvas.patternScale,
                 patternOpacity: project.canvas.patternOpacity,
                 patternAnimated: project.canvas.patternAnimated,
+                patternSpotlightColor: project.canvas.patternSpotlightColor,
                 gradientScale: project.canvas.gradientScale,
                 gradientOpacity: project.canvas.gradientOpacity,
                 gradientAnimated: project.canvas.gradientAnimated
@@ -1357,8 +1361,10 @@ public enum FrameSceneEvaluator {
             authoredContentRadius * scale,
             min(geometry.finalRect.width, geometry.finalRect.height) / 2
         )
+        // 设备样机内屏圆角必须严格遵循外圆角减去真实边框宽度（R_in = R_out - bezel），
+        // 避免窄画布、边距调整或缩放后出现四角黑边被夹薄/不均匀的裁切感。
         let contentCornerRadius = kind.isDevice
-            ? min(rawContentCornerRadius, max(outerCornerRadius - min(topInset, leftInset), 0))
+            ? max(outerCornerRadius - min(topInset, leftInset), 0)
             : rawContentCornerRadius
         return .chrome(
             FrameScreenChromeScene(

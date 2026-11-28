@@ -297,14 +297,8 @@ struct EditorInspectorView: View {
                 .id(inspectorScrollContext)
                 .transition(.consolePage)
             }
-            .modifier(EditorScrollEdgeFade(top: 8, bottom: showsBackgroundFooter ? 10 : 18))
+            .modifier(EditorScrollEdgeFade(top: 8, bottom: 18))
             .clipped()
-            if showsBackgroundFooter && !editorStore.previewProject.canvas.usesNoBackground {
-                backgroundBlurSection
-                    .padding(.horizontal, EditorInterfaceSpacing.inspectorInset)
-                    .padding(.top, 4)
-                    .padding(.bottom, usesCompactBackgroundLayout ? 10 : 16)
-            }
         }
         .frame(width: contentWidth)
         // The floating island beneath owns the lit material; an opaque fill
@@ -314,11 +308,6 @@ struct EditorInspectorView: View {
         .animation(SpringMotion.layout, value: showsFrameInspectorNavigation)
         .onChange(of: selectedFrameInspectorTab) { _, _ in frameTabDrift = nil }
         .onChange(of: selectedInspector) { _, _ in frameTabDrift = nil }
-    }
-
-    private var showsBackgroundFooter: Bool {
-        showsFrameInspectorNavigation && selectedFrameInspectorTab == .background
-            && editorStore.previewProject.canvas.backgroundSource.usesWallpaperMedia
     }
 
     private var isMockupAtDefaults: Bool {
@@ -480,21 +469,16 @@ struct EditorInspectorView: View {
         VStack(alignment: .leading, spacing: EditorInterfaceSpacing.sectionGap) {
             switch selectedFrameInspectorTab {
             case .background:
-                VStack(alignment: .leading, spacing: 14) {
-                    EditorBackgroundInspector(
-                        editorStore: editorStore,
-                        systemWallpaperCatalog: systemWallpaperCatalog,
-                        onChooseWallpaper: onChooseWallpaper,
-                        onError: onError,
-                        usesCompactLayout: usesCompactBackgroundLayout,
-                        onImportWallpaperURL: onImportWallpaperURL,
-                        onListCustomWallpapers: onListCustomWallpapers,
-                        onRemoveCustomWallpaper: onRemoveCustomWallpaper
-                    )
-                    if !showsFrameInspectorNavigation && !editorStore.previewProject.canvas.usesNoBackground {
-                        backgroundBlurSection
-                    }
-                }
+                EditorBackgroundInspector(
+                    editorStore: editorStore,
+                    systemWallpaperCatalog: systemWallpaperCatalog,
+                    onChooseWallpaper: onChooseWallpaper,
+                    onError: onError,
+                    usesCompactLayout: usesCompactBackgroundLayout,
+                    onImportWallpaperURL: onImportWallpaperURL,
+                    onListCustomWallpapers: onListCustomWallpapers,
+                    onRemoveCustomWallpaper: onRemoveCustomWallpaper
+                )
             case .layout:
                 VStack(alignment: .leading, spacing: EditorInterfaceSpacing.sectionGap) {
                     if !editorStore.previewProject.canvas.usesNoBackground,
@@ -1080,7 +1064,11 @@ struct EditorInspectorView: View {
             shortEdge = max(min(fitW, fitH), 1)
         }
         let authoredFrameScale = min(max(canvas.screenFrameScale, 0.6), 1.6)
-        let bezel = min(max(shortEdge * 0.026 * authoredFrameScale, 2), shortEdge * 0.07)
+        let bezel = ScreenFrameGeometry.deviceBezel(
+            shortEdge: shortEdge,
+            style: canvas.screenFrame,
+            frameScale: canvas.screenFrameScale
+        )
         return bezel / max(authoredFrameScale, 0.000_1)
     }
 

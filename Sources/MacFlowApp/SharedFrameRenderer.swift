@@ -938,10 +938,12 @@ enum SharedFrameRenderer {
             from: chrome.toolbarRect,
             canvasHeight: canvasRect.height
         ).applying(coordinateTransform).standardized
+        let chromeCornerStyle: RoundedCornerStyle = chrome.kind.isDevice ? .circular : .continuous
         let outerCornerRadius = chrome.outerCornerRadius * radiusScale
         let outerMask = roundedMask(
             rect: outerRect,
-            radius: outerCornerRadius
+            radius: outerCornerRadius,
+            style: chromeCornerStyle
         )
         let surface = coloredLayer(
             color: CIColor(chrome.surfaceColor),
@@ -959,18 +961,20 @@ enum SharedFrameRenderer {
             ])?.outputImage?.cropped(to: layerExtent) ?? surface
             let rim = max(min(outerRect.width, outerRect.height) * 0.006, 0.8)
             let innerRect = outerRect.insetBy(dx: rim, dy: rim)
-            let innerMask = roundedMask(rect: innerRect, radius: max(outerCornerRadius - rim, 0))
+            let innerMask = roundedMask(rect: innerRect, radius: max(outerCornerRadius - rim, 0), style: chromeCornerStyle)
             var deviceLayer = coloredLayer(color: CIColor(red: 0.055, green: 0.06, blue: 0.065),
                 mask: innerMask, canvasRect: layerExtent).composited(over: metal)
             let highlightWidth = max(min(outerRect.width, outerRect.height) * 0.006, 0.8)
-            let highlightRect = outerRect.insetBy(dx: highlightWidth * 0.7, dy: highlightWidth * 0.7)
+            let highlightInset = highlightWidth * 0.7
+            let highlightRect = outerRect.insetBy(dx: highlightInset, dy: highlightInset)
             deviceLayer = coloredLayer(
                 color: CIColor(chrome.separatorColor, alpha: 0.42),
                 mask: ringMask(
-                    outer: roundedMask(rect: outerRect, radius: outerCornerRadius),
+                    outer: roundedMask(rect: outerRect, radius: outerCornerRadius, style: chromeCornerStyle),
                     inner: roundedMask(
                         rect: highlightRect,
-                        radius: max(outerCornerRadius - highlightWidth, 0)
+                        radius: max(outerCornerRadius - highlightInset, 0),
+                        style: chromeCornerStyle
                     ),
                     canvasRect: layerExtent
                 ),
@@ -1685,7 +1689,8 @@ enum SharedFrameRenderer {
             let nativeBorderMask = roundedMask(
                 rect: nativeBorderRect,
                 radius: projectionCornerRadius * nativeRadiusScale
-                    + nativeBorderWidth
+                    + nativeBorderWidth,
+                style: chromeCornerStyle
             )
             let nativeBorder = coloredLayer(
                 color: CIColor(borderColor, alpha: borderOpacity),
@@ -1904,10 +1909,11 @@ enum SharedFrameRenderer {
     private nonisolated static func patternImage(
         preset: BackgroundPatternPreset,
         canvasRect: CGRect,
-        scale patternScale: Double = 1.0,
-        opacity patternOpacity: Double = 1.0,
+        scale patternScale: Double = CanvasStyle.defaultPatternScale,
+        opacity patternOpacity: Double = CanvasStyle.defaultPatternOpacity,
         animated: Bool = false,
-        time: Double = 0
+        time: Double = 0,
+        spotlightColor: HexColor? = nil
     ) -> CIImage {
         guard animated else {
             return tiledPatternImage(
@@ -1923,7 +1929,8 @@ enum SharedFrameRenderer {
             canvasRect: canvasRect,
             scale: patternScale,
             opacity: patternOpacity,
-            time: time
+            time: time,
+            spotlightColor: spotlightColor
         )
     }
 
@@ -1932,7 +1939,9 @@ enum SharedFrameRenderer {
         canvasRect: CGRect,
         scale patternScale: Double,
         opacity patternOpacity: Double,
-        time: Double
+        time: Double,
+        legacyWarmGoldOrbit: Bool = false,
+        spotlightColor: HexColor? = nil
     ) -> CIImage {
         let tileSize = patternTileSize(
             preset: preset,
@@ -1940,13 +1949,18 @@ enum SharedFrameRenderer {
             scale: patternScale
         )
         let isDots = preset == .midnightDots || preset == .architecturalDots
+        let isOrthogonalGrid = preset == .obsidianGrid || preset == .engineeringWhiteGrid
         let speedX: CGFloat = isDots ? 0.20 : 0.26
         let speedY: CGFloat = isDots ? 0.12 : 0.16
-        let translation = CGPoint(
-            x: (time * tileSize * speedX).truncatingRemainder(dividingBy: tileSize),
-            y: (time * tileSize * speedY).truncatingRemainder(dividingBy: tileSize)
-        )
-        let movedOverlay = tiledPatternImage(
+        // 水平/垂直正交网格细线在缩放预览中逐帧亚像素平移会产生明显莫尔屏闪；
+        // 正交网格保持静止并由高斯聚光灯平滑扫掠照亮，点阵与斜纹等角网保留缓慢漂移。
+        let translation = isOrthogonalGrid
+            ? .zero
+            : CGPoint(
+                x: (time * tileSize * speedX).truncatingRemainder(dividingBy: tileSize),
+                y: (time * tileSize * speedY).truncatingRemainder(dividingBy: tileSize)
+            )
+        let baseOverlay = tiledPatternImage(
             preset: preset,
             canvasRect: canvasRect,
             scale: patternScale,
@@ -1954,38 +1968,95 @@ enum SharedFrameRenderer {
             translation: translation,
             includesBackground: false
         )
-        let isLight = preset == .engineeringWhiteGrid
-            || preset == .architecturalDots
-            || preset == .lightIsometricMesh
-        let glowAlpha = (isLight ? 0.45 : 0.85) * CGFloat(min(max(patternOpacity, 0), 1))
-        let innerColor = isLight
-            ? CIColor(red: 0.99, green: 0.99, blue: 1.00, alpha: glowAlpha)
-            : CIColor(red: 0.31, green: 0.22, blue: 0.11, alpha: glowAlpha)
-        let outerColor = isLight
-            ? CIColor(red: 0.91, green: 0.93, blue: 0.96, alpha: 1)
-            : CIColor(red: 0.045, green: 0.042, blue: 0.038, alpha: 1)
-        let glow = CIFilter(
-            name: "CIRadialGradient",
-            parameters: [
-                "inputCenter": CIVector(
-                    x: canvasRect.midX + sin(time * 0.75 + 0.8) * canvasRect.width * 0.12,
-                    y: canvasRect.midY + cos(time * 0.75 + 0.8) * canvasRect.height * 0.12
-                ),
-                "inputRadius0": max(canvasRect.width, canvasRect.height) * 0.05,
-                "inputRadius1": max(canvasRect.width, canvasRect.height) * 0.70,
-                "inputColor0": innerColor,
-                "inputColor1": outerColor,
-            ]
-        )?.outputImage?.cropped(to: canvasRect)
-        if let glow {
-            return movedOverlay.composited(over: glow)
-        }
-        return tiledPatternImage(
+        let highlightOverlay = tiledPatternImage(
             preset: preset,
             canvasRect: canvasRect,
             scale: patternScale,
             opacity: patternOpacity,
-            translation: translation
+            translation: translation,
+            includesBackground: false,
+            highlighted: true,
+            spotlightColor: legacyWarmGoldOrbit ? nil : spotlightColor
+        )
+        let glowSpec = patternSpotlightSpec(for: preset, spotlightColor: spotlightColor)
+        let background = CIImage(color: glowSpec.baseColor).cropped(to: canvasRect)
+        let shortEdge = max(min(canvasRect.width, canvasRect.height), 2)
+        let center = legacyWarmGoldOrbit
+            ? CIVector(
+                x: canvasRect.midX + sin(time * 0.45) * canvasRect.width * 0.14,
+                y: canvasRect.midY + cos(time * 0.45) * canvasRect.height * 0.08
+            )
+            : CIVector(
+                x: canvasRect.midX + cos(time * 0.52 + 0.90) * canvasRect.width * 0.24,
+                y: canvasRect.midY + sin(time * 0.41 + 0.50) * canvasRect.height * 0.22
+            )
+        let radius = shortEdge * 0.44
+        let opacityFactor = CGFloat(min(max(patternOpacity, 0), 1))
+        let glowOpacityFactor = opacityFactor > 0 ? (0.55 + 0.45 * opacityFactor) : 0
+        let ambientSource = legacyWarmGoldOrbit
+            ? CIColor(red: 0.92, green: 0.68, blue: 0.34, alpha: 0.22)
+            : glowSpec.ambientColor
+        let tintedGlowColor = CIColor(
+            red: ambientSource.red,
+            green: ambientSource.green,
+            blue: ambientSource.blue,
+            alpha: ambientSource.alpha * glowOpacityFactor
+        )
+        let litBackground: CIImage
+        if let ambientGlow = CIFilter(
+            name: "CIGaussianGradient",
+            parameters: [
+                "inputCenter": center,
+                "inputColor0": tintedGlowColor,
+                "inputColor1": CIColor.clear,
+                "inputRadius": radius,
+            ]
+        )?.outputImage?.cropped(to: canvasRect) {
+            litBackground = ambientGlow.composited(over: background)
+        } else {
+            litBackground = background
+        }
+
+        let litOverlay: CIImage
+        if let spotlightMask = CIFilter(
+            name: "CIGaussianGradient",
+            parameters: [
+                "inputCenter": center,
+                "inputColor0": CIColor(red: 1, green: 1, blue: 1, alpha: 1),
+                "inputColor1": CIColor.clear,
+                "inputRadius": radius,
+            ]
+        )?.outputImage?.cropped(to: canvasRect),
+           let masked = highlightOverlay.applyingFilter(
+               "CIBlendWithAlphaMask",
+               parameters: [
+                   kCIInputBackgroundImageKey: baseOverlay,
+                   kCIInputMaskImageKey: spotlightMask,
+               ]
+           ) as CIImage? {
+            litOverlay = masked.cropped(to: canvasRect)
+        } else {
+            litOverlay = baseOverlay
+        }
+        return litOverlay.composited(over: litBackground)
+    }
+
+    private nonisolated static func patternSpotlightSpec(
+        for preset: BackgroundPatternPreset,
+        spotlightColor: HexColor? = nil
+    ) -> (baseColor: CIColor, ambientColor: CIColor) {
+        let baseColor: CIColor = switch preset {
+        case .obsidianGrid: CIColor(red: 0.055, green: 0.058, blue: 0.068)
+        case .midnightDots: CIColor(red: 0.060, green: 0.058, blue: 0.056)
+        case .isometricMesh: CIColor(red: 0.070, green: 0.068, blue: 0.066)
+        case .engineeringWhiteGrid: CIColor(red: 0.968, green: 0.972, blue: 0.980)
+        case .architecturalDots: CIColor(red: 0.972, green: 0.970, blue: 0.980)
+        case .lightIsometricMesh: CIColor(red: 0.964, green: 0.974, blue: 0.976)
+        }
+        let rgba = PatternSpotlightStyle.ambientRGBA(for: preset, custom: spotlightColor)
+        return (
+            baseColor,
+            CIColor(red: rgba.r, green: rgba.g, blue: rgba.b, alpha: rgba.alpha)
         )
     }
 
@@ -2015,9 +2086,15 @@ enum SharedFrameRenderer {
         scale patternScale: Double,
         opacity patternOpacity: Double,
         translation: CGPoint,
-        includesBackground: Bool = true
+        includesBackground: Bool = true,
+        highlighted: Bool = false,
+        spotlightColor: HexColor? = nil
     ) -> CIImage {
-        let palette = patternPalette(for: preset)
+        let palette = patternPalette(
+            for: preset,
+            highlighted: highlighted,
+            spotlightColor: spotlightColor
+        )
         let background = CIImage(
             color: CIColor(cgColor: palette.background.cgColor)
         ).cropped(to: canvasRect)
@@ -2031,9 +2108,16 @@ enum SharedFrameRenderer {
         guard opacity > 0 else {
             return includesBackground ? background : CIImage(color: .clear).cropped(to: canvasRect)
         }
-        let key = "\(preset.rawValue)|\(tileSize)|\(opacity)" as NSString
+        let colorTag = highlighted ? (spotlightColor?.hexString ?? "auto") : "base"
+        let key = "\(preset.rawValue)|\(tileSize)|\(opacity)|\(highlighted)|\(colorTag)" as NSString
         guard let tile = backgroundPatternTileCache.image(for: key, create: {
-            makePatternTile(preset: preset, tileSize: tileSize, opacity: opacity)
+            makePatternTile(
+                preset: preset,
+                tileSize: tileSize,
+                opacity: opacity,
+                highlighted: highlighted,
+                spotlightColor: spotlightColor
+            )
         }) else {
             return includesBackground ? background : CIImage(color: .clear).cropped(to: canvasRect)
         }
@@ -2054,43 +2138,65 @@ enum SharedFrameRenderer {
     }
 
     private nonisolated static func patternPalette(
-        for preset: BackgroundPatternPreset
+        for preset: BackgroundPatternPreset,
+        highlighted: Bool = false,
+        spotlightColor: HexColor? = nil
     ) -> (background: NSColor, stroke: NSColor?, dot: NSColor?) {
+        let customHighlight: NSColor? = if highlighted, let spotlightColor {
+            {
+                let rgba = PatternSpotlightStyle.highlightedElementRGBA(for: preset, custom: spotlightColor)
+                return NSColor(red: rgba.r, green: rgba.g, blue: rgba.b, alpha: rgba.alpha)
+            }()
+        } else {
+            nil
+        }
         switch preset {
         case .obsidianGrid:
             return (
                 NSColor(white: 0.060, alpha: 1),
-                NSColor(white: 0.24, alpha: 1),
+                highlighted
+                    ? (customHighlight ?? NSColor(red: 0.56, green: 0.68, blue: 0.86, alpha: 0.68))
+                    : NSColor(white: 0.24, alpha: 1),
                 nil
             )
         case .engineeringWhiteGrid:
             return (
                 NSColor(white: 0.970, alpha: 1),
-                NSColor(white: 0.79, alpha: 1),
+                highlighted
+                    ? (customHighlight ?? NSColor(red: 0.22, green: 0.48, blue: 0.88, alpha: 0.95))
+                    : NSColor(white: 0.79, alpha: 1),
                 nil
             )
         case .midnightDots:
             return (
                 NSColor(white: 0.065, alpha: 1),
                 nil,
-                NSColor(red: 0.76, green: 0.68, blue: 0.54, alpha: 0.90)
+                highlighted
+                    ? (customHighlight ?? NSColor(red: 1.00, green: 0.88, blue: 0.62, alpha: 1.0))
+                    : NSColor(red: 0.76, green: 0.68, blue: 0.54, alpha: 0.90)
             )
         case .architecturalDots:
             return (
                 NSColor(white: 0.975, alpha: 1),
                 nil,
-                NSColor(white: 0.58, alpha: 0.75)
+                highlighted
+                    ? (customHighlight ?? NSColor(red: 0.34, green: 0.32, blue: 0.78, alpha: 0.96))
+                    : NSColor(white: 0.58, alpha: 0.75)
             )
         case .isometricMesh:
             return (
                 NSColor(white: 0.075, alpha: 1),
-                NSColor(red: 0.31, green: 0.29, blue: 0.26, alpha: 1),
+                highlighted
+                    ? (customHighlight ?? NSColor(red: 0.82, green: 0.77, blue: 0.70, alpha: 0.90))
+                    : NSColor(red: 0.31, green: 0.29, blue: 0.26, alpha: 1),
                 nil
             )
         case .lightIsometricMesh:
             return (
                 NSColor(white: 0.968, alpha: 1),
-                NSColor(red: 0.76, green: 0.78, blue: 0.81, alpha: 1),
+                highlighted
+                    ? (customHighlight ?? NSColor(red: 0.16, green: 0.52, blue: 0.60, alpha: 0.95))
+                    : NSColor(red: 0.76, green: 0.78, blue: 0.81, alpha: 1),
                 nil
             )
         }
@@ -2099,9 +2205,15 @@ enum SharedFrameRenderer {
     private nonisolated static func makePatternTile(
         preset: BackgroundPatternPreset,
         tileSize: CGFloat,
-        opacity: Double
+        opacity: Double,
+        highlighted: Bool = false,
+        spotlightColor: HexColor? = nil
     ) -> CIImage? {
-        let palette = patternPalette(for: preset)
+        let palette = patternPalette(
+            for: preset,
+            highlighted: highlighted,
+            spotlightColor: spotlightColor
+        )
 
         let renderScale: CGFloat = 2
         let pixelTileSize = max(Int(ceil(tileSize * renderScale)), 2)
@@ -2119,7 +2231,9 @@ enum SharedFrameRenderer {
         context.scaleBy(x: renderScale, y: renderScale)
         context.clear(CGRect(x: 0, y: 0, width: tileSize, height: tileSize))
 
-        let lineWidth = max(tileSize * 0.008, 0.75)
+        // 按瓦片边长等比缩放线宽与圆点半径，使低清拖动预览（.low）与全清静止/导出画布（.full）
+        // 保持一致的几何占空比，避免高分辨率下命中固定像素下限而骤细变淡。
+        let lineWidth = max(tileSize * (highlighted ? 0.028 : 0.022), highlighted ? 1.0 : 0.75)
         if let strokeColor = palette.stroke {
             context.setStrokeColor(
                 strokeColor.withAlphaComponent(
@@ -2134,13 +2248,12 @@ enum SharedFrameRenderer {
                 context.addLine(to: CGPoint(x: tileSize, y: 0))
                 context.strokePath()
             } else {
-                // Draw only two orthogonal edges per tile so abutting tiles never
-                // double-stroke shared grid lines.
-                let inset = lineWidth / 2
-                context.move(to: CGPoint(x: 0, y: inset))
-                context.addLine(to: CGPoint(x: tileSize, y: inset))
-                context.move(to: CGPoint(x: inset, y: 0))
-                context.addLine(to: CGPoint(x: inset, y: tileSize))
+                // 正交线绘在瓦片中线，避开 CIAffineTile 边界接缝插值。
+                let center = tileSize / 2
+                context.move(to: CGPoint(x: 0, y: center))
+                context.addLine(to: CGPoint(x: tileSize, y: center))
+                context.move(to: CGPoint(x: center, y: 0))
+                context.addLine(to: CGPoint(x: center, y: tileSize))
                 context.strokePath()
             }
         }
@@ -2152,7 +2265,7 @@ enum SharedFrameRenderer {
                 ).cgColor
             )
             let fraction: CGFloat = preset == .midnightDots
-                || preset == .architecturalDots ? 0.026 : 0.014
+                || preset == .architecturalDots ? 0.036 : 0.020
             let radius = max(tileSize * fraction, 0.8)
             context.fillEllipse(in: CGRect(
                 x: tileSize / 2 - radius,
@@ -2171,8 +2284,8 @@ enum SharedFrameRenderer {
     private nonisolated static func dynamicFlowImage(
         preset: DynamicBackgroundPreset,
         canvasRect: CGRect,
-        patternScale: Double = 1.0,
-        patternOpacity: Double = 1.0,
+        patternScale: Double = CanvasStyle.defaultPatternScale,
+        patternOpacity: Double = CanvasStyle.defaultPatternOpacity,
         gradientScale: Double = 1.0,
         gradientOpacity: Double = 1.0,
         time: Double
@@ -2184,7 +2297,8 @@ enum SharedFrameRenderer {
                 canvasRect: canvasRect,
                 scale: patternScale,
                 opacity: patternOpacity,
-                time: time
+                time: time,
+                legacyWarmGoldOrbit: true
             )
         case .starfieldDots:
             return animatedPatternImage(
@@ -2296,7 +2410,8 @@ enum SharedFrameRenderer {
                 scale: scene.patternScale,
                 opacity: scene.patternOpacity,
                 animated: scene.patternAnimated,
-                time: scene.patternAnimated ? time : 0
+                time: scene.patternAnimated ? time : 0,
+                spotlightColor: scene.patternSpotlightColor
             )
         case let .dynamicFlow(preset):
             return dynamicFlowImage(

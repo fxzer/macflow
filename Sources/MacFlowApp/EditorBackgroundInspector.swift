@@ -16,6 +16,7 @@ struct EditorBackgroundInspector: View {
 
     @Environment(\.consolePalette) private var palette
     @State var selectedBackgroundTab: BackgroundPanelTab = .wallpaper
+    @State private var hasSynchronizedInitialNavigation = false
     @State var selectedWallpaperCategory: WallpaperLibraryCategory = .staticImages
     @State private var backgroundSwapEdge: Edge = .trailing
     @State var selectedSystemAssetID: String?
@@ -48,6 +49,9 @@ struct EditorBackgroundInspector: View {
                 switch selectedBackgroundTab {
                 case .wallpaper:
                     wallpaperLibraryGrid
+                    if editorStore.previewProject.canvas.backgroundSource.usesWallpaperMedia {
+                        wallpaperControlSection
+                    }
                 case .pattern:
                     patternGrid
                 case .dynamic:
@@ -63,9 +67,12 @@ struct EditorBackgroundInspector: View {
             }
             .onAppear {
                 refreshCustomWallpapers()
-                synchronizeBackgroundNavigation(
-                    with: editorStore.project.canvas.backgroundSource
-                )
+                if !hasSynchronizedInitialNavigation {
+                    hasSynchronizedInitialNavigation = true
+                    synchronizeBackgroundNavigation(
+                        with: editorStore.project.canvas.backgroundSource
+                    )
+                }
             }
             .onChange(of: editorStore.project.canvas.backgroundSource) { _, source in
                 refreshCustomWallpapers()
@@ -112,32 +119,24 @@ struct EditorBackgroundInspector: View {
                             try editorStore.replaceCanvas(with: canvas, actionName: "选择纹理网格")
                         }
                     } label: {
-                        Color.clear.aspectRatio(1, contentMode: .fit)
-                            .overlay { PatternMiniatureView(preset: preset) }
-                            .clipShape(RoundedRectangle(cornerRadius: 9))
-                            .overlay(alignment: .bottomLeading) {
-                                backgroundTagOverlay(preset.rawValue)
-                            }
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9)
-                                    .strokeBorder(
-                                        isSelected ? EditorTheme.selectionTint : EditorTheme.chrome(0.12),
-                                        lineWidth: isSelected ? 2 : 1
-                                    )
+                        backgroundPresetThumbnail(
+                            title: preset.rawValue,
+                            isSelected: isSelected
+                        ) {
+                            PatternMiniatureView(
+                                preset: preset,
+                                isAnimated: editorStore.previewProject.canvas.patternAnimated,
+                                spotlightColor: editorStore.previewProject.canvas.patternSpotlightColor
                             )
+                        }
                     }
                     .buttonStyle(.editorThumbnail)
+                    .help(appLocalized(preset.rawValue))
                     .accessibilityLabel(appLocalized(preset.rawValue))
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
 
-            backgroundMotionToggleRow(
-                title: "动态光效",
-                subtitle: "开启后纹理缓慢流动并叠加光晕",
-                keyPath: \.patternAnimated,
-                actionName: "切换纹理动态光效"
-            )
             backgroundControlSliders(dynamic: false)
         }
     }
@@ -154,34 +153,81 @@ struct EditorBackgroundInspector: View {
                             try editorStore.replaceCanvas(with: canvas, actionName: "选择渐变背景")
                         }
                     } label: {
-                        Color.clear.aspectRatio(1, contentMode: .fit)
-                            .overlay { DynamicFlowMiniatureView(preset: preset) }
-                            .clipShape(RoundedRectangle(cornerRadius: 9))
-                            .overlay(alignment: .bottomLeading) {
-                                backgroundTagOverlay(preset.displayName)
-                            }
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9)
-                                    .strokeBorder(
-                                        isSelected ? EditorTheme.selectionTint : EditorTheme.chrome(0.12),
-                                        lineWidth: isSelected ? 2 : 1
-                                    )
-                            )
+                        backgroundPresetThumbnail(
+                            title: preset.displayName,
+                            isSelected: isSelected
+                        ) {
+                            DynamicFlowMiniatureView(preset: preset)
+                        }
                     }
                     .buttonStyle(.editorThumbnail)
+                    .help(appLocalized(preset.displayName))
                     .accessibilityLabel(appLocalized(preset.displayName))
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
 
-            backgroundMotionToggleRow(
-                title: "流光动效",
-                subtitle: "开启后渐变光晕在预览与导出中缓慢流动",
-                keyPath: \.gradientAnimated,
-                actionName: "切换渐变流光动效"
-            )
             backgroundControlSliders(dynamic: true)
         }
+    }
+
+    private var wallpaperControlSection: some View {
+        let blur = editorStore.previewProject.canvas.backgroundBlur
+        return VStack(spacing: 8) {
+            backgroundSubgroupHeader(
+                "壁纸调节",
+                resetDisabled: blur < 0.000_1
+            ) {
+                var next = editorStore.project.canvas
+                next.backgroundBlur = 0
+                performEditorCommand {
+                    try editorStore.replaceCanvas(with: next, actionName: "还原壁纸参数")
+                }
+            }
+
+            EditorTransactionalSliderRow(
+                editorStore: editorStore,
+                title: "背景模糊",
+                value: editorCanvasBinding(
+                    store: editorStore,
+                    keyPath: \.backgroundBlur,
+                    actionName: "调整背景模糊",
+                    onError: onError
+                ),
+                range: 0...80,
+                commandScope: .canvas,
+                format: .points,
+                onError: onError
+            )
+        }
+        .padding(.top, 4)
+    }
+
+    private func backgroundPresetThumbnail<Content: View>(
+        title: String,
+        isSelected: Bool,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        Color.clear.aspectRatio(1, contentMode: .fit)
+            .overlay { content() }
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(alignment: .bottomLeading) {
+                backgroundTagOverlay(title)
+            }
+            .overlay(alignment: .topTrailing) {
+                if isSelected {
+                    BackgroundSelectionCheckmarkBadge()
+                        .padding(6)
+                }
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(
+                        isSelected ? EditorTheme.selectionTint : EditorTheme.chrome(0.08),
+                        lineWidth: isSelected ? 2 : 0.75
+                    )
+            )
+            .animation(SpringMotion.quick, value: isSelected)
     }
 
     private func backgroundMotionToggleRow(
@@ -237,7 +283,7 @@ struct EditorBackgroundInspector: View {
         editorCanvasBinding(
             store: editorStore,
             keyPath: dynamic ? \.gradientScale : \.patternScale,
-            actionName: dynamic ? "调整流光大小" : "调整图案大小",
+            actionName: dynamic ? "调整流光大小" : "调整纹理大小",
             onError: onError
         )
     }
@@ -246,36 +292,78 @@ struct EditorBackgroundInspector: View {
         editorCanvasBinding(
             store: editorStore,
             keyPath: dynamic ? \.gradientOpacity : \.patternOpacity,
-            actionName: dynamic ? "调整流光浓度" : "调整图案不透明度",
+            actionName: dynamic ? "调整流光浓度" : "调整纹理不透明度",
             onError: onError
         )
     }
 
     private func backgroundControlSliders(dynamic: Bool) -> some View {
         let canvas = editorStore.previewProject.canvas
+        let activePatternPreset: BackgroundPatternPreset? = if case let .pattern(preset) = canvas.backgroundSource {
+            preset
+        } else {
+            nil
+        }
         let isAtDefaults = dynamic
             ? (abs(canvas.gradientScale - 1) < 0.000_1
-                && abs(canvas.gradientOpacity - 1) < 0.000_1
-                && canvas.gradientAnimated)
-            : (abs(canvas.patternScale - 1) < 0.000_1
-                && abs(canvas.patternOpacity - 1) < 0.000_1
-                && !canvas.patternAnimated)
-        return VStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Text(appLocalized(dynamic ? "流光调节" : "纹理调节"))
-                    .font(.appUI(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                EditorInspectorResetButton(isDisabled: isAtDefaults) {
+                && abs(canvas.gradientOpacity - 1) < 0.000_1)
+            : (abs(canvas.patternScale - CanvasStyle.defaultPatternScale) < 0.000_1
+                && abs(canvas.patternOpacity - CanvasStyle.defaultPatternOpacity) < 0.000_1)
+        return VStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                backgroundSubgroupHeader("光效设置")
+                if dynamic {
+                    backgroundMotionToggleRow(
+                        title: "流光动效",
+                        subtitle: "开启后渐变光晕在预览与导出中缓慢流动",
+                        keyPath: \.gradientAnimated,
+                        actionName: "切换渐变流光动效"
+                    )
+                } else {
+                    backgroundMotionToggleRow(
+                        title: "动态光效",
+                        subtitle: "开启后纹理缓慢流动并叠加光晕",
+                        keyPath: \.patternAnimated,
+                        actionName: "切换纹理动态光效"
+                    )
+                    if canvas.patternAnimated {
+                        PatternSpotlightColorPicker(
+                            editorStore: editorStore,
+                            selectedColor: canvas.patternSpotlightColor,
+                            defaultColor: (activePatternPreset ?? .obsidianGrid).defaultSpotlightColor,
+                            onError: onError,
+                            onSelect: { newColor in
+                                var next = editorStore.project.canvas
+                                guard next.patternSpotlightColor != newColor else { return }
+                                next.patternSpotlightColor = newColor
+                                performEditorCommand {
+                                    try editorStore.replaceCanvas(
+                                        with: next,
+                                        actionName: "调整纹理聚光灯颜色"
+                                    )
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            Rectangle()
+                .fill(EditorTheme.hairline)
+                .frame(height: 1)
+
+            VStack(spacing: 8) {
+                backgroundSubgroupHeader(
+                    dynamic ? "流光调节" : "纹理调节",
+                    resetDisabled: isAtDefaults
+                ) {
                     var next = editorStore.project.canvas
                     if dynamic {
                         next.gradientScale = 1
                         next.gradientOpacity = 1
-                        next.gradientAnimated = true
                     } else {
-                        next.patternScale = 1
-                        next.patternOpacity = 1
-                        next.patternAnimated = false
+                        next.patternScale = CanvasStyle.defaultPatternScale
+                        next.patternOpacity = CanvasStyle.defaultPatternOpacity
                     }
                     performEditorCommand {
                         try editorStore.replaceCanvas(
@@ -284,277 +372,54 @@ struct EditorBackgroundInspector: View {
                         )
                     }
                 }
+
+                EditorTransactionalSliderRow(
+                    editorStore: editorStore,
+                    title: dynamic ? "流光大小" : "纹理大小",
+                    value: backgroundScaleBinding(dynamic: dynamic),
+                    range: 0.5...5.0,
+                    commandScope: .canvas,
+                    format: .multiplier,
+                    onError: onError
+                )
+
+                EditorTransactionalSliderRow(
+                    editorStore: editorStore,
+                    title: dynamic ? "流光浓度" : "纹理不透明度",
+                    value: backgroundOpacityBinding(dynamic: dynamic),
+                    range: 0.0...1.0,
+                    commandScope: .canvas,
+                    format: .percent,
+                    onError: onError
+                )
             }
-
-            EditorTransactionalSliderRow(
-                editorStore: editorStore,
-                title: dynamic ? "流光大小" : "图案大小",
-                value: backgroundScaleBinding(dynamic: dynamic),
-                range: 0.5...5.0,
-                commandScope: .canvas,
-                format: .multiplier,
-                onError: onError
-            )
-
-            EditorTransactionalSliderRow(
-                editorStore: editorStore,
-                title: dynamic ? "流彩浓度" : "图案不透明度",
-                value: backgroundOpacityBinding(dynamic: dynamic),
-                range: 0.0...1.0,
-                commandScope: .canvas,
-                format: .percent,
-                onError: onError
-            )
         }
-        .padding(.top, 6)
+        .padding(.top, 2)
     }
 
+    /// 统一背景检查器内各子分组（光效设置 / 纹理调节 / 流光调节 / 壁纸调节）的标题样式与行高。
+    private func backgroundSubgroupHeader(
+        _ title: String,
+        resetDisabled: Bool? = nil,
+        onReset: (() -> Void)? = nil
+    ) -> some View {
+        HStack(spacing: 6) {
+            Text(appLocalized(title))
+                .font(.appUI(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            if let resetDisabled, let onReset {
+                EditorInspectorResetButton(isDisabled: resetDisabled, action: onReset)
+            }
+        }
+        .frame(minHeight: 20)
+    }
 
     func performEditorCommand(_ operation: () throws -> Void) {
         do {
             try operation()
         } catch {
             onError(error.localizedDescription)
-        }
-    }
-
-}
-
-private struct PatternMiniatureView: View {
-    let preset: BackgroundPatternPreset
-
-    var body: some View {
-        ZStack {
-            switch preset {
-            case .obsidianGrid:
-                Color(white: 0.06)
-                Canvas { context, size in
-                    var path = Path()
-                    let step: CGFloat = 12
-                    for x in stride(from: CGFloat(0), through: size.width, by: step) {
-                        path.move(to: CGPoint(x: x, y: 0))
-                        path.addLine(to: CGPoint(x: x, y: size.height))
-                    }
-                    for y in stride(from: CGFloat(0), through: size.height, by: step) {
-                        path.move(to: CGPoint(x: 0, y: y))
-                        path.addLine(to: CGPoint(x: size.width, y: y))
-                    }
-                    context.stroke(path, with: .color(Color(white: 0.24)), lineWidth: 0.75)
-                }
-            case .engineeringWhiteGrid:
-                Color(white: 0.97)
-                Canvas { context, size in
-                    var path = Path()
-                    let step: CGFloat = 12
-                    for x in stride(from: CGFloat(0), through: size.width, by: step) {
-                        path.move(to: CGPoint(x: x, y: 0))
-                        path.addLine(to: CGPoint(x: x, y: size.height))
-                    }
-                    for y in stride(from: CGFloat(0), through: size.height, by: step) {
-                        path.move(to: CGPoint(x: 0, y: y))
-                        path.addLine(to: CGPoint(x: size.width, y: y))
-                    }
-                    context.stroke(path, with: .color(Color(white: 0.79)), lineWidth: 0.75)
-                }
-            case .midnightDots:
-                Color(white: 0.065)
-                Canvas { context, size in
-                    let step: CGFloat = 10
-                    for x in stride(from: step / 2, through: size.width, by: step) {
-                        for y in stride(from: step / 2, through: size.height, by: step) {
-                            let dotRect = CGRect(x: x - 1, y: y - 1, width: 2, height: 2)
-                            context.fill(Path(ellipseIn: dotRect), with: .color(Color(red: 0.76, green: 0.68, blue: 0.54)))
-                        }
-                    }
-                }
-            case .architecturalDots:
-                Color(white: 0.975)
-                Canvas { context, size in
-                    let step: CGFloat = 10
-                    for x in stride(from: step / 2, through: size.width, by: step) {
-                        for y in stride(from: step / 2, through: size.height, by: step) {
-                            let dotRect = CGRect(x: x - 1, y: y - 1, width: 2, height: 2)
-                            context.fill(Path(ellipseIn: dotRect), with: .color(Color(white: 0.58)))
-                        }
-                    }
-                }
-            case .isometricMesh:
-                isometricMeshView(
-                    background: Color(white: 0.075),
-                    stroke: Color(red: 0.31, green: 0.29, blue: 0.26)
-                )
-            case .lightIsometricMesh:
-                isometricMeshView(
-                    background: Color(white: 0.968),
-                    stroke: Color(red: 0.76, green: 0.78, blue: 0.81)
-                )
-            }
-        }
-    }
-
-    private func isometricMeshView(background: Color, stroke: Color) -> some View {
-        ZStack {
-            background
-            Canvas { context, size in
-                var path = Path()
-                let step: CGFloat = 14
-                for offset in stride(from: -size.height, through: size.width + size.height, by: step) {
-                    path.move(to: CGPoint(x: offset, y: 0))
-                    path.addLine(to: CGPoint(x: offset + size.height, y: size.height))
-                    path.move(to: CGPoint(x: offset, y: size.height))
-                    path.addLine(to: CGPoint(x: offset + size.height, y: 0))
-                }
-                context.stroke(path, with: .color(stroke), lineWidth: 0.75)
-            }
-        }
-    }
-}
-
-private struct DynamicFlowMiniatureView: View {
-    let preset: DynamicBackgroundPreset
-    @Environment(\.accessibilityReduceMotion) private var reducesMotion
-    @Environment(\.editorIsActive) private var isEditorActive
-    @State private var isHovered = false
-    @State private var isAnimating = false
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reducesMotion || !isEditorActive || !isAnimating)) { timeline in
-            let time = reducesMotion || !isEditorActive || !isAnimating ? 0 : timeline.date.timeIntervalSinceReferenceDate
-            ZStack {
-                switch preset {
-                case .cyberDriftGrid:
-                    RadialGradient(
-                        colors: [
-                            Color(red: 0.28, green: 0.20, blue: 0.11),
-                            Color(white: 0.045),
-                        ],
-                        center: UnitPoint(
-                            x: 0.5 + 0.12 * sin(time * 0.35),
-                            y: 0.5 + 0.12 * cos(time * 0.35)
-                        ),
-                        startRadius: 4,
-                        endRadius: 50
-                    )
-                    movingGrid(time: time)
-                case .starfieldDots:
-                    Color(white: 0.055)
-                    movingDots(time: time)
-                case .auroraFluid, .twilightViolet, .amberHorizon, .emeraldMist, .crimsonVelvet, .silverGraphite,
-                     .morningSkyMist, .peachBlossom, .lavenderCloud:
-                    fluidClouds(time: time, palette: preset.gradientPalette)
-                }
-            }
-        }
-        .onHover { isHovered = $0 }
-        .task(id: "\(isHovered):\(isEditorActive)") {
-            isAnimating = isHovered && isEditorActive && !reducesMotion
-            guard isAnimating else { return }
-            try? await Task.sleep(for: .seconds(2))
-            guard !Task.isCancelled else { return }
-            isAnimating = false
-        }
-    }
-
-    private func swiftUIColor(_ rgb: DynamicGradientRGB) -> Color {
-        Color(red: rgb.r, green: rgb.g, blue: rgb.b)
-    }
-
-    private func fluidClouds(
-        time: TimeInterval,
-        palette: DynamicGradientPalette
-    ) -> some View {
-        let haloColors = palette.halos.map { swiftUIColor($0.color) }
-        return GeometryReader { proxy in
-            ZStack {
-                LinearGradient(
-                    colors: [swiftUIColor(palette.base0), swiftUIColor(palette.base1)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                if haloColors.count >= 3 {
-                    fluidBlob(
-                        color: haloColors[0],
-                        alpha: palette.halos[0].color.alpha,
-                        size: proxy.size.width * 0.92,
-                        x: proxy.size.width * (0.50 + 0.26 * cos(time * palette.halos[0].freqX + 0.95)),
-                        y: proxy.size.height * (0.50 + 0.24 * sin(time * palette.halos[0].freqY + 0.70))
-                    )
-                    fluidBlob(
-                        color: haloColors[1],
-                        alpha: palette.halos[1].color.alpha,
-                        size: proxy.size.width * 0.70,
-                        x: proxy.size.width * (0.50 + 0.24 * cos(time * palette.halos[1].freqX + 3.13)),
-                        y: proxy.size.height * (0.50 + 0.24 * sin(time * palette.halos[1].freqY + 2.28))
-                    )
-                    fluidBlob(
-                        color: haloColors[2],
-                        alpha: palette.halos[2].color.alpha,
-                        size: proxy.size.width * 0.48,
-                        x: proxy.size.width * (0.50 + 0.22 * cos(time * palette.halos[2].freqX + 5.31)),
-                        y: proxy.size.height * (0.50 + 0.22 * sin(time * palette.halos[2].freqY + 3.88))
-                    )
-                }
-            }
-            .clipped()
-        }
-    }
-
-    private func fluidBlob(
-        color: Color,
-        alpha: Double,
-        size: CGFloat,
-        x: CGFloat,
-        y: CGFloat
-    ) -> some View {
-        Circle()
-            .fill(
-                RadialGradient(
-                    colors: [color.opacity(alpha), color.opacity(0)],
-                    center: .center,
-                    startRadius: 0,
-                    endRadius: size / 2
-                )
-            )
-            .frame(width: size, height: size)
-            .position(x: x, y: y)
-    }
-
-    private func movingGrid(time: TimeInterval) -> some View {
-        Canvas { context, size in
-            var path = Path()
-            let step: CGFloat = 18
-            let xPhase = CGFloat((time * 1.8).truncatingRemainder(dividingBy: step))
-            let yPhase = CGFloat((time * 1.2).truncatingRemainder(dividingBy: step))
-            for x in stride(from: -step + xPhase, through: size.width + step, by: step) {
-                path.move(to: CGPoint(x: x, y: 0))
-                path.addLine(to: CGPoint(x: x, y: size.height))
-            }
-            for y in stride(from: -step + yPhase, through: size.height + step, by: step) {
-                path.move(to: CGPoint(x: 0, y: y))
-                path.addLine(to: CGPoint(x: size.width, y: y))
-            }
-            context.stroke(
-                path,
-                with: .color(Color(red: 0.72, green: 0.62, blue: 0.46).opacity(0.55)),
-                lineWidth: 0.75
-            )
-        }
-    }
-
-    private func movingDots(time: TimeInterval) -> some View {
-        Canvas { context, size in
-            let step: CGFloat = 15
-            let xPhase = CGFloat((time * 1.1).truncatingRemainder(dividingBy: step))
-            let yPhase = CGFloat((time * 0.7).truncatingRemainder(dividingBy: step))
-            for x in stride(from: -step / 2 + xPhase, through: size.width + step, by: step) {
-                for y in stride(from: -step / 2 + yPhase, through: size.height + step, by: step) {
-                    let dotRect = CGRect(x: x - 1, y: y - 1, width: 2, height: 2)
-                    context.fill(
-                        Path(ellipseIn: dotRect),
-                        with: .color(Color(red: 0.78, green: 0.69, blue: 0.54).opacity(0.82))
-                    )
-                }
-            }
         }
     }
 }

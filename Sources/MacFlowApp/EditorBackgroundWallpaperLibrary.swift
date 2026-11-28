@@ -272,13 +272,8 @@ extension EditorBackgroundInspector {
                         }
                         .overlay(alignment: .topTrailing) {
                             if isSelected {
-                                EditorSymbol("checkmark", size: 9.5)
-                                    .font(.appUI(size: 8, weight: .semibold))
-                                    // The white media badge needs dark ink in both workspace themes.
-                                    .foregroundStyle(.black.opacity(0.84))
-                                    .frame(width: 16, height: 16)
-                                    .background(.white, in: Circle())
-                                    .padding(4)
+                                BackgroundSelectionCheckmarkBadge()
+                                    .padding(5)
                             }
                         }
                         .overlay(alignment: .bottomLeading) {
