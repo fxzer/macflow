@@ -6,6 +6,7 @@ import XCTest
 @MainActor
 final class CaptureAreaWindowHitTests: XCTestCase {
     func testWindowServerKeepsSelectionInteriorInteractiveThenAllowsRecordingPassThrough() async throws {
+        try DesktopUITestGate.requireDesktopWindowServer()
         _ = NSApplication.shared
         let screen = try XCTUnwrap(NSScreen.screens.first)
         let frame = NSRect(x: screen.visibleFrame.midX - 400,

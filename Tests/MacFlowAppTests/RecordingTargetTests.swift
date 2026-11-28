@@ -332,19 +332,12 @@ final class CaptureSetupFlowTests: XCTestCase {
             layoutChanged: {}
         )
         let hosting = NSHostingView(rootView: card)
-        NSApp.setActivationPolicy(.accessory)
-        NSApp.activate(ignoringOtherApps: true)
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: width, height: 320),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
+        _ = NSApplication.shared
+        let window = OffscreenUITestWindow(size: CGSize(width: width, height: 320))
         window.contentView = hosting
         hosting.frame.size = hosting.fittingSize
         window.setContentSize(hosting.fittingSize)
-        window.makeKeyAndOrderFront(nil)
+        window.orderBack(nil)
         defer { window.contentView = nil; window.close() }
         hosting.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(80))
@@ -358,7 +351,7 @@ final class CaptureSetupFlowTests: XCTestCase {
                     windowNumber: window.windowNumber, context: nil,
                     eventNumber: 0, clickCount: 1, pressure: 1
                 ) {
-                    NSApp.sendEvent(event)
+                    window.sendEvent(event)
                 }
             }
         }
@@ -417,19 +410,12 @@ final class CaptureSetupFlowTests: XCTestCase {
             layoutChanged: {}
         )
         let hosting = NSHostingView(rootView: card)
-        NSApp.setActivationPolicy(.accessory)
-        NSApp.activate(ignoringOtherApps: true)
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: width, height: 320),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
+        _ = NSApplication.shared
+        let window = OffscreenUITestWindow(size: CGSize(width: width, height: 320))
         window.contentView = hosting
         hosting.frame.size = hosting.fittingSize
         window.setContentSize(hosting.fittingSize)
-        window.makeKeyAndOrderFront(nil)
+        window.orderBack(nil)
         defer { window.contentView = nil; window.close() }
         hosting.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(80))
@@ -442,7 +428,7 @@ final class CaptureSetupFlowTests: XCTestCase {
                     windowNumber: window.windowNumber, context: nil,
                     eventNumber: 0, clickCount: 1, pressure: 1
                 ) {
-                    NSApp.sendEvent(event)
+                    window.sendEvent(event)
                 }
             }
         }
@@ -483,19 +469,12 @@ final class CaptureSetupFlowTests: XCTestCase {
             layoutChanged: {}
         )
         let hosting = NSHostingView(rootView: card)
-        NSApp.setActivationPolicy(.accessory)
-        NSApp.activate(ignoringOtherApps: true)
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: width, height: 320),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
+        _ = NSApplication.shared
+        let window = OffscreenUITestWindow(size: CGSize(width: width, height: 320))
         window.contentView = hosting
         hosting.frame.size = hosting.fittingSize
         window.setContentSize(hosting.fittingSize)
-        window.makeKeyAndOrderFront(nil)
+        window.orderBack(nil)
         defer { window.contentView = nil; window.close() }
 
         model.exporter.setLastExportForTesting(
@@ -514,7 +493,7 @@ final class CaptureSetupFlowTests: XCTestCase {
                 windowNumber: window.windowNumber, context: nil,
                 eventNumber: 0, clickCount: 1, pressure: 1
             ) {
-                NSApp.sendEvent(event)
+                window.sendEvent(event)
             }
         }
         try await Task.sleep(for: .milliseconds(60))

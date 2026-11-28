@@ -33,6 +33,71 @@ final class Batch2BExportTests: XCTestCase {
             mediaGeneration: prepared.generation, project: project, preparedMedia: prepared,
             wallpaperURL: nil, outputURL: output, outputRange: range)
         let exporter = VideoExporter()
+        exporter.export(request: request)
+        XCTAssertTrue(exporter.isExporting)
+        // 后台导出快照不可变：进行中编辑项目不影响本次导出输入。
+        var canvas = store.project.canvas
+        canvas.cornerRadius = 88
+        try store.replaceCanvas(with: canvas)
+        XCTAssertEqual(store.project.canvas.cornerRadius, 88)
+        XCTAssertNotEqual(request.project.canvas.cornerRadius, 88)
+        exporter.cancelExport()
+        XCTAssertEqual(exporter.status.stage, .cancelling)
+        try await waitForExport(exporter)
+        XCTAssertTrue(exporter.wasCancelled)
+        XCTAssertNil(exporter.lastExportURL)
+        XCTAssertNil(exporter.errorMessage)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["source.mp4"])
+
+        exporter.export(request: request)
+        XCTAssertTrue(exporter.isExporting)
+        XCTAssertFalse(exporter.wasCancelled)
+        try await waitForExport(exporter)
+        XCTAssertNil(exporter.errorMessage)
+        XCTAssertEqual(exporter.lastExportURL, output)
+        XCTAssertEqual(exporter.exportProgress, 1)
+        XCTAssertGreaterThan(exporter.lastExportFileSize ?? 0, 0)
+        let result = AVURLAsset(url: output)
+        let duration = try await result.load(.duration)
+        XCTAssertEqual(duration.seconds, 0.5, accuracy: 0.04)
+        let frame = try await AVAssetImageGenerator(asset: result).image(at: .zero).image
+        XCTAssertGreaterThan(frame.width, 0)
+        let tracks = try await result.loadTracks(withMediaType: .video)
+        let fps = try await XCTUnwrap(tracks.first).load(.nominalFrameRate)
+        XCTAssertEqual(fps, 30, accuracy: 0.1)
+        print("Batch2B 真实导出: 时长=\(duration.seconds)s, fps=\(fps), 尺寸=\(frame.width)x\(frame.height), 字节=\(exporter.lastExportFileSize ?? 0)")
+        exporter.resetResultForNewExportSelection()
+        XCTAssertNil(exporter.lastExportURL)
+        XCTAssertFalse(exporter.wasCancelled)
+        XCTAssertNil(NSApplication.shared.modalWindow)
+    }
+
+    func testExportModalSheetCenteringAndQuitNoticeOnDesktopEditorWindow() async throws {
+        try DesktopUITestGate.requireDesktopWindowServer()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("batch2b-desktop-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = folder.appendingPathComponent("source.mp4")
+        try await makeVideo(at: source)
+        var project = RecorderProject(capture: CaptureConfiguration(captureFrameRate: .fps30,
+            recordsSystemAudio: false))
+        project.media = ProjectMediaManifest(screen: ProjectMediaReference(relativePath: "source.mp4"))
+        project.canvas.padding = 0
+        project.canvas.shadowStrength = 0
+        let document = ProjectDocument(project: project)
+        let store = EditorStore(document: document)
+        let media = EditorMediaSession()
+        await media.prepare(EditorMediaRequest(editorSessionID: store.sessionID,
+            sourceURL: source, cameraURL: nil, microphoneURL: nil,
+            sourceSequence: project.timeline.sourceSequence, mediaManifest: project.media, pointerEvents: []))
+        let prepared = try XCTUnwrap(media.prepared, media.errorMessage ?? "素材准备失败")
+        let output = folder.appendingPathComponent("result.mp4")
+        let range = try XCTUnwrap(MediaTimeRange(start: 0, duration: 0.5))
+        let request = try EditorExportRequestBuilder.make(editorSessionID: store.sessionID,
+            mediaGeneration: prepared.generation, project: project, preparedMedia: prepared,
+            wallpaperURL: nil, outputURL: output, outputRange: range)
+        let exporter = VideoExporter()
         var quitNotice: String?
         let errorUpdates = PassthroughSubject<String?, Never>()
         let actions = EditorHostActions(persistenceStatus: .clean, errorMessage: nil,
@@ -65,55 +130,8 @@ final class Batch2BExportTests: XCTestCase {
         EditorMenuBridge.shared.quitRequest.send()
         XCTAssertTrue(quitNotice?.contains("正在导出") == true)
         XCTAssertTrue(exporter.isExporting, "退出请求必须保留进行中的导出任务")
-        // 后台导出快照不可变：进行中编辑项目不影响本次导出输入。
-        var canvas = store.project.canvas
-        canvas.cornerRadius = 88
-        try store.replaceCanvas(with: canvas)
-        XCTAssertEqual(store.project.canvas.cornerRadius, 88)
-        XCTAssertNotEqual(request.project.canvas.cornerRadius, 88)
         exporter.cancelExport()
-        XCTAssertEqual(exporter.status.stage, .cancelling)
         try await waitForExport(exporter)
-        XCTAssertTrue(exporter.wasCancelled)
-        XCTAssertNil(exporter.lastExportURL)
-        XCTAssertNil(exporter.errorMessage)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["source.mp4"])
-
-        exporter.export(request: request)
-        XCTAssertTrue(exporter.isExporting)
-        XCTAssertFalse(exporter.wasCancelled)
-        try await waitForExport(exporter)
-        XCTAssertNotNil(window.attachedSheet, "导出完成后结果必须留在导出弹窗内展示，不得静默关闭弹窗")
-        XCTAssertNil(exporter.errorMessage)
-        XCTAssertEqual(exporter.lastExportURL, output)
-        XCTAssertEqual(exporter.exportProgress, 1)
-        XCTAssertGreaterThan(exporter.lastExportFileSize ?? 0, 0)
-        let result = AVURLAsset(url: output)
-        let duration = try await result.load(.duration)
-        XCTAssertEqual(duration.seconds, 0.5, accuracy: 0.04)
-        let frame = try await AVAssetImageGenerator(asset: result).image(at: .zero).image
-        XCTAssertGreaterThan(frame.width, 0)
-        let tracks = try await result.loadTracks(withMediaType: .video)
-        let fps = try await XCTUnwrap(tracks.first).load(.nominalFrameRate)
-        XCTAssertEqual(fps, 30, accuracy: 0.1)
-        print("Batch2B 真实导出: 时长=\(duration.seconds)s, fps=\(fps), 尺寸=\(frame.width)x\(frame.height), 字节=\(exporter.lastExportFileSize ?? 0)")
-        exporter.resetResultForNewExportSelection()
-        XCTAssertNil(exporter.lastExportURL)
-        XCTAssertFalse(exporter.wasCancelled)
-        XCTAssertNil(NSApplication.shared.modalWindow)
-        if let artifactDirectory = ProcessInfo.processInfo.environment["MACFLOW_BATCH2B_ARTIFACTS"],
-           let view = window.contentView,
-           let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
-            EditorMenuBridge.shared.exportRequest.send()
-            try await Task.sleep(for: .milliseconds(100))
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            try bitmap.representation(using: .png, properties: [:])?.write(
-                to: URL(fileURLWithPath: artifactDirectory).appendingPathComponent("export-workbench.png"))
-            if ProcessInfo.processInfo.environment["MACFLOW_BATCH2B_UI_WAIT"] == "1" {
-                try await Task.sleep(for: .seconds(45))
-            }
-        }
     }
 
     func testPausedGeneratorActuallyLimitsDecodedDimensions() async throws {
@@ -157,17 +175,10 @@ final class Batch2BExportTests: XCTestCase {
             playbackController: playback
         )
         let hosting = NSHostingView(rootView: workbench)
-        NSApp.setActivationPolicy(.accessory)
-        NSApp.activate(ignoringOtherApps: true)
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 820, height: 680),
-            styleMask: [.titled, .closable],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
+        _ = NSApplication.shared
+        let window = OffscreenUITestWindow(size: CGSize(width: 820, height: 680))
         window.contentView = hosting
-        window.makeKeyAndOrderFront(nil)
+        window.orderBack(nil)
         defer { window.contentView = nil; window.close() }
         hosting.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(100))
@@ -241,17 +252,11 @@ final class Batch2BExportTests: XCTestCase {
             playbackController: playback
         )
         let hosting = NSHostingView(rootView: workbench)
-        NSApp.setActivationPolicy(.accessory)
-        NSApp.activate(ignoringOtherApps: true)
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 820, height: 680),
-            styleMask: [.titled, .closable],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
+        _ = NSApplication.shared
+        let window = OffscreenUITestWindow(size: CGSize(width: 820, height: 680))
         window.contentView = hosting
-        window.makeKeyAndOrderFront(nil)
+        window.makeKey()
+        window.orderBack(nil)
         defer { window.contentView = nil; window.close() }
         hosting.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(100))

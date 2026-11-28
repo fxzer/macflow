@@ -54,14 +54,16 @@ final class Batch3ExperienceTests: XCTestCase {
 
     func testAppearanceTransitionIncludesOrdinaryAndHistoryWindowsButExcludesSelectionOverlays() {
         _ = NSApplication.shared
-        let ordinary = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 120),
+        let ordinary = NSWindow(contentRect: CGRect(x: -10_000, y: -10_000, width: 200, height: 120),
                                 styleMask: [.titled], backing: .buffered, defer: false)
         let history = NSPanel(contentRect: ordinary.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         let selection = NSPanel(contentRect: ordinary.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         history.identifier = NSUserInterfaceItemIdentifier("macflow.project-history")
         for window in [ordinary, history, selection] {
             window.isReleasedWhenClosed = false
-            window.orderFrontRegardless()
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+            window.orderBack(nil)
         }
         defer { [ordinary, history, selection].forEach { $0.close() } }
         XCTAssertTrue(WindowAppearanceTransition.participates(ordinary))
@@ -73,9 +75,10 @@ final class Batch3ExperienceTests: XCTestCase {
 
     func testReducedWindowVisibilitySettlesImmediatelyAndInvalidatesOldRetirement() async {
         _ = NSApplication.shared
-        let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 100, height: 100),
+        let window = NSPanel(contentRect: CGRect(x: -10_000, y: -10_000, width: 100, height: 100),
                              styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.ignoresMouseEvents = true
         defer { window.close() }
         let transition = WindowVisibilityTransition()
         transition.present(window, reduceMotion: true)
