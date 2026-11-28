@@ -416,7 +416,10 @@
 "线性" = "Linear";
 "聚拢" = "Converge";
 "侧滑" = "Side Slide";
+"滑入" = "Slide";
 "轻 3D" = "Light 3D";
+"光学合焦" = "Optical Focus";
+"揭幕" = "Curtain Reveal";
 "屏幕" = "Screen";
 "黑曜石网格" = "Obsidian Grid";
 "工程白网格" = "Engineering White Grid";
@@ -1659,6 +1662,7 @@
 "切换当前片段麦克风" = "Toggle Clip Microphone";
 "调整背景模糊" = "Adjust Background Blur";
 "更换开场方式" = "Change Opening Style";
+"更换开场方向" = "Change Opening Direction";
 "调整开场节奏" = "Adjust Opening Timing";
 "调整开场总时长" = "Adjust Opening Duration";
 "调整开场元素间隔" = "Adjust Opening Element Interval";

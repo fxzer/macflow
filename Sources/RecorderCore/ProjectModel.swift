@@ -178,8 +178,41 @@ public enum OpeningSequencePreset: String, CaseIterable, Codable, Identifiable, 
     case converge = "聚拢"
     case sideSlide = "侧滑"
     case light3D = "轻 3D"
+    case focusIn = "光学合焦"
+    case curtainReveal = "揭幕"
 
     public var id: String { rawValue }
+
+    /// Keep persisted raw values stable while updating the visible name once
+    /// directional selection expands beyond horizontal sides.
+    public var displayTitle: String {
+        switch self {
+        case .sideSlide: "滑入"
+        case .converge, .light3D, .focusIn, .curtainReveal: rawValue
+        }
+    }
+}
+
+public enum OpeningDirection: String, CaseIterable, Codable, Identifiable, Sendable {
+    case center = "居中"
+    case top = "从上"
+    case bottom = "从下"
+    case left = "从左"
+    case right = "从右"
+
+    public var id: String { rawValue }
+
+    /// Normalized incoming travel vector in top-left canvas coordinates
+    /// (where negative Y is up and positive Y is down).
+    public var incomingVector: (x: Double, y: Double) {
+        switch self {
+        case .center: (0, 0)
+        case .top: (0, -1)
+        case .bottom: (0, 1)
+        case .left: (-1, 0)
+        case .right: (1, 0)
+        }
+    }
 }
 
 public enum OpeningSequenceElement: String, CaseIterable, Codable, Identifiable, Sendable {
@@ -199,6 +232,7 @@ public struct OpeningSequence: Codable, Equatable, Sendable {
 
     public var isEnabled: Bool
     public var preset: OpeningSequencePreset
+    public var direction: OpeningDirection
     public var motionCurve: ElementMotionCurve
     public var duration: TimeInterval
     public var stagger: TimeInterval
@@ -208,6 +242,7 @@ public struct OpeningSequence: Codable, Equatable, Sendable {
     public init(
         isEnabled: Bool = false,
         preset: OpeningSequencePreset = .light3D,
+        direction: OpeningDirection = .bottom,
         motionCurve: ElementMotionCurve = .swift,
         duration: TimeInterval = 2.2,
         stagger: TimeInterval = 0.16,
@@ -216,6 +251,7 @@ public struct OpeningSequence: Codable, Equatable, Sendable {
     ) {
         self.isEnabled = isEnabled
         self.preset = preset
+        self.direction = direction
         self.motionCurve = motionCurve
         self.duration = min(max(duration.isFinite ? duration : 2.2, 0.4), 8)
         self.stagger = min(max(stagger.isFinite ? stagger : 0.16, 0), 1.2)
@@ -262,6 +298,7 @@ public struct OpeningSequence: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case isEnabled
         case preset
+        case direction
         case motionCurve
         case duration
         case stagger
@@ -275,6 +312,10 @@ public struct OpeningSequence: Codable, Equatable, Sendable {
             isEnabled: try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false,
             preset: try container.decodeIfPresent(OpeningSequencePreset.self, forKey: .preset)
                 ?? .light3D,
+            // Legacy projects authored before direction selection existed
+            // always entered from the left edge.
+            direction: try container.decodeIfPresent(OpeningDirection.self, forKey: .direction)
+                ?? .left,
             motionCurve: try container.decodeIfPresent(
                 ElementMotionCurve.self,
                 forKey: .motionCurve

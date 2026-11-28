@@ -126,11 +126,13 @@ enum EditorStylePresetStore {
         defaults.data(forKey: lastUsedKey) != nil
     }
 
-    /// Implicit "last used" inheritance remains source-safe. Crop travels only
-    /// through an explicitly chosen scene preset, including an explicit default.
+    /// Implicit "last used" inheritance remains source-safe and keeps the
+    /// opening animation disabled by default unless an explicit scene preset
+    /// requests otherwise.
     static func rememberLastUsedStyle(from project: RecorderProject) {
         var snapshot = EditorStylePreset(name: "上次使用", project: project)
         snapshot.formatVersion = 1
+        snapshot.opening?.isEnabled = false
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
         defaults.set(data, forKey: lastUsedKey)
     }
@@ -143,8 +145,9 @@ enum EditorStylePresetStore {
             )
         }
         guard let data = defaults.data(forKey: lastUsedKey),
-              let snapshot = try? JSONDecoder().decode(EditorStylePreset.self, from: data)
+              var snapshot = try? JSONDecoder().decode(EditorStylePreset.self, from: data)
         else { return project }
+        snapshot.opening?.isEnabled = false
         return snapshot.applying(to: project)
     }
 }

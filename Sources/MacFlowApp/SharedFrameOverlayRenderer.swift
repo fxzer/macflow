@@ -148,6 +148,15 @@ enum SharedFrameOverlayRenderer {
                     y: center.y
                 ))
         }
+        if scene.openingBlurRadius > 0.01 || scene.openingReveal != nil {
+            card = SharedFrameRenderer.applyingOpeningTreatment(
+                card,
+                blurRadius: scene.openingBlurRadius,
+                reveal: scene.openingReveal,
+                revealBounds: card.extent,
+                canvasRect: canvasRect
+            )
+        }
         if scene.opacity < 0.999 {
             card = card.applyingFilter(
                 "CIColorMatrix",

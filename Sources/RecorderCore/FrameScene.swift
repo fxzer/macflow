@@ -206,6 +206,17 @@ public struct FrameMosaicScene: Equatable, Sendable {
     }
 }
 
+/// Soft-feathered mask wipe state evaluated during an opening curtain reveal.
+public struct FrameOpeningReveal: Equatable, Sendable {
+    public var progress: Double
+    public var direction: OpeningDirection
+
+    public init(progress: Double = 1, direction: OpeningDirection = .center) {
+        self.progress = min(max(progress.isFinite ? progress : 1, 0), 1)
+        self.direction = direction
+    }
+}
+
 public struct FrameScreenScene: Equatable, Sendable {
     public var sourceCrop: NormalizedCrop
     public var fittedRect: CompositionRect
@@ -221,6 +232,8 @@ public struct FrameScreenScene: Equatable, Sendable {
     public var mosaics: [FrameMosaicScene]
     public var focusEffect: FrameFocusScene?
     public var opacity: Double
+    public var openingBlurRadius: Double
+    public var openingReveal: FrameOpeningReveal?
 
     public var projectionRect: CompositionRect {
         decoration.projectionRect ?? finalRect
@@ -240,7 +253,9 @@ public struct FrameScreenScene: Equatable, Sendable {
         decoration: FrameScreenDecoration = .none,
         mosaics: [FrameMosaicScene] = [],
         focusEffect: FrameFocusScene? = nil,
-        opacity: Double = 1
+        opacity: Double = 1,
+        openingBlurRadius: Double = 0,
+        openingReveal: FrameOpeningReveal? = nil
     ) {
         self.sourceCrop = sourceCrop.clamped()
         self.fittedRect = fittedRect
@@ -256,6 +271,8 @@ public struct FrameScreenScene: Equatable, Sendable {
         self.mosaics = mosaics
         self.focusEffect = focusEffect
         self.opacity = min(max(opacity, 0), 1)
+        self.openingBlurRadius = openingBlurRadius.isFinite ? max(openingBlurRadius, 0) : 0
+        self.openingReveal = openingReveal
     }
 }
 
@@ -268,6 +285,8 @@ public struct FrameCameraScene: Equatable, Sendable {
     public var shadow: FrameShadow?
     public var opacity: Double
     public var isMirrored: Bool
+    public var openingBlurRadius: Double
+    public var openingReveal: FrameOpeningReveal?
 
     public init(
         rect: CompositionRect,
@@ -277,7 +296,9 @@ public struct FrameCameraScene: Equatable, Sendable {
         borderColor: HexColor = .white,
         shadow: FrameShadow?,
         opacity: Double,
-        isMirrored: Bool
+        isMirrored: Bool,
+        openingBlurRadius: Double = 0,
+        openingReveal: FrameOpeningReveal? = nil
     ) {
         self.rect = rect
         self.contentFill = contentFill
@@ -287,6 +308,8 @@ public struct FrameCameraScene: Equatable, Sendable {
         self.shadow = shadow
         self.opacity = min(max(opacity, 0), 1)
         self.isMirrored = isMirrored
+        self.openingBlurRadius = openingBlurRadius.isFinite ? max(openingBlurRadius, 0) : 0
+        self.openingReveal = openingReveal
     }
 }
 
@@ -373,6 +396,8 @@ public struct FrameStickerScene: Equatable, Sendable {
     /// backdrop so two partially visible images cannot expose the recording.
     public var transitionProgress: Double
     public var layerIndex: Int
+    public var openingBlurRadius: Double = 0
+    public var openingReveal: FrameOpeningReveal? = nil
 }
 
 public enum FrameLayerRole: String, Equatable, Sendable {
@@ -616,7 +641,8 @@ public enum FrameSceneEvaluator {
             activeElements: availableOpeningElements,
             at: sampleTime,
             canvasWidth: width,
-            canvasHeight: height
+            canvasHeight: height,
+            styleScale: styleScale
         )
         var screenGeometry = geometry.screen
         screenGeometry.finalRect = openingRect(
@@ -627,10 +653,19 @@ public enum FrameSceneEvaluator {
         screenGeometry.finalBorderWidth *= screenOpening.scale
         screenGeometry.rotationX += screenOpening.rotationX
         screenGeometry.rotationY += screenOpening.rotationY
+        screenGeometry.rotationZ += screenOpening.rotationZ
         screenGeometry.perspective = min(
             max(screenGeometry.perspective + screenOpening.perspective, 0),
             2
         )
+        if let openingAnchor = screenOpening.projectionAnchor,
+           screenOpening.remaining > 0.000_1 {
+            let t = screenOpening.remaining
+            screenGeometry.projectionAnchor = NormalizedPoint(
+                x: openingAnchor.x * t + screenGeometry.projectionAnchor.x * (1 - t),
+                y: openingAnchor.y * t + screenGeometry.projectionAnchor.y * (1 - t)
+            )
+        }
         let usesNoBackground = project.canvas.usesNoBackground
         let screenShadow: FrameShadow? = (!usesNoBackground && project.canvas.shadowStrength > 0)
             ? FrameShadow(
@@ -711,7 +746,9 @@ public enum FrameSceneEvaluator {
                 zoomFocus: geometry.screen.zoom.focus, crop: project.canvas.crop,
                 pointer: pointer.position, time: sampleTime, motion: project.motion
             ),
-            opacity: screenOpening.opacity
+            opacity: screenOpening.opacity,
+            openingBlurRadius: screenOpening.blurRadius,
+            openingReveal: screenOpening.reveal
         )
         let camera = geometry.camera.map { evaluation in
             let opening = openingSample(
@@ -720,7 +757,8 @@ public enum FrameSceneEvaluator {
                 activeElements: availableOpeningElements,
                 at: sampleTime,
                 canvasWidth: width,
-                canvasHeight: height
+                canvasHeight: height,
+                styleScale: styleScale
             )
             let openingCameraRect = openingRect(evaluation.rect, sample: opening)
             return FrameCameraScene(
@@ -752,7 +790,9 @@ public enum FrameSceneEvaluator {
                     )
                     : nil,
                 opacity: project.camera.isHidden ? 0 : evaluation.opacity * opening.opacity,
-                isMirrored: project.camera.isMirrored
+                isMirrored: project.camera.isMirrored,
+                openingBlurRadius: opening.blurRadius,
+                openingReveal: opening.reveal
             )
         }
         let cursor = cursorScene(
@@ -776,7 +816,8 @@ public enum FrameSceneEvaluator {
             activeElements: availableOpeningElements,
             at: sampleTime,
             canvasWidth: width,
-            canvasHeight: height
+            canvasHeight: height,
+            styleScale: styleScale
         )
         stickers = stickers.map { scene in
             var result = scene
@@ -786,6 +827,8 @@ public enum FrameSceneEvaluator {
             )
             result.scale *= stickerOpening.scale
             result.opacity *= stickerOpening.opacity
+            result.openingBlurRadius = max(result.openingBlurRadius, stickerOpening.blurRadius)
+            result.openingReveal = stickerOpening.reveal ?? result.openingReveal
             return result
         }
         var order: [FrameLayerRole] = [.background, .screen]
@@ -921,7 +964,11 @@ public enum FrameSceneEvaluator {
         var offset: CompositionPoint
         var rotationX: Double
         var rotationY: Double
+        var rotationZ: Double
         var perspective: Double
+        var projectionAnchor: NormalizedPoint?
+        var blurRadius: Double
+        var reveal: FrameOpeningReveal?
         var remaining: Double
 
         static let identity = OpeningSample(
@@ -930,7 +977,11 @@ public enum FrameSceneEvaluator {
             offset: CompositionPoint(x: 0, y: 0),
             rotationX: 0,
             rotationY: 0,
+            rotationZ: 0,
             perspective: 0,
+            projectionAnchor: nil,
+            blurRadius: 0,
+            reveal: nil,
             remaining: 0
         )
     }
@@ -941,7 +992,8 @@ public enum FrameSceneEvaluator {
         activeElements: [OpeningSequenceElement],
         at time: TimeInterval,
         canvasWidth: Double,
-        canvasHeight: Double
+        canvasHeight: Double,
+        styleScale: Double
     ) -> OpeningSample {
         guard sequence.isEnabled,
               time < sequence.duration,
@@ -960,79 +1012,167 @@ public enum FrameSceneEvaluator {
         let start = effectiveStagger * Double(index)
         let linear = min(max((time - start) / itemDuration, 0), 1)
         let eased = ElementMotionEvaluator.progress(linear, curve: sequence.motionCurve)
+        let opacityRamp: Double = switch sequence.preset {
+        case .curtainReveal: 2.8
+        case .focusIn: 2.2
+        case .converge, .sideSlide, .light3D: 1.65
+        }
         let opacity = ElementMotionEvaluator.progress(
-            min(linear * 1.65, 1),
+            min(linear * opacityRamp, 1),
             curve: sequence.motionCurve
         )
         let remaining = 1 - eased
-        // Translation settles quickly enough to feel responsive, while a 3D
-        // pose needs to remain visible after the card enters the canvas. The
-        // former shared quartic falloff reduced tilt to almost zero before the
-        // first useful on-canvas frame.
         let rotationRemaining = pow(1 - linear, 1.5)
         let overshoot = 1 + 1.35 * pow(linear - 1, 3) + 0.35 * pow(linear - 1, 2)
+        let dir = sequence.direction.incomingVector
+        let isCentered = sequence.direction == .center
+
         let scaleStart: Double
         let initialOffset: CompositionPoint
-        let rotationX: Double
-        let rotationY: Double
-        let perspective: Double
+        var rotationX: Double = 0
+        var rotationY: Double = 0
+        var rotationZ: Double = 0
+        var perspective: Double = 0
+        var projectionAnchor: NormalizedPoint?
+        var blurRadius: Double = 0
+        var reveal: FrameOpeningReveal?
+
         switch (sequence.preset, element) {
         case (.converge, .screen):
-            scaleStart = 0.72
-            initialOffset = CompositionPoint(x: -canvasWidth * 1.05, y: -canvasHeight * 0.62)
-            rotationX = 0
-            rotationY = 0
-            perspective = 0
+            scaleStart = isCentered ? 0.74 : 0.76
+            initialOffset = CompositionPoint(
+                x: dir.x * canvasWidth * 1.05,
+                y: dir.y * canvasHeight * 1.05
+            )
         case (.converge, .camera):
-            scaleStart = 0.58
-            initialOffset = CompositionPoint(x: canvasWidth * 1.12, y: canvasHeight * 0.72)
-            rotationX = 0
-            rotationY = 0
-            perspective = 0
+            scaleStart = 0.60
+            initialOffset = CompositionPoint(
+                x: -dir.x * canvasWidth * 1.08,
+                y: -dir.y * canvasHeight * 1.08
+            )
         case (.converge, .stickers):
-            scaleStart = 0.62
-            initialOffset = CompositionPoint(x: -canvasWidth * 1.30, y: -canvasHeight * 0.70)
-            rotationX = 0
-            rotationY = 0
-            perspective = 0
+            scaleStart = isCentered ? 0.66 : 0.68
+            initialOffset = CompositionPoint(
+                x: dir.x * canvasWidth * 1.25,
+                y: dir.y * canvasHeight * 1.25
+            )
+
         case (.sideSlide, .screen):
-            scaleStart = 0.94
-            initialOffset = CompositionPoint(x: -canvasWidth * 1.12, y: 0)
-            rotationX = 0
-            rotationY = 0
-            perspective = 0
+            scaleStart = isCentered ? 0.88 : 0.94
+            initialOffset = isCentered
+                ? CompositionPoint(x: 0, y: canvasHeight * 0.08)
+                : CompositionPoint(x: dir.x * canvasWidth * 1.10, y: dir.y * canvasHeight * 1.10)
         case (.sideSlide, .camera):
-            scaleStart = 0.88
-            initialOffset = CompositionPoint(x: canvasWidth * 1.15, y: 0)
-            rotationX = 0
-            rotationY = 0
-            perspective = 0
+            scaleStart = isCentered ? 0.84 : 0.90
+            initialOffset = isCentered
+                ? CompositionPoint(x: 0, y: canvasHeight * 0.10)
+                : CompositionPoint(x: dir.x * canvasWidth * 1.14, y: dir.y * canvasHeight * 1.14)
         case (.sideSlide, .stickers):
-            scaleStart = 0.9
-            initialOffset = CompositionPoint(x: -canvasWidth * 1.35, y: 0)
-            rotationX = 0
-            rotationY = 0
-            perspective = 0
+            scaleStart = isCentered ? 0.86 : 0.90
+            initialOffset = isCentered
+                ? CompositionPoint(x: 0, y: -canvasHeight * 0.08)
+                : CompositionPoint(x: dir.x * canvasWidth * 1.28, y: dir.y * canvasHeight * 1.28)
+
         case (.light3D, .screen):
-            scaleStart = 0.80
-            initialOffset = CompositionPoint(x: -canvasWidth * 1.05, y: canvasHeight * 0.08)
-            rotationX = 9 * rotationRemaining
-            rotationY = -22 * rotationRemaining
-            perspective = 0.72 * rotationRemaining
+            perspective = 0.82 * rotationRemaining
+            switch sequence.direction {
+            case .center:
+                scaleStart = 0.84
+                initialOffset = CompositionPoint(x: 0, y: canvasHeight * 0.05)
+                rotationX = 28 * rotationRemaining
+                rotationY = -8 * rotationRemaining
+                projectionAnchor = NormalizedPoint(x: 0.5, y: 0.85)
+            case .bottom:
+                scaleStart = 0.86
+                initialOffset = CompositionPoint(x: 0, y: canvasHeight * 0.36)
+                rotationX = 34 * rotationRemaining
+                projectionAnchor = NormalizedPoint(x: 0.5, y: 0.88)
+            case .top:
+                scaleStart = 0.86
+                initialOffset = CompositionPoint(x: 0, y: -canvasHeight * 0.36)
+                rotationX = -34 * rotationRemaining
+                projectionAnchor = NormalizedPoint(x: 0.5, y: 0.12)
+            case .left:
+                scaleStart = 0.86
+                initialOffset = CompositionPoint(x: -canvasWidth * 0.34, y: canvasHeight * 0.04)
+                rotationX = 8 * rotationRemaining
+                rotationY = -28 * rotationRemaining
+                rotationZ = -4 * rotationRemaining
+                projectionAnchor = NormalizedPoint(x: 0.15, y: 0.5)
+            case .right:
+                scaleStart = 0.86
+                initialOffset = CompositionPoint(x: canvasWidth * 0.34, y: canvasHeight * 0.04)
+                rotationX = 8 * rotationRemaining
+                rotationY = 28 * rotationRemaining
+                rotationZ = 4 * rotationRemaining
+                projectionAnchor = NormalizedPoint(x: 0.85, y: 0.5)
+            }
         case (.light3D, .camera):
-            scaleStart = 0.72
-            initialOffset = CompositionPoint(x: canvasWidth * 1.10, y: canvasHeight * 0.16)
-            rotationX = 0
-            rotationY = 0
-            perspective = 0
+            scaleStart = isCentered ? 0.72 : 0.76
+            initialOffset = isCentered
+                ? CompositionPoint(x: 0, y: canvasHeight * 0.06)
+                : CompositionPoint(x: dir.x * canvasWidth * 0.38, y: dir.y * canvasHeight * 0.38)
         case (.light3D, .stickers):
-            scaleStart = 0.76
-            initialOffset = CompositionPoint(x: -canvasWidth * 1.30, y: -canvasHeight * 0.12)
-            rotationX = 0
-            rotationY = 0
-            perspective = 0
+            scaleStart = isCentered ? 0.76 : 0.80
+            initialOffset = isCentered
+                ? CompositionPoint(x: 0, y: -canvasHeight * 0.05)
+                : CompositionPoint(x: dir.x * canvasWidth * 0.42, y: dir.y * canvasHeight * 0.42)
+
+        case (.focusIn, .screen):
+            scaleStart = isCentered ? 1.10 : 1.08
+            blurRadius = 18 * styleScale * remaining
+            initialOffset = CompositionPoint(
+                x: dir.x * canvasWidth * 0.12,
+                y: dir.y * canvasHeight * 0.12
+            )
+        case (.focusIn, .camera):
+            scaleStart = 1.14
+            blurRadius = 15 * styleScale * remaining
+            initialOffset = CompositionPoint(
+                x: dir.x * canvasWidth * 0.10,
+                y: dir.y * canvasHeight * 0.10
+            )
+        case (.focusIn, .stickers):
+            scaleStart = 1.14
+            blurRadius = 14 * styleScale * remaining
+            initialOffset = CompositionPoint(
+                x: dir.x * canvasWidth * 0.12,
+                y: dir.y * canvasHeight * 0.12
+            )
+
+        case (.curtainReveal, .screen):
+            scaleStart = 0.96
+            initialOffset = CompositionPoint(
+                x: dir.x * canvasWidth * 0.06,
+                y: dir.y * canvasHeight * 0.06
+            )
+            if eased < 0.999 {
+                reveal = FrameOpeningReveal(progress: eased, direction: sequence.direction)
+            }
+        case (.curtainReveal, .camera):
+            scaleStart = 0.94
+            initialOffset = CompositionPoint(
+                x: dir.x * canvasWidth * 0.08,
+                y: dir.y * canvasHeight * 0.08
+            )
+            if eased < 0.999 {
+                reveal = FrameOpeningReveal(progress: eased, direction: sequence.direction)
+            }
+        case (.curtainReveal, .stickers):
+            scaleStart = 0.94
+            initialOffset = CompositionPoint(
+                x: dir.x * canvasWidth * 0.08,
+                y: dir.y * canvasHeight * 0.08
+            )
+            if eased < 0.999 {
+                reveal = FrameOpeningReveal(progress: eased, direction: sequence.direction)
+            }
         }
-        let settledScale = min(max(overshoot, 0), 1.04)
+
+        let settledScale: Double = switch sequence.preset {
+        case .focusIn, .curtainReveal: 1.0
+        case .converge, .sideSlide, .light3D: min(max(overshoot, 0), 1.04)
+        }
         return OpeningSample(
             opacity: opacity,
             scale: scaleStart + (settledScale - scaleStart) * eased,
@@ -1042,7 +1182,11 @@ public enum FrameSceneEvaluator {
             ),
             rotationX: rotationX,
             rotationY: rotationY,
+            rotationZ: rotationZ,
             perspective: perspective,
+            projectionAnchor: projectionAnchor,
+            blurRadius: blurRadius,
+            reveal: reveal,
             remaining: remaining
         )
     }

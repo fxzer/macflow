@@ -162,12 +162,24 @@ enum SharedFrameRenderer {
                 guard screenVisibility > 0.001 else { continue }
                 guard let cursorScene = scene.cursor,
                       let cursorImage = resources.cursor else { continue }
-                let cursorLayer = SharedFrameCursorRenderer.render(
+                var cursorLayer = SharedFrameCursorRenderer.render(
                     source: cursorImage,
                     scene: cursorScene,
                     over: transparent,
                     canvasRect: canvasRect
                 )
+                if scene.screen.openingBlurRadius > 0.01 || scene.screen.openingReveal != nil {
+                    cursorLayer = applyingOpeningTreatment(
+                        cursorLayer,
+                        blurRadius: scene.screen.openingBlurRadius,
+                        reveal: scene.screen.openingReveal,
+                        revealBounds: coreImageRect(
+                            from: scene.screen.projectionRect,
+                            canvasHeight: canvasRect.height
+                        ),
+                        canvasRect: canvasRect
+                    )
+                }
                 result = applyingOpacity(
                     cursorLayer,
                     screenVisibility
@@ -866,6 +878,15 @@ enum SharedFrameRenderer {
             )
             screenLayer = projectedLayer.composited(over: shadowLayer)
         }
+        if scene.openingBlurRadius > 0.01 || scene.openingReveal != nil {
+            screenLayer = applyingOpeningTreatment(
+                screenLayer,
+                blurRadius: scene.openingBlurRadius,
+                reveal: scene.openingReveal,
+                revealBounds: projectionRect,
+                canvasRect: canvasRect
+            )
+        }
         // Do not expand a small opening card back into a transparent 5K
         // image before the caller applies its entrance opacity. Projection,
         // attached decoration and the complete Gaussian support are retained
@@ -1267,6 +1288,15 @@ enum SharedFrameRenderer {
             ]
         ).cropped(to: contentRect)
         cameraLayer = clipped.composited(over: cameraLayer)
+        if scene.openingBlurRadius > 0.01 || scene.openingReveal != nil {
+            cameraLayer = applyingOpeningTreatment(
+                cameraLayer,
+                blurRadius: scene.openingBlurRadius,
+                reveal: scene.openingReveal,
+                revealBounds: borderOuterRect,
+                canvasRect: canvasRect
+            )
+        }
         let visibleLayer = scene.opacity >= 0.999
             ? cameraLayer
             : cameraLayer.applyingFilter(
@@ -1276,6 +1306,125 @@ enum SharedFrameRenderer {
                 ]
             )
         return visibleLayer.composited(over: background).cropped(to: canvasRect)
+    }
+
+    nonisolated static func applyingOpeningTreatment(
+        _ image: CIImage,
+        blurRadius: Double,
+        reveal: FrameOpeningReveal?,
+        revealBounds: CGRect,
+        canvasRect: CGRect
+    ) -> CIImage {
+        var result = image
+        if let reveal {
+            result = applyingOpeningReveal(
+                result,
+                reveal: reveal,
+                bounds: revealBounds,
+                canvasRect: canvasRect
+            )
+        }
+        if blurRadius > 0.01, !result.extent.isEmpty, !result.extent.isNull {
+            let radius = CGFloat(blurRadius)
+            let margin = ceil(radius * 3)
+            let blurBounds = result.extent
+                .insetBy(dx: -margin, dy: -margin)
+                .intersection(canvasRect)
+            if !blurBounds.isEmpty, !blurBounds.isNull {
+                result = SharedGaussianBlur.apply(
+                    result,
+                    radius: radius,
+                    bounds: blurBounds,
+                    clampsEdges: false
+                )
+            }
+        }
+        return result
+    }
+
+    private nonisolated static func applyingOpeningReveal(
+        _ image: CIImage,
+        reveal: FrameOpeningReveal,
+        bounds: CGRect,
+        canvasRect: CGRect
+    ) -> CIImage {
+        let targetExtent = image.extent.intersection(canvasRect)
+        guard !targetExtent.isEmpty, !targetExtent.isNull,
+              !bounds.isEmpty, !bounds.isNull else {
+            return image
+        }
+        if reveal.progress >= 0.999 { return image }
+        if reveal.progress <= 0.001 {
+            return CIImage(color: .clear).cropped(to: .zero)
+        }
+        let maskImage: CIImage?
+        switch reveal.direction {
+        case .center:
+            let center = CGPoint(x: bounds.midX, y: bounds.midY)
+            let maxRadius = hypot(bounds.width / 2, bounds.height / 2)
+            let feather = max(maxRadius * 0.24, 14)
+            let outer = (maxRadius + feather) * CGFloat(reveal.progress)
+            let inner = max(outer - feather, 0)
+            maskImage = CIFilter(
+                name: "CIRadialGradient",
+                parameters: [
+                    "inputCenter": CIVector(x: center.x, y: center.y),
+                    "inputRadius0": inner,
+                    "inputRadius1": max(outer, inner + 0.001),
+                    "inputColor0": CIColor.white,
+                    "inputColor1": CIColor.black,
+                ]
+            )?.outputImage?.cropped(to: targetExtent)
+        case .left, .right, .top, .bottom:
+            let start: CGPoint
+            let axis: CGPoint
+            let length: CGFloat
+            switch reveal.direction {
+            case .left:
+                start = CGPoint(x: bounds.minX, y: bounds.midY)
+                axis = CGPoint(x: 1, y: 0)
+                length = bounds.width
+            case .right:
+                start = CGPoint(x: bounds.maxX, y: bounds.midY)
+                axis = CGPoint(x: -1, y: 0)
+                length = bounds.width
+            case .top:
+                // Core Image Y grows upward, so top-down enters from maxY.
+                start = CGPoint(x: bounds.midX, y: bounds.maxY)
+                axis = CGPoint(x: 0, y: -1)
+                length = bounds.height
+            case .bottom:
+                start = CGPoint(x: bounds.midX, y: bounds.minY)
+                axis = CGPoint(x: 0, y: 1)
+                length = bounds.height
+            case .center:
+                start = .zero
+                axis = .zero
+                length = 0
+            }
+            let feather = max(length * 0.18, 14)
+            let advance = (length + feather) * CGFloat(reveal.progress) - feather
+            let p0 = CGPoint(x: start.x + axis.x * advance, y: start.y + axis.y * advance)
+            let p1 = CGPoint(x: p0.x + axis.x * feather, y: p0.y + axis.y * feather)
+            maskImage = CIFilter(
+                name: "CILinearGradient",
+                parameters: [
+                    "inputPoint0": CIVector(x: p0.x, y: p0.y),
+                    "inputPoint1": CIVector(x: p1.x, y: p1.y),
+                    "inputColor0": CIColor.white,
+                    "inputColor1": CIColor.black,
+                ]
+            )?.outputImage?.cropped(to: targetExtent)
+        }
+        guard let maskImage else { return image }
+        let transparent = CIImage(color: .clear).cropped(to: targetExtent)
+        return image.applyingFilter(
+            "CIBlendWithMask",
+            parameters: [
+                kCIInputBackgroundImageKey: transparent,
+                kCIInputMaskImageKey: maskImage,
+            ]
+        ).cropped(to: targetExtent)
     }
 
     /// Converts the track-authored, top-left visible aperture into the actual

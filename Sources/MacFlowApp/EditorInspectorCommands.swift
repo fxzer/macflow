@@ -230,14 +230,6 @@ extension EditorInspectorView {
             )
         )
     }
-
-    var cropSizeText: String {
-        let crop = cropDraft.clamped()
-        return "\(max(Int((crop.width * sourcePixelSize.width).rounded()), 1)) × "
-            + "\(max(Int((crop.height * sourcePixelSize.height).rounded()), 1))"
-    }
-
-
 }
 
 /// 用户保存的摄像头+录屏组合布局预设（存 UserDefaults，按名称去重）。

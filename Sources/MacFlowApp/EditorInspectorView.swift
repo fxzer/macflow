@@ -495,7 +495,7 @@ struct EditorInspectorView: View {
         )
         return EditorInspectorSection("全局开场", icon: "sparkles.rectangle.stack", showsTitle: false) {
             EditorOpeningStage(
-                sequence: sequence,
+                project: editorStore.previewProject,
                 screenImage: playbackController.pausedScreenImage,
                 elements: availableElements,
                 isPaused: playbackController.isPlaying,
@@ -513,15 +513,40 @@ struct EditorInspectorView: View {
 
             if sequence.isEnabled {
                 VStack(alignment: .leading, spacing: 14) {
+                Button {
+                    playbackController.seek(
+                        to: 0,
+                        pausing: true,
+                        resumeAfterCompletion: true
+                    )
+                } label: {
+                    EditorSymbolLabel("预览开场", systemImage: "play.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.editorQuiet)
+                .appButtonKeyboardFocus(in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous))
                 VStack(alignment: .leading, spacing: 7) {
                     Text("方式")
                         .font(EditorTypography.controlLabel)
                         .foregroundStyle(EditorTheme.primaryText)
                     EditorTileSelector(
                         options: OpeningSequencePreset.allCases,
-                        title: { appLocalized($0.rawValue) },
+                        title: { appLocalized($0.displayTitle) },
                         icon: openingPresetIcon,
                         selection: openingBinding(\.preset, actionName: "更换开场方式"),
+                        columnCount: 3
+                    )
+                }
+
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("方向")
+                        .font(EditorTypography.controlLabel)
+                        .foregroundStyle(EditorTheme.primaryText)
+                    EditorTileSelector(
+                        options: OpeningDirection.allCases,
+                        title: { appLocalized($0.rawValue) },
+                        icon: openingDirectionIcon,
+                        selection: openingBinding(\.direction, actionName: "更换开场方向"),
                         columnCount: 3
                     )
                 }
@@ -664,8 +689,20 @@ struct EditorInspectorView: View {
     func openingPresetIcon(_ preset: OpeningSequencePreset) -> String {
         switch preset {
         case .converge: "arrow.down.right.and.arrow.up.left"
-        case .sideSlide: "arrow.left.and.right"
+        case .sideSlide: "arrow.right.to.line"
         case .light3D: "cube.transparent"
+        case .focusIn: "camera.aperture"
+        case .curtainReveal: "rectangle.lefthalf.inset.filled"
+        }
+    }
+
+    func openingDirectionIcon(_ direction: OpeningDirection) -> String {
+        switch direction {
+        case .center: "circle.inset.filled"
+        case .top: "arrow.down"
+        case .bottom: "arrow.up"
+        case .left: "arrow.right"
+        case .right: "arrow.left"
         }
     }
 

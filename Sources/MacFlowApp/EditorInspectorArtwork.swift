@@ -113,10 +113,92 @@ func editorStageScreenSize(in stage: CGSize, image: NSImage?, widthFraction: CGF
 
 // MARK: - Opening
 
+struct EditorOpeningStageLayout: Equatable {
+    let screenCenter: CGPoint
+    let screenSize: CGSize
+    let screenCornerRadius: CGFloat
+    let cameraCenter: CGPoint
+    let cameraSize: CGFloat
+    let cameraCornerRadius: CGFloat
+    let stickerCenter: CGPoint
+
+    static func compute(
+        in stageSize: CGSize,
+        project: RecorderProject,
+        screenImage: NSImage?
+    ) -> Self {
+        let baseScreenSize = editorStageScreenSize(
+            in: stageSize,
+            image: screenImage,
+            widthFraction: 0.68,
+            heightLimit: 0.70
+        )
+        let scaleFactor = min(max(CGFloat(project.canvas.contentScale), 0.35), 1.25)
+        let screenSize = CGSize(
+            width: baseScreenSize.width * scaleFactor,
+            height: baseScreenSize.height * scaleFactor
+        )
+        let posX = project.canvas.contentPosition.x.isFinite
+            ? min(max(CGFloat(project.canvas.contentPosition.x), 0), 1)
+            : 0.5
+        let posY = project.canvas.contentPosition.y.isFinite
+            ? min(max(CGFloat(project.canvas.contentPosition.y), 0), 1)
+            : 0.5
+        let screenCenter = CGPoint(
+            x: stageSize.width / 2 + (posX - 0.5) * (stageSize.width - screenSize.width),
+            y: stageSize.height / 2 + (posY - 0.5) * (stageSize.height - screenSize.height)
+        )
+        let screenCornerRadius: CGFloat = if project.canvas.usesNoBackground {
+            0
+        } else {
+            min(
+                max(CGFloat(project.canvas.cornerRadius) * min(screenSize.width, screenSize.height) / 360, 2),
+                min(screenSize.width, screenSize.height) * 0.25
+            )
+        }
+
+        let cameraSize = min(max(stageSize.height * CGFloat(project.camera.size) * 0.85, 22), 50)
+        let camX = project.camera.position.x.isFinite
+            ? min(max(CGFloat(project.camera.position.x), 0), 1)
+            : 0.85
+        let camY = project.camera.position.y.isFinite
+            ? min(max(CGFloat(project.camera.position.y), 0), 1)
+            : 0.82
+        let camInset: CGFloat = 10
+        let cameraCenter = CGPoint(
+            x: camInset + cameraSize / 2 + camX * max(stageSize.width - cameraSize - camInset * 2, 0),
+            y: camInset + cameraSize / 2 + camY * max(stageSize.height - cameraSize - camInset * 2, 0)
+        )
+        let cameraCornerRadius = cameraSize * 0.5 * CGFloat(min(max(project.camera.roundness, 0), 1))
+
+        let firstSticker = project.timeline.stickerClips.first {
+            $0.timing.startTime <= 0.000_1 && $0.timing.endTime > 0.000_1
+        }
+        let stickerCenter: CGPoint = if let firstSticker {
+            CGPoint(
+                x: min(max(stageSize.width * CGFloat(firstSticker.position.x), 22), max(stageSize.width - 22, 22)),
+                y: min(max(stageSize.height * CGFloat(firstSticker.position.y), 20), max(stageSize.height - 20, 20))
+            )
+        } else {
+            CGPoint(x: stageSize.width * 0.2 + 4, y: stageSize.height * 0.24)
+        }
+
+        return Self(
+            screenCenter: screenCenter,
+            screenSize: screenSize,
+            screenCornerRadius: screenCornerRadius,
+            cameraCenter: cameraCenter,
+            cameraSize: cameraSize,
+            cameraCornerRadius: cameraCornerRadius,
+            stickerCenter: stickerCenter
+        )
+    }
+}
+
 /// The opening choreography, replayed on the stage with the project's own
-/// order, stagger, duration and curve. Disabled openings stand still.
+/// layout, order, stagger, duration and curve. Disabled openings stand still.
 struct EditorOpeningStage: View {
-    let sequence: OpeningSequence
+    let project: RecorderProject
     let screenImage: NSImage?
     let elements: [OpeningSequenceElement]
     var isPaused = false
@@ -124,6 +206,8 @@ struct EditorOpeningStage: View {
     @Environment(\.editorIsActive) private var isEditorActive
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var startDate = Date()
+
+    private var sequence: OpeningSequence { project.openingSequence }
 
     private var animates: Bool {
         sequence.isEnabled && isEditorActive && !reduceMotion && !isPaused
@@ -173,13 +257,21 @@ struct EditorOpeningStage: View {
             return ElementMotionPreview.progress((time - start) / elementDuration, curve: sequence.motionCurve)
         }
         return GeometryReader { proxy in
-            let size = proxy.size
-            let screenSize = editorStageScreenSize(in: size, image: screenImage, widthFraction: 0.66, heightLimit: 0.64)
+            let layout = EditorOpeningStageLayout.compute(
+                in: proxy.size,
+                project: project,
+                screenImage: screenImage
+            )
             ZStack {
-                EditorStageScreen(image: screenImage)
-                    .frame(width: screenSize.width, height: screenSize.height)
-                    .modifier(OpeningEntrance(progress: progress(.screen), preset: sequence.preset, side: -1))
-                    .position(x: size.width / 2, y: size.height * 0.54)
+                EditorStageScreen(image: screenImage, radius: layout.screenCornerRadius)
+                    .frame(width: layout.screenSize.width, height: layout.screenSize.height)
+                    .modifier(OpeningEntrance(
+                        progress: progress(.screen),
+                        preset: sequence.preset,
+                        direction: sequence.direction,
+                        element: .screen
+                    ))
+                    .position(layout.screenCenter)
 
                 if elements.contains(.stickers) {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -189,19 +281,33 @@ struct EditorOpeningStage: View {
                         .frame(width: 38, height: 30)
                         .rotationEffect(.degrees(-6))
                         .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
-                        .modifier(OpeningEntrance(progress: progress(.stickers), preset: sequence.preset, side: -1))
-                        .position(x: size.width * 0.2 + 4, y: size.height * 0.24)
+                        .modifier(OpeningEntrance(
+                            progress: progress(.stickers),
+                            preset: sequence.preset,
+                            direction: sequence.direction,
+                            element: .stickers
+                        ))
+                        .position(layout.stickerCenter)
                 }
 
                 if elements.contains(.camera) {
-                    Circle()
+                    let cameraShape = RoundedRectangle(
+                        cornerRadius: layout.cameraCornerRadius,
+                        style: .continuous
+                    )
+                    cameraShape
                         .fill(LinearGradient(colors: [Color(white: 0.85), Color(white: 0.62)], startPoint: .top, endPoint: .bottom))
-                        .overlay { AppLineIcon(kind: .person, size: 18).foregroundStyle(.white.opacity(0.9)) }
-                        .overlay { Circle().strokeBorder(.white, lineWidth: 2) }
-                        .frame(width: 42, height: 42)
+                        .overlay { AppLineIcon(kind: .person, size: max(layout.cameraSize * 0.42, 12)).foregroundStyle(.white.opacity(0.9)) }
+                        .overlay { cameraShape.strokeBorder(.white, lineWidth: 2) }
+                        .frame(width: layout.cameraSize, height: layout.cameraSize)
                         .shadow(color: .black.opacity(0.3), radius: 5, y: 2)
-                        .modifier(OpeningEntrance(progress: progress(.camera), preset: sequence.preset, side: 1))
-                        .position(x: size.width * 0.8, y: size.height * 0.72)
+                        .modifier(OpeningEntrance(
+                            progress: progress(.camera),
+                            preset: sequence.preset,
+                            direction: sequence.direction,
+                            element: .camera
+                        ))
+                        .position(layout.cameraCenter)
                 }
             }
         }
@@ -223,24 +329,126 @@ enum ElementMotionPreview {
 private struct OpeningEntrance: ViewModifier {
     let progress: Double
     let preset: OpeningSequencePreset
-    let side: CGFloat
+    let direction: OpeningDirection
+    let element: OpeningSequenceElement
 
     func body(content: Content) -> some View {
         let remaining = 1 - progress
+        let vector = direction.incomingVector
+        let isCentered = direction == .center
         switch preset {
         case .converge:
+            let sign: CGFloat = element == .camera ? -1 : 1
             content
-                .scaleEffect(0.78 + 0.22 * progress)
+                .offset(
+                    x: isCentered ? 0 : sign * CGFloat(vector.x) * 70 * remaining,
+                    y: isCentered ? 0 : sign * CGFloat(vector.y) * 52 * remaining
+                )
+                .scaleEffect(0.76 + 0.24 * progress)
                 .opacity(progress)
         case .sideSlide:
+            let fallbackY: CGFloat = element == .stickers ? -12 : 14
             content
-                .offset(x: side * 70 * remaining)
+                .offset(
+                    x: isCentered ? 0 : CGFloat(vector.x) * 76 * remaining,
+                    y: isCentered ? fallbackY * remaining : CGFloat(vector.y) * 56 * remaining
+                )
+                .scaleEffect((isCentered ? 0.88 : 0.94) + (isCentered ? 0.12 : 0.06) * progress)
                 .opacity(progress)
         case .light3D:
+            if element == .screen {
+                let pose = screen3DPose(remaining: remaining)
+                content
+                    .rotation3DEffect(
+                        .degrees(pose.angle),
+                        axis: pose.axis,
+                        perspective: 0.65
+                    )
+                    .offset(
+                        x: isCentered ? 0 : CGFloat(vector.x) * 32 * remaining,
+                        y: isCentered ? 8 * remaining : CGFloat(vector.y) * 28 * remaining
+                    )
+                    .scaleEffect(0.86 + 0.14 * progress)
+                    .opacity(progress)
+            } else {
+                let fallbackY: CGFloat = element == .stickers ? -8 : 10
+                content
+                    .offset(
+                        x: isCentered ? 0 : CGFloat(vector.x) * 36 * remaining,
+                        y: isCentered ? fallbackY * remaining : CGFloat(vector.y) * 28 * remaining
+                    )
+                    .scaleEffect(0.76 + 0.24 * progress)
+                    .opacity(progress)
+            }
+        case .focusIn:
             content
-                .rotation3DEffect(.degrees(32 * remaining), axis: (x: 1, y: side * 0.4, z: 0), perspective: 0.6)
-                .scaleEffect(0.9 + 0.1 * progress)
+                .blur(radius: 9 * remaining)
+                .scaleEffect(1 + 0.10 * remaining)
+                .offset(
+                    x: CGFloat(vector.x) * 16 * remaining,
+                    y: CGFloat(vector.y) * 12 * remaining
+                )
                 .opacity(progress)
+        case .curtainReveal:
+            content
+                .mask {
+                    revealMask
+                }
+                .scaleEffect(0.95 + 0.05 * progress)
+                .offset(
+                    x: CGFloat(vector.x) * 10 * remaining,
+                    y: CGFloat(vector.y) * 8 * remaining
+                )
+                .opacity(min(progress * 2.2, 1))
+        }
+    }
+
+    private func screen3DPose(remaining: Double) -> (angle: Double, axis: (x: CGFloat, y: CGFloat, z: CGFloat)) {
+        switch direction {
+        case .center: (28 * remaining, (1, -0.25, 0))
+        case .bottom: (34 * remaining, (1, 0, 0))
+        case .top: (-34 * remaining, (1, 0, 0))
+        case .left: (-28 * remaining, (0.2, 1, 0))
+        case .right: (28 * remaining, (0.2, 1, 0))
+        }
+    }
+
+    @ViewBuilder
+    private var revealMask: some View {
+        if progress >= 0.999 {
+            Color.white
+        } else if progress <= 0.001 {
+            Color.clear
+        } else if direction == .center {
+            GeometryReader { proxy in
+                let maxRadius = hypot(proxy.size.width / 2, proxy.size.height / 2)
+                let outer = maxRadius * 1.24 * progress
+                let inner = max(outer - maxRadius * 0.24, 0)
+                RadialGradient(
+                    colors: [.white, .clear],
+                    center: .center,
+                    startRadius: inner,
+                    endRadius: max(outer, inner + 0.5)
+                )
+            }
+        } else {
+            let points: (start: UnitPoint, end: UnitPoint) = switch direction {
+            case .left: (.leading, .trailing)
+            case .right: (.trailing, .leading)
+            case .top: (.top, .bottom)
+            case .bottom: (.bottom, .top)
+            case .center: (.center, .center)
+            }
+            let lead = min(max(progress * 1.22, 0), 1)
+            let trail = min(max(progress * 1.22 - 0.22, 0), lead)
+            LinearGradient(
+                stops: [
+                    .init(color: .white, location: trail),
+                    .init(color: .clear, location: lead),
+                ],
+                startPoint: points.start,
+                endPoint: points.end
+            )
         }
     }
 }
