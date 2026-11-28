@@ -620,15 +620,17 @@ enum SharedFrameRenderer {
         // rasterize zoomed output-space masks and chrome just to discard them.
         // These frame-local helpers preserve the exact 2D/fallback geometry,
         // but allocate only the surfaces actually consumed by that path.
+        // 设备样机采用真正平行的正圆倒角（R_in = R_out - bezel 同心圆），确保四角黑边与金属倒角在任意角度等宽。
+        let cornerStyle = screenCornerStyle(for: scene.decoration)
         var cachedContentMask: CIImage?
         func contentMask() -> CIImage {
             if let cachedContentMask { return cachedContentMask }
             let mask: CIImage = switch scene.decoration {
             case .none:
-                roundedMask(rect: finalRect, radius: scene.cornerRadius)
+                roundedMask(rect: finalRect, radius: scene.cornerRadius, style: cornerStyle)
             case let .chrome(chrome):
                 chrome.contentCornerRadius > 0
-                    ? roundedMask(rect: finalRect, radius: chrome.contentCornerRadius)
+                    ? roundedMask(rect: finalRect, radius: chrome.contentCornerRadius, style: cornerStyle)
                     : CIImage(color: .white).cropped(to: finalRect)
             }
             cachedContentMask = mask
@@ -641,7 +643,7 @@ enum SharedFrameRenderer {
             let mask: CIImage = switch scene.decoration {
             case .none: contentMask()
             case let .chrome(chrome):
-                roundedMask(rect: projectionRect, radius: chrome.outerCornerRadius)
+                roundedMask(rect: projectionRect, radius: chrome.outerCornerRadius, style: cornerStyle)
             }
             cachedProjectionMask = mask
             return mask
@@ -668,7 +670,8 @@ enum SharedFrameRenderer {
             )
             let borderMask = roundedMask(
                 rect: borderRect,
-                radius: projectionCornerRadius + scene.borderWidth
+                radius: projectionCornerRadius + scene.borderWidth,
+                style: cornerStyle
             )
             let border = coloredLayer(
                 color: CIColor(scene.borderColor, alpha: scene.borderOpacity),
@@ -854,7 +857,8 @@ enum SharedFrameRenderer {
                     sourceRect: projectionRect,
                     cornerRadius: projectionCornerRadius,
                     shadow: shadow,
-                    canvasRect: canvasRect
+                    canvasRect: canvasRect,
+                    cornerStyle: cornerStyle
                 )
             } else {
                 let unblurredShadow = alphaMask(projectedLayer)
@@ -1631,16 +1635,36 @@ enum SharedFrameRenderer {
             renderExtent: nativeProjectionRect,
             coordinateTransform: canvasToNative
         )
+        let chromeCornerStyle = screenCornerStyle(for: decoration)
         let nativeScaleX = hypot(canvasToNative.a, canvasToNative.b)
         let nativeScaleY = hypot(canvasToNative.c, canvasToNative.d)
         let nativeRadiusScale = max(min(nativeScaleX, nativeScaleY), 0.000_1)
+        let clippedNativeSource: CIImage
+        if chrome.contentCornerRadius > 0 {
+            let nativeContentMask = roundedMask(
+                rect: sourceExtent,
+                radius: chrome.contentCornerRadius * nativeRadiusScale,
+                style: chromeCornerStyle
+            )
+            let nativeClear = CIImage(color: .clear).cropped(to: sourceExtent)
+            clippedNativeSource = nativeSource.applyingFilter(
+                "CIBlendWithMask",
+                parameters: [
+                    kCIInputBackgroundImageKey: nativeClear,
+                    kCIInputMaskImageKey: nativeContentMask,
+                ]
+            )
+        } else {
+            clippedNativeSource = nativeSource
+        }
         let nativeMask = roundedMask(
             rect: nativeProjectionRect,
-            radius: projectionCornerRadius * nativeRadiusScale
+            radius: projectionCornerRadius * nativeRadiusScale,
+            style: chromeCornerStyle
         )
         let nativeTransparent = CIImage(color: .clear)
             .cropped(to: nativeProjectionRect)
-        var card = nativeSource
+        var card = clippedNativeSource
             .composited(over: nativeChrome)
             .applyingFilter(
                 "CIBlendWithMask",
@@ -2299,11 +2323,21 @@ enum SharedFrameRenderer {
         )
     }
 
+    private nonisolated static func screenCornerStyle(
+        for decoration: FrameScreenDecoration
+    ) -> RoundedCornerStyle {
+        if case let .chrome(chrome) = decoration, chrome.kind.isDevice {
+            return .circular
+        }
+        return .continuous
+    }
+
     private nonisolated static func roundedMask(
         rect: CGRect,
-        radius: CGFloat
+        radius: CGFloat,
+        style: RoundedCornerStyle = .continuous
     ) -> CIImage {
-        ContinuousCornerMask.mask(rect: rect, radius: radius)
+        ContinuousCornerMask.mask(rect: rect, radius: radius, style: style)
     }
 
     private nonisolated static func coloredLayer(

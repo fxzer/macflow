@@ -49,7 +49,7 @@ private extension ScreenFrameStyle {
         case .windowDark: "macOS 窗口·深色"
         case .browserLight: "浏览器·浅色"
         case .browserDark: "浏览器·深色"
-        case .devicePhone: "自适应设备框"
+        case .devicePhone: "设备边框"
         case .deviceTablet: "通用平板样机"
         case .devicePhonePortrait: "手机·竖屏"
         case .devicePhoneLandscape: "手机·横屏"

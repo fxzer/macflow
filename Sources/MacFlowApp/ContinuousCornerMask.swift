@@ -16,7 +16,8 @@ enum ContinuousCornerMask {
 
     nonisolated static func mask(
         rect: CGRect,
-        radius: CGFloat
+        radius: CGFloat,
+        style: RoundedCornerStyle = .continuous
     ) -> CIImage {
         guard rect.width > 0, rect.height > 0 else {
             return CIImage(color: .clear).cropped(to: rect)
@@ -29,7 +30,8 @@ enum ContinuousCornerMask {
         let height = Int(ceil(rect.height))
         // Fractional edges and radii affect coverage even when the backing
         // dimensions match. Never reuse a neighbouring animation frame's mask.
-        let cacheKey = "\(rect.width)x\(rect.height)@\(clampedRadius)" as NSString
+        let styleSuffix = style == .circular ? "|circular" : ""
+        let cacheKey = "\(rect.width)x\(rect.height)@\(clampedRadius)\(styleSuffix)" as NSString
 
         let baseMask: CIImage
         if let cached = cache.object(forKey: cacheKey) {
@@ -41,7 +43,7 @@ enum ContinuousCornerMask {
             if clampedRadius >= min(rect.width, rect.height) / 2 && abs(rect.width - rect.height) < 0.5 {
                 path = CGPath(ellipseIn: CGRect(x: 0, y: 0, width: rect.width, height: rect.height), transform: nil)
             } else {
-                path = RoundedRectangle(cornerRadius: clampedRadius, style: .continuous)
+                path = RoundedRectangle(cornerRadius: clampedRadius, style: style)
                     .path(in: CGRect(x: 0, y: 0, width: rect.width, height: rect.height))
                     .cgPath
             }

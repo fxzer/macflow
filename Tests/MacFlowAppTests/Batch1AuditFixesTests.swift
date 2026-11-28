@@ -77,7 +77,7 @@ final class Batch1AuditFixesTests: XCTestCase {
     }
 
     func testDeviceMockupKeepsContentCornerRadiusConcentricWithOuterFrame() throws {
-        XCTAssertEqual(ScreenFrameStyle.devicePhone.defaults.outerRadius - ScreenFrameStyle.devicePhone.defaults.contentRadius, 22, accuracy: 0.001)
+        XCTAssertEqual(ScreenFrameStyle.devicePhone.defaults.outerRadius - ScreenFrameStyle.devicePhone.defaults.contentRadius, 18, accuracy: 0.001)
 
         var project = RecorderProject()
         project.canvas.padding = 100
@@ -97,7 +97,55 @@ final class Batch1AuditFixesTests: XCTestCase {
         }
         let bezel = chrome.contentRect.x - chrome.outerRect.x
         XCTAssertGreaterThan(bezel, 0)
-        XCTAssertLessThanOrEqual(chrome.contentCornerRadius, max(chrome.outerCornerRadius - bezel, 0) + 0.001)
+        XCTAssertEqual(chrome.contentCornerRadius, max(chrome.outerCornerRadius - bezel, 0), accuracy: 0.001)
+    }
+
+    func testDeviceMockupKeepsUniformBezelWidthAcrossStraightEdgeAndDiagonalCorner() throws {
+        var project = RecorderProject()
+        project.canvas.padding = 30
+        project.canvas.screenFrame = .devicePhone
+        project.canvas.screenFrameScale = 0.9
+        project.canvas.screenFrameOuterCornerRadius = 62
+        project.canvas.screenFrameContentCornerRadius = 40
+
+        let canvasSize = CompositionSize(width: 800, height: 1_200)
+        let scene = FrameSceneEvaluator.scene(
+            project: project,
+            time: 0,
+            canvasSize: canvasSize,
+            sourceAspectRatio: 800.0 / 1_200.0
+        )
+        guard case let .chrome(chrome) = scene.screen.decoration else {
+            return XCTFail("Expected device chrome decoration")
+        }
+        let whiteSource = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 800, height: 1_200))
+        let skyBg = CIImage(color: CIColor(red: 0.9, green: 0.95, blue: 1.0)).cropped(to: CGRect(x: 0, y: 0, width: 800, height: 1_200))
+        let rendered = SharedFrameRenderer.render(
+            scene: scene,
+            resources: SharedFrameRenderResources(screen: whiteSource, camera: nil, wallpaper: nil, cursor: nil),
+            over: skyBg
+        )
+        let context = CIContext(options: [.useSoftwareRenderer: true])
+        let rect = CGRect(x: 0, y: 0, width: 800, height: 1_200)
+        let cgImage = try XCTUnwrap(context.createCGImage(rendered, from: rect))
+        let rep = NSBitmapImageRep(cgImage: cgImage)
+
+        // 计算直边边框宽度与 45 度角斜向边框厚度，两者应一致。
+        let leftStraight = (Int(chrome.outerRect.x)...Int(chrome.contentRect.x) + 2).filter { x in
+            guard let c = rep.colorAt(x: x, y: Int(chrome.outerRect.midY))?.usingColorSpace(.sRGB) else { return false }
+            return c.brightnessComponent < 0.7
+        }.count
+        let cornerRadius = chrome.outerCornerRadius
+        let cx = chrome.outerRect.x + cornerRadius
+        let cy = chrome.outerRect.y + cornerRadius
+        let diagSamples = stride(from: 0.0, through: Double(cornerRadius + 10), by: 0.5).filter { dist in
+            let px = Int((cx - dist * 0.7071).rounded())
+            let py = Int((cy - dist * 0.7071).rounded())
+            guard let c = rep.colorAt(x: px, y: py)?.usingColorSpace(.sRGB) else { return false }
+            return c.brightnessComponent < 0.7
+        }.count
+        let diagThickness = Double(diagSamples) * 0.5
+        XCTAssertEqual(diagThickness, Double(leftStraight), accuracy: 2.0)
     }
 
     func testCyberDriftGridGlowIsNotOccludedByOpaqueGridBackground() throws {

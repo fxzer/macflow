@@ -3,6 +3,7 @@ import CoreImage
 import CoreVideo
 import Foundation
 import RecorderCore
+import SwiftUI
 
 /// Caches rasterized Gaussian-blurred shadow masks for 2D axis-aligned rounded
 /// cards (screen and camera) so stationary frames reuse one IOSurface-backed
@@ -19,17 +20,19 @@ enum SharedShadowMaskCache {
         sourceRect: CGRect,
         cornerRadius: CGFloat,
         shadow: FrameShadow,
-        canvasRect: CGRect
+        canvasRect: CGRect,
+        cornerStyle: RoundedCornerStyle = .continuous
     ) -> CIImage {
         let shiftedRect = sourceRect.offsetBy(dx: shadow.offset.x, dy: -shadow.offset.y)
         guard shadow.radius > 0, !canvasRect.isEmpty, !canvasRect.isInfinite else {
-            return ContinuousCornerMask.mask(rect: shiftedRect, radius: cornerRadius)
+            return ContinuousCornerMask.mask(rect: shiftedRect, radius: cornerRadius, style: cornerStyle)
                 .cropped(to: canvasRect)
         }
 
         let scale = SharedGaussianBlur.scale(for: canvasRect)
         let margin = ceil(shadow.radius * 3)
         let isContainedInCanvas = canvasRect.contains(shiftedRect)
+        let styleSuffix = cornerStyle == .circular ? "|circular" : ""
 
         if isContainedInCanvas {
             let localRect = CGRect(x: 0, y: 0, width: shiftedRect.width, height: shiftedRect.height)
@@ -38,12 +41,12 @@ enum SharedShadowMaskCache {
                 width: max(ceil(localBounds.width * scale), 1),
                 height: max(ceil(localBounds.height * scale), 1)
             )
-            let key = "local|\(shiftedRect.width)x\(shiftedRect.height)@\(cornerRadius)|\(shadow.radius)|\(scale)" as NSString
+            let key = "local|\(shiftedRect.width)x\(shiftedRect.height)@\(cornerRadius)\(styleSuffix)|\(shadow.radius)|\(scale)" as NSString
             let cachedBase: CIImage
             if let hit = cache.object(forKey: key) {
                 cachedBase = hit
             } else if let raster = rasterizeBlurredMask(
-                unblurredMask: ContinuousCornerMask.mask(rect: localRect, radius: cornerRadius),
+                unblurredMask: ContinuousCornerMask.mask(rect: localRect, radius: cornerRadius, style: cornerStyle),
                 workingOrigin: localBounds.origin,
                 workingPixelSize: workingSize,
                 scale: scale,
@@ -53,7 +56,7 @@ enum SharedShadowMaskCache {
                 cache.setObject(raster.image, forKey: key, cost: raster.cost)
                 cachedBase = raster.image
             } else {
-                let fallback = ContinuousCornerMask.mask(rect: shiftedRect, radius: cornerRadius)
+                let fallback = ContinuousCornerMask.mask(rect: shiftedRect, radius: cornerRadius, style: cornerStyle)
                 return SharedGaussianBlur.apply(
                     fallback,
                     radius: shadow.radius,
@@ -77,12 +80,12 @@ enum SharedShadowMaskCache {
                 width: max(ceil(workingBounds.width * scale), 1),
                 height: max(ceil(workingBounds.height * scale), 1)
             )
-            let key = "clipped|\(canvasRect.width)x\(canvasRect.height)|\(shiftedRect.minX),\(shiftedRect.minY),\(shiftedRect.width)x\(shiftedRect.height)|\(cornerRadius)|\(shadow.radius)" as NSString
+            let key = "clipped|\(canvasRect.width)x\(canvasRect.height)|\(shiftedRect.minX),\(shiftedRect.minY),\(shiftedRect.width)x\(shiftedRect.height)|\(cornerRadius)\(styleSuffix)|\(shadow.radius)" as NSString
             let cachedBase: CIImage
             if let hit = cache.object(forKey: key) {
                 cachedBase = hit
             } else if let raster = rasterizeBlurredMask(
-                unblurredMask: ContinuousCornerMask.mask(rect: shiftedRect, radius: cornerRadius)
+                unblurredMask: ContinuousCornerMask.mask(rect: shiftedRect, radius: cornerRadius, style: cornerStyle)
                     .cropped(to: workingBounds),
                 workingOrigin: workingBounds.origin,
                 workingPixelSize: workingSize,
@@ -93,7 +96,7 @@ enum SharedShadowMaskCache {
                 cache.setObject(raster.image, forKey: key, cost: raster.cost)
                 cachedBase = raster.image
             } else {
-                let fallback = ContinuousCornerMask.mask(rect: shiftedRect, radius: cornerRadius)
+                let fallback = ContinuousCornerMask.mask(rect: shiftedRect, radius: cornerRadius, style: cornerStyle)
                 return SharedGaussianBlur.apply(
                     fallback,
                     radius: shadow.radius,

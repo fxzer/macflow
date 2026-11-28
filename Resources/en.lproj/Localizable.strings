@@ -614,7 +614,7 @@
 
 "过渡范围" = "Falloff";
 
-"自适应设备框" = "Adaptive device frame";
+"设备边框" = "Device Frame";
 
 "设备框" = "Device";
 

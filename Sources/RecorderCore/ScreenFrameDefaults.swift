@@ -31,7 +31,7 @@ public extension ScreenFrameStyle {
         case .browserLight: .init(toolbarScale: 0.90, outerRadius: 18, contentRadius: 0, shadowStrength: 0.22)
         case .browserDark: .init(toolbarScale: 0.90, outerRadius: 18, contentRadius: 0, shadowStrength: 0.30)
         case .devicePhone, .devicePhonePortrait, .devicePhoneLandscape:
-            .init(frameScale: 0.90, outerRadius: 62, contentRadius: 40, shadowStrength: 0.24)
+            .init(frameScale: 0.90, outerRadius: 54, contentRadius: 36, shadowStrength: 0.24)
         case .deviceTablet, .deviceTabletPortrait, .deviceTabletLandscape:
             .init(outerRadius: 48, contentRadius: 24, shadowStrength: 0.24)
         }

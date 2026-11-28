@@ -106,16 +106,34 @@ public enum ScreenFrameGeometry {
                 max(idealHeight, 4 * safeStyleScale),
                 max(max(fittedHeight, 0) * 0.25, 4 * safeStyleScale)
             ))
-        case .devicePhone, .devicePhonePortrait, .devicePhoneLandscape:
+        case .devicePhone, .devicePhonePortrait, .devicePhoneLandscape,
+             .deviceTablet, .deviceTabletPortrait, .deviceTabletLandscape:
             let shortEdge = max(min(fittedWidth, fittedHeight), 1)
-            let bezel = min(max(shortEdge * 0.026 * authoredFrameScale, 2 * safeStyleScale), shortEdge * 0.07)
+            let bezel = deviceBezel(
+                shortEdge: shortEdge,
+                style: style,
+                frameScale: frameScale,
+                styleScale: styleScale
+            )
             return ScreenDecorationInsets(top: bezel, right: bezel, bottom: bezel, left: bezel)
-        case .deviceTablet, .deviceTabletPortrait, .deviceTabletLandscape:
-            let shortEdge = max(min(fittedWidth, fittedHeight), 1)
-            let bezel = min(max(shortEdge * 0.035 * authoredFrameScale, 2 * safeStyleScale), shortEdge * 0.08)
-            return ScreenDecorationInsets(top: bezel, right: bezel, bottom: bezel, left: bezel)
-
         }
+    }
+
+    public static func deviceBezel(
+        shortEdge: Double,
+        style: ScreenFrameStyle,
+        frameScale: Double,
+        styleScale: Double = 1
+    ) -> Double {
+        let safeStyleScale = max(styleScale, 0.000_1)
+        let authoredFrameScale = min(max(frameScale, 0.6), 1.6)
+        let isTablet = switch style {
+        case .deviceTablet, .deviceTabletPortrait, .deviceTabletLandscape: true
+        default: false
+        }
+        let ratio = isTablet ? 0.035 : 0.021
+        let maxFraction = isTablet ? 0.08 : 0.07
+        return min(max(shortEdge * ratio * authoredFrameScale, 2 * safeStyleScale), shortEdge * maxFraction)
     }
 
 }
