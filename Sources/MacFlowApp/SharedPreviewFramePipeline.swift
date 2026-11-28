@@ -64,7 +64,7 @@ struct PreviewVisualSignature: Equatable {
             return false
         }
 
-        if case .dynamicFlow = lhs.plan.scene.background.source,
+        if lhs.plan.scene.background.isAnimated,
            lhs.plan.scene.time != rhs.plan.scene.time {
             return false
         }
@@ -238,7 +238,7 @@ struct PreviewPreparedBackgroundCache {
         wallpaperSource: CIImage?,
         wallpaperRevision: UInt64
     ) -> CIImage? {
-        if case .dynamicFlow = scene.source {
+        if scene.isAnimated {
             key = nil
             value = nil
             return nil

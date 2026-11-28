@@ -353,14 +353,64 @@ public enum BackgroundPatternPreset: String, CaseIterable, Codable, Sendable, Id
     case midnightDots = "暗夜星阵"
     case architecturalDots = "建筑极简点"
     case isometricMesh = "立体等角网"
+    case lightIsometricMesh = "浅银等角网"
 
     public var id: String { rawValue }
+}
+
+public struct DynamicGradientRGB: Sendable {
+    public let r: Double
+    public let g: Double
+    public let b: Double
+    public let alpha: Double
+
+    public init(r: Double, g: Double, b: Double, alpha: Double = 1) {
+        self.r = r
+        self.g = g
+        self.b = b
+        self.alpha = alpha
+    }
+}
+
+public struct DynamicGradientHalo: Sendable {
+    public let freqX: Double
+    public let freqY: Double
+    public let radiusFraction: Double
+    public let color: DynamicGradientRGB
+
+    public init(freqX: Double, freqY: Double, radiusFraction: Double, color: DynamicGradientRGB) {
+        self.freqX = freqX
+        self.freqY = freqY
+        self.radiusFraction = radiusFraction
+        self.color = color
+    }
+}
+
+public struct DynamicGradientPalette: Sendable {
+    public let base0: DynamicGradientRGB
+    public let base1: DynamicGradientRGB
+    public let halos: [DynamicGradientHalo]
 }
 
 public enum DynamicBackgroundPreset: String, CaseIterable, Codable, Sendable, Identifiable {
     case cyberDriftGrid = "赛博微流网格"
     case starfieldDots = "星辉漫步点阵"
     case auroraFluid = "极光流体星云"
+    case twilightViolet = "极光紫韵"
+    case amberHorizon = "暖琥流光"
+    case emeraldMist = "翡翠森境"
+    case crimsonVelvet = "绯樱流霞"
+    case silverGraphite = "月银曜影"
+
+    /// 纯流光渐变页面展示的 6 款精选预设（旧网格/点阵动效已收编至纹理开关，仅保留反序列化兼容）。
+    public static let gradientCases: [DynamicBackgroundPreset] = [
+        .auroraFluid,
+        .twilightViolet,
+        .amberHorizon,
+        .emeraldMist,
+        .crimsonVelvet,
+        .silverGraphite,
+    ]
 
     public var id: String { rawValue }
 
@@ -394,6 +444,77 @@ public enum DynamicBackgroundPreset: String, CaseIterable, Codable, Sendable, Id
         case .cyberDriftGrid: "流金网格"
         case .starfieldDots: "暖星点阵"
         case .auroraFluid: "蓝白流体"
+        case .twilightViolet: "极光紫韵"
+        case .amberHorizon: "暖琥流光"
+        case .emeraldMist: "翡翠森境"
+        case .crimsonVelvet: "绯樱流霞"
+        case .silverGraphite: "月银曜影"
+        }
+    }
+
+    /// Unified color palette shared by thumbnail miniatures and Core Image rendering.
+    public var gradientPalette: DynamicGradientPalette {
+        switch self {
+        case .auroraFluid, .cyberDriftGrid, .starfieldDots:
+            DynamicGradientPalette(
+                base0: DynamicGradientRGB(r: 0.025, g: 0.085, b: 0.20),
+                base1: DynamicGradientRGB(r: 0.015, g: 0.028, b: 0.075),
+                halos: [
+                    DynamicGradientHalo(freqX: 0.19, freqY: 0.27, radiusFraction: 0.56, color: DynamicGradientRGB(r: 0.08, g: 0.42, b: 0.96, alpha: 0.82)),
+                    DynamicGradientHalo(freqX: 0.14, freqY: 0.22, radiusFraction: 0.42, color: DynamicGradientRGB(r: 0.08, g: 0.83, b: 0.96, alpha: 0.62)),
+                    DynamicGradientHalo(freqX: 0.11, freqY: 0.17, radiusFraction: 0.32, color: DynamicGradientRGB(r: 0.90, g: 0.97, b: 1.00, alpha: 0.70)),
+                ]
+            )
+        case .twilightViolet:
+            DynamicGradientPalette(
+                base0: DynamicGradientRGB(r: 0.055, g: 0.028, b: 0.145),
+                base1: DynamicGradientRGB(r: 0.020, g: 0.015, b: 0.055),
+                halos: [
+                    DynamicGradientHalo(freqX: 0.17, freqY: 0.25, radiusFraction: 0.56, color: DynamicGradientRGB(r: 0.42, g: 0.24, b: 0.94, alpha: 0.80)),
+                    DynamicGradientHalo(freqX: 0.13, freqY: 0.21, radiusFraction: 0.42, color: DynamicGradientRGB(r: 0.82, g: 0.28, b: 0.78, alpha: 0.60)),
+                    DynamicGradientHalo(freqX: 0.10, freqY: 0.16, radiusFraction: 0.32, color: DynamicGradientRGB(r: 0.76, g: 0.88, b: 1.00, alpha: 0.58)),
+                ]
+            )
+        case .amberHorizon:
+            DynamicGradientPalette(
+                base0: DynamicGradientRGB(r: 0.115, g: 0.048, b: 0.024),
+                base1: DynamicGradientRGB(r: 0.032, g: 0.018, b: 0.014),
+                halos: [
+                    DynamicGradientHalo(freqX: 0.18, freqY: 0.24, radiusFraction: 0.56, color: DynamicGradientRGB(r: 0.88, g: 0.42, b: 0.12, alpha: 0.80)),
+                    DynamicGradientHalo(freqX: 0.14, freqY: 0.20, radiusFraction: 0.42, color: DynamicGradientRGB(r: 0.96, g: 0.68, b: 0.22, alpha: 0.62)),
+                    DynamicGradientHalo(freqX: 0.11, freqY: 0.16, radiusFraction: 0.32, color: DynamicGradientRGB(r: 1.00, g: 0.92, b: 0.76, alpha: 0.60)),
+                ]
+            )
+        case .emeraldMist:
+            DynamicGradientPalette(
+                base0: DynamicGradientRGB(r: 0.020, g: 0.095, b: 0.082),
+                base1: DynamicGradientRGB(r: 0.012, g: 0.036, b: 0.035),
+                halos: [
+                    DynamicGradientHalo(freqX: 0.17, freqY: 0.25, radiusFraction: 0.56, color: DynamicGradientRGB(r: 0.08, g: 0.72, b: 0.52, alpha: 0.78)),
+                    DynamicGradientHalo(freqX: 0.13, freqY: 0.21, radiusFraction: 0.42, color: DynamicGradientRGB(r: 0.18, g: 0.88, b: 0.74, alpha: 0.58)),
+                    DynamicGradientHalo(freqX: 0.10, freqY: 0.16, radiusFraction: 0.32, color: DynamicGradientRGB(r: 0.84, g: 0.99, b: 0.94, alpha: 0.58)),
+                ]
+            )
+        case .crimsonVelvet:
+            DynamicGradientPalette(
+                base0: DynamicGradientRGB(r: 0.115, g: 0.028, b: 0.068),
+                base1: DynamicGradientRGB(r: 0.035, g: 0.014, b: 0.028),
+                halos: [
+                    DynamicGradientHalo(freqX: 0.18, freqY: 0.24, radiusFraction: 0.56, color: DynamicGradientRGB(r: 0.90, g: 0.24, b: 0.48, alpha: 0.78)),
+                    DynamicGradientHalo(freqX: 0.14, freqY: 0.20, radiusFraction: 0.42, color: DynamicGradientRGB(r: 0.98, g: 0.48, b: 0.42, alpha: 0.60)),
+                    DynamicGradientHalo(freqX: 0.11, freqY: 0.16, radiusFraction: 0.32, color: DynamicGradientRGB(r: 1.00, g: 0.88, b: 0.90, alpha: 0.58)),
+                ]
+            )
+        case .silverGraphite:
+            DynamicGradientPalette(
+                base0: DynamicGradientRGB(r: 0.065, g: 0.072, b: 0.092),
+                base1: DynamicGradientRGB(r: 0.022, g: 0.025, b: 0.032),
+                halos: [
+                    DynamicGradientHalo(freqX: 0.16, freqY: 0.23, radiusFraction: 0.56, color: DynamicGradientRGB(r: 0.46, g: 0.54, b: 0.68, alpha: 0.76)),
+                    DynamicGradientHalo(freqX: 0.12, freqY: 0.19, radiusFraction: 0.42, color: DynamicGradientRGB(r: 0.68, g: 0.74, b: 0.84, alpha: 0.56)),
+                    DynamicGradientHalo(freqX: 0.09, freqY: 0.15, radiusFraction: 0.32, color: DynamicGradientRGB(r: 0.96, g: 0.98, b: 1.00, alpha: 0.60)),
+                ]
+            )
         }
     }
 }
@@ -912,8 +1033,16 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
     public var screenFrameBrowserAddress: String
     /// Scales the density / spacing / size of background grids and dot patterns.
     public var patternScale: Double
-    /// Controls the opacity / intensity of background patterns and dynamic flows.
+    /// Controls the opacity / intensity of background patterns.
     public var patternOpacity: Double
+    /// Enables slow drift & ambient glow on pattern backgrounds.
+    public var patternAnimated: Bool
+    /// Scales the glow spread of gradient-flow backgrounds independently from patterns.
+    public var gradientScale: Double
+    /// Controls the glow intensity of gradient-flow backgrounds independently from patterns.
+    public var gradientOpacity: Double
+    /// Enables slow organic movement on gradient-flow backgrounds.
+    public var gradientAnimated: Bool
 
     public init(
         aspectRatio: CanvasAspectRatio = .adaptive,
@@ -937,7 +1066,11 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
         screenFrameTitle: String = "",
         screenFrameBrowserAddress: String = "",
         patternScale: Double = 1,
-        patternOpacity: Double = 1
+        patternOpacity: Double = 1,
+        patternAnimated: Bool = false,
+        gradientScale: Double = 1,
+        gradientOpacity: Double = 1,
+        gradientAnimated: Bool = true
     ) {
         self.aspectRatio = aspectRatio
         self.customAspectRatio = customAspectRatio
@@ -965,6 +1098,10 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
         self.screenFrameBrowserAddress = String(screenFrameBrowserAddress.prefix(240))
         self.patternScale = min(max(patternScale, 0.4), 6.0)
         self.patternOpacity = min(max(patternOpacity, 0.0), 1.0)
+        self.patternAnimated = patternAnimated
+        self.gradientScale = min(max(gradientScale, 0.4), 6.0)
+        self.gradientOpacity = min(max(gradientOpacity, 0.0), 1.0)
+        self.gradientAnimated = gradientAnimated
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -990,6 +1127,10 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
         case screenFrameBrowserAddress
         case patternScale
         case patternOpacity
+        case patternAnimated
+        case gradientScale
+        case gradientOpacity
+        case gradientAnimated
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1053,6 +1194,16 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
             try container.decodeIfPresent(Double.self, forKey: .patternOpacity) ?? 1,
             0.0
         ), 1.0)
+        patternAnimated = try container.decodeIfPresent(Bool.self, forKey: .patternAnimated) ?? false
+        gradientScale = min(max(
+            try container.decodeIfPresent(Double.self, forKey: .gradientScale) ?? 1,
+            0.4
+        ), 6.0)
+        gradientOpacity = min(max(
+            try container.decodeIfPresent(Double.self, forKey: .gradientOpacity) ?? 1,
+            0.0
+        ), 1.0)
+        gradientAnimated = try container.decodeIfPresent(Bool.self, forKey: .gradientAnimated) ?? true
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -1085,6 +1236,10 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
         try container.encode(screenFrameBrowserAddress, forKey: .screenFrameBrowserAddress)
         try container.encode(patternScale, forKey: .patternScale)
         try container.encode(patternOpacity, forKey: .patternOpacity)
+        try container.encode(patternAnimated, forKey: .patternAnimated)
+        try container.encode(gradientScale, forKey: .gradientScale)
+        try container.encode(gradientOpacity, forKey: .gradientOpacity)
+        try container.encode(gradientAnimated, forKey: .gradientAnimated)
     }
 
     public var usesNoBackground: Bool {

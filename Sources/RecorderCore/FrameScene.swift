@@ -72,17 +72,37 @@ public struct FrameBackgroundScene: Equatable, Sendable {
     public var blurRadius: Double
     public var patternScale: Double
     public var patternOpacity: Double
+    public var patternAnimated: Bool
+    public var gradientScale: Double
+    public var gradientOpacity: Double
+    public var gradientAnimated: Bool
 
     public init(
         source: BackgroundSource,
         blurRadius: Double,
         patternScale: Double = 1.0,
-        patternOpacity: Double = 1.0
+        patternOpacity: Double = 1.0,
+        patternAnimated: Bool = false,
+        gradientScale: Double = 1.0,
+        gradientOpacity: Double = 1.0,
+        gradientAnimated: Bool = true
     ) {
         self.source = source
         self.blurRadius = max(blurRadius, 0)
         self.patternScale = max(patternScale, 0.1)
         self.patternOpacity = min(max(patternOpacity, 0), 1)
+        self.patternAnimated = patternAnimated
+        self.gradientScale = max(gradientScale, 0.1)
+        self.gradientOpacity = min(max(gradientOpacity, 0), 1)
+        self.gradientAnimated = gradientAnimated
+    }
+
+    public var isAnimated: Bool {
+        switch source {
+        case .pattern: patternAnimated
+        case .dynamicFlow: gradientAnimated
+        case .none, .projectImage, .systemImage, .projectVideo, .systemVideo: false
+        }
     }
 }
 
@@ -848,7 +868,11 @@ public enum FrameSceneEvaluator {
                 source: project.canvas.backgroundSource,
                 blurRadius: project.canvas.backgroundBlur * styleScale,
                 patternScale: project.canvas.patternScale,
-                patternOpacity: project.canvas.patternOpacity
+                patternOpacity: project.canvas.patternOpacity,
+                patternAnimated: project.canvas.patternAnimated,
+                gradientScale: project.canvas.gradientScale,
+                gradientOpacity: project.canvas.gradientOpacity,
+                gradientAnimated: project.canvas.gradientAnimated
             ),
             screen: screen,
             camera: camera,

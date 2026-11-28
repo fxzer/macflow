@@ -1881,14 +1881,87 @@ enum SharedFrameRenderer {
         preset: BackgroundPatternPreset,
         canvasRect: CGRect,
         scale patternScale: Double = 1.0,
-        opacity patternOpacity: Double = 1.0
+        opacity patternOpacity: Double = 1.0,
+        animated: Bool = false,
+        time: Double = 0
     ) -> CIImage {
-        tiledPatternImage(
+        guard animated else {
+            return tiledPatternImage(
+                preset: preset,
+                canvasRect: canvasRect,
+                scale: patternScale,
+                opacity: patternOpacity,
+                translation: .zero
+            )
+        }
+        return animatedPatternImage(
             preset: preset,
             canvasRect: canvasRect,
             scale: patternScale,
             opacity: patternOpacity,
-            translation: .zero
+            time: time
+        )
+    }
+
+    private nonisolated static func animatedPatternImage(
+        preset: BackgroundPatternPreset,
+        canvasRect: CGRect,
+        scale patternScale: Double,
+        opacity patternOpacity: Double,
+        time: Double
+    ) -> CIImage {
+        let tileSize = patternTileSize(
+            preset: preset,
+            canvasRect: canvasRect,
+            scale: patternScale
+        )
+        let isDots = preset == .midnightDots || preset == .architecturalDots
+        let speedX: CGFloat = isDots ? 0.07 : 0.10
+        let speedY: CGFloat = isDots ? 0.04 : 0.065
+        let translation = CGPoint(
+            x: (time * tileSize * speedX).truncatingRemainder(dividingBy: tileSize),
+            y: (time * tileSize * speedY).truncatingRemainder(dividingBy: tileSize)
+        )
+        let movedOverlay = tiledPatternImage(
+            preset: preset,
+            canvasRect: canvasRect,
+            scale: patternScale,
+            opacity: patternOpacity,
+            translation: translation,
+            includesBackground: false
+        )
+        let isLight = preset == .engineeringWhiteGrid
+            || preset == .architecturalDots
+            || preset == .lightIsometricMesh
+        let glowAlpha = (isLight ? 0.45 : 0.85) * CGFloat(min(max(patternOpacity, 0), 1))
+        let innerColor = isLight
+            ? CIColor(red: 0.99, green: 0.99, blue: 1.00, alpha: glowAlpha)
+            : CIColor(red: 0.31, green: 0.22, blue: 0.11, alpha: glowAlpha)
+        let outerColor = isLight
+            ? CIColor(red: 0.91, green: 0.93, blue: 0.96, alpha: 1)
+            : CIColor(red: 0.045, green: 0.042, blue: 0.038, alpha: 1)
+        let glow = CIFilter(
+            name: "CIRadialGradient",
+            parameters: [
+                "inputCenter": CIVector(
+                    x: canvasRect.midX + sin(time * 0.4) * canvasRect.width * 0.08,
+                    y: canvasRect.midY + cos(time * 0.4) * canvasRect.height * 0.08
+                ),
+                "inputRadius0": max(canvasRect.width, canvasRect.height) * 0.05,
+                "inputRadius1": max(canvasRect.width, canvasRect.height) * 0.70,
+                "inputColor0": innerColor,
+                "inputColor1": outerColor,
+            ]
+        )?.outputImage?.cropped(to: canvasRect)
+        if let glow {
+            return movedOverlay.composited(over: glow)
+        }
+        return tiledPatternImage(
+            preset: preset,
+            canvasRect: canvasRect,
+            scale: patternScale,
+            opacity: patternOpacity,
+            translation: translation
         )
     }
 
@@ -1907,7 +1980,7 @@ enum SharedFrameRenderer {
         case .engineeringWhiteGrid: 0.040
         case .midnightDots: 0.032
         case .architecturalDots: 0.030
-        case .isometricMesh: 0.050
+        case .isometricMesh, .lightIsometricMesh: 0.050
         }
         return max(shortEdge * baseFraction * CGFloat(patternScale), 9)
     }
@@ -1990,6 +2063,12 @@ enum SharedFrameRenderer {
                 NSColor(red: 0.31, green: 0.29, blue: 0.26, alpha: 1),
                 nil
             )
+        case .lightIsometricMesh:
+            return (
+                NSColor(white: 0.968, alpha: 1),
+                NSColor(red: 0.76, green: 0.78, blue: 0.81, alpha: 1),
+                nil
+            )
         }
     }
 
@@ -2024,7 +2103,7 @@ enum SharedFrameRenderer {
                 ).cgColor
             )
             context.setLineWidth(lineWidth)
-            if preset == .isometricMesh {
+            if preset == .isometricMesh || preset == .lightIsometricMesh {
                 context.move(to: CGPoint(x: 0, y: 0))
                 context.addLine(to: CGPoint(x: tileSize, y: tileSize))
                 context.move(to: CGPoint(x: 0, y: tileSize))
@@ -2068,103 +2147,88 @@ enum SharedFrameRenderer {
     private nonisolated static func dynamicFlowImage(
         preset: DynamicBackgroundPreset,
         canvasRect: CGRect,
-        scale patternScale: Double = 1.0,
-        opacity patternOpacity: Double = 1.0,
+        patternScale: Double = 1.0,
+        patternOpacity: Double = 1.0,
+        gradientScale: Double = 1.0,
+        gradientOpacity: Double = 1.0,
         time: Double
     ) -> CIImage {
         switch preset {
         case .cyberDriftGrid:
-            let tileSize = patternTileSize(
-                preset: .obsidianGrid,
-                canvasRect: canvasRect,
-                scale: patternScale
-            )
-            let movedGrid = tiledPatternImage(
+            return animatedPatternImage(
                 preset: .obsidianGrid,
                 canvasRect: canvasRect,
                 scale: patternScale,
                 opacity: patternOpacity,
-                translation: CGPoint(
-                    x: (time * tileSize * 0.10).truncatingRemainder(dividingBy: tileSize),
-                    y: (time * tileSize * 0.065).truncatingRemainder(dividingBy: tileSize)
-                ),
-                includesBackground: false
+                time: time
             )
-            let glowAlpha = 0.85 * CGFloat(patternOpacity)
-            let glow = CIFilter(
-                name: "CIRadialGradient",
-                parameters: [
-                    "inputCenter": CIVector(
-                        x: canvasRect.midX + sin(time * 0.4) * canvasRect.width * 0.08,
-                        y: canvasRect.midY + cos(time * 0.4) * canvasRect.height * 0.08
-                    ),
-                    "inputRadius0": max(canvasRect.width, canvasRect.height) * 0.05,
-                    "inputRadius1": max(canvasRect.width, canvasRect.height) * 0.70,
-                    "inputColor0": CIColor(red: 0.31, green: 0.22, blue: 0.11, alpha: glowAlpha),
-                    "inputColor1": CIColor(red: 0.045, green: 0.042, blue: 0.038, alpha: 1),
-                ]
-            )?.outputImage?.cropped(to: canvasRect)
-            if let glow {
-                return movedGrid.composited(over: glow)
-            }
-            return movedGrid
         case .starfieldDots:
-            let tileSize = patternTileSize(
-                preset: .midnightDots,
-                canvasRect: canvasRect,
-                scale: patternScale
-            )
-            return tiledPatternImage(
+            return animatedPatternImage(
                 preset: .midnightDots,
                 canvasRect: canvasRect,
                 scale: patternScale,
                 opacity: patternOpacity,
-                translation: CGPoint(
-                    x: (time * tileSize * 0.07).truncatingRemainder(dividingBy: tileSize),
-                    y: (time * tileSize * 0.04).truncatingRemainder(dividingBy: tileSize)
-                )
+                time: time
             )
-        case .auroraFluid:
-            let alpha = CGFloat(min(max(patternOpacity, 0), 1))
-            let shortEdge = min(canvasRect.width, canvasRect.height)
-            let base = CIFilter(
-                name: "CILinearGradient",
-                parameters: [
-                    "inputPoint0": CIVector(x: canvasRect.minX, y: canvasRect.minY),
-                    "inputPoint1": CIVector(x: canvasRect.maxX, y: canvasRect.maxY),
-                    "inputColor0": CIColor(red: 0.025, green: 0.085, blue: 0.20),
-                    "inputColor1": CIColor(red: 0.015, green: 0.028, blue: 0.075),
-                ]
-            )?.outputImage?.cropped(to: canvasRect)
-                ?? CIImage(color: CIColor(red: 0.015, green: 0.028, blue: 0.075))
-                    .cropped(to: canvasRect)
+        case .auroraFluid, .twilightViolet, .amberHorizon, .emeraldMist, .crimsonVelvet, .silverGraphite:
+            return radialFlowImage(
+                canvasRect: canvasRect,
+                palette: preset.gradientPalette,
+                scale: gradientScale,
+                opacity: gradientOpacity,
+                time: time
+            )
+        }
+    }
 
-            let phases: [(Double, Double, CGFloat, CIColor)] = [
-                (0.19, 0.27, 0.56, CIColor(red: 0.08, green: 0.42, blue: 0.96, alpha: 0.82 * alpha)),
-                (0.14, 0.22, 0.42, CIColor(red: 0.08, green: 0.83, blue: 0.96, alpha: 0.62 * alpha)),
-                (0.11, 0.17, 0.32, CIColor(red: 0.90, green: 0.97, blue: 1.00, alpha: 0.70 * alpha)),
+    private nonisolated static func radialFlowImage(
+        canvasRect: CGRect,
+        palette: DynamicGradientPalette,
+        scale: Double,
+        opacity: Double,
+        time: Double
+    ) -> CIImage {
+        let shortEdge = min(canvasRect.width, canvasRect.height)
+        let alpha = CGFloat(min(max(opacity, 0), 1))
+        let base0 = CIColor(red: palette.base0.r, green: palette.base0.g, blue: palette.base0.b)
+        let base1 = CIColor(red: palette.base1.r, green: palette.base1.g, blue: palette.base1.b)
+        let base = CIFilter(
+            name: "CILinearGradient",
+            parameters: [
+                "inputPoint0": CIVector(x: canvasRect.minX, y: canvasRect.minY),
+                "inputPoint1": CIVector(x: canvasRect.maxX, y: canvasRect.maxY),
+                "inputColor0": base0,
+                "inputColor1": base1,
             ]
-            return phases.enumerated().reduce(base) { image, entry in
-                let (index, phase) = entry
-                let offset = Double(index) * 2.18
-                let center = CIVector(
-                    x: canvasRect.midX
-                        + cos(time * phase.0 + offset) * canvasRect.width * 0.36,
-                    y: canvasRect.midY
-                        + sin(time * phase.1 + offset * 0.73) * canvasRect.height * 0.34
-                )
-                let radius = shortEdge * phase.2 * CGFloat(patternScale)
-                guard let blob = CIFilter(
-                    name: "CIGaussianGradient",
-                    parameters: [
-                        "inputCenter": center,
-                        "inputColor0": phase.3,
-                        "inputColor1": CIColor.clear,
-                        "inputRadius": radius,
-                    ]
-                )?.outputImage?.cropped(to: canvasRect) else { return image }
-                return blob.composited(over: image)
-            }
+        )?.outputImage?.cropped(to: canvasRect)
+            ?? CIImage(color: base1).cropped(to: canvasRect)
+
+        return palette.halos.enumerated().reduce(base) { image, entry in
+            let (index, halo) = entry
+            let offset = Double(index) * 2.18
+            let center = CIVector(
+                x: canvasRect.midX
+                    + cos(time * halo.freqX + offset) * canvasRect.width * 0.36,
+                y: canvasRect.midY
+                    + sin(time * halo.freqY + offset * 0.73) * canvasRect.height * 0.34
+            )
+            let radius = shortEdge * CGFloat(halo.radiusFraction) * CGFloat(scale)
+            let color = CIColor(
+                red: halo.color.r,
+                green: halo.color.g,
+                blue: halo.color.b,
+                alpha: CGFloat(halo.color.alpha) * alpha
+            )
+            guard let blob = CIFilter(
+                name: "CIGaussianGradient",
+                parameters: [
+                    "inputCenter": center,
+                    "inputColor0": color,
+                    "inputColor1": CIColor.clear,
+                    "inputRadius": radius,
+                ]
+            )?.outputImage?.cropped(to: canvasRect) else { return image }
+            return blob.composited(over: image)
         }
     }
 
@@ -2201,9 +2265,24 @@ enum SharedFrameRenderer {
         case .none:
             return CIImage(color: .black).cropped(to: canvasRect)
         case let .pattern(preset):
-            return patternImage(preset: preset, canvasRect: canvasRect, scale: scene.patternScale, opacity: scene.patternOpacity)
+            return patternImage(
+                preset: preset,
+                canvasRect: canvasRect,
+                scale: scene.patternScale,
+                opacity: scene.patternOpacity,
+                animated: scene.patternAnimated,
+                time: scene.patternAnimated ? time : 0
+            )
         case let .dynamicFlow(preset):
-            return dynamicFlowImage(preset: preset, canvasRect: canvasRect, scale: scene.patternScale, opacity: scene.patternOpacity, time: time)
+            return dynamicFlowImage(
+                preset: preset,
+                canvasRect: canvasRect,
+                patternScale: scene.patternScale,
+                patternOpacity: scene.patternOpacity,
+                gradientScale: scene.gradientScale,
+                gradientOpacity: scene.gradientOpacity,
+                time: scene.gradientAnimated ? time : 0
+            )
         case .projectImage, .systemImage, .projectVideo, .systemVideo:
             let defaultColor = CIColor(.defaultBackground)
             return CIImage(color: defaultColor).cropped(to: canvasRect)

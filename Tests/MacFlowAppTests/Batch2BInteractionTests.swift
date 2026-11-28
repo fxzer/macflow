@@ -444,4 +444,72 @@ final class Batch2BInteractionTests: XCTestCase {
         }
         XCTAssertEqual(cache.wallpaperBlurComputeCount, 1)
     }
+
+    func testPatternAndGradientBackgroundParametersAreIndependentAndAnimatedFlagWorks() throws {
+        XCTAssertEqual(BackgroundPatternPreset.allCases.count, 6)
+        XCTAssertEqual(DynamicBackgroundPreset.gradientCases.count, 6)
+
+        var canvas = CanvasStyle()
+        canvas.patternScale = 0.75
+        canvas.patternOpacity = 0.40
+        canvas.patternAnimated = true
+        canvas.gradientScale = 1.65
+        canvas.gradientOpacity = 0.85
+        canvas.gradientAnimated = false
+
+        let encoded = try JSONEncoder().encode(canvas)
+        let decoded = try JSONDecoder().decode(CanvasStyle.self, from: encoded)
+        XCTAssertEqual(decoded.patternScale, 0.75, accuracy: 0.000_1)
+        XCTAssertEqual(decoded.patternOpacity, 0.40, accuracy: 0.000_1)
+        XCTAssertTrue(decoded.patternAnimated)
+        XCTAssertEqual(decoded.gradientScale, 1.65, accuracy: 0.000_1)
+        XCTAssertEqual(decoded.gradientOpacity, 0.85, accuracy: 0.000_1)
+        XCTAssertFalse(decoded.gradientAnimated)
+
+        var cache = PreviewPreparedBackgroundCache()
+        let staticPattern = FrameBackgroundScene(
+            source: .pattern(.obsidianGrid),
+            blurRadius: 0,
+            patternScale: 0.75,
+            patternOpacity: 0.40,
+            patternAnimated: false
+        )
+        XCTAssertFalse(staticPattern.isAnimated)
+        XCTAssertNotNil(cache.image(
+            scene: staticPattern,
+            canvasSize: CompositionSize(width: 1_280, height: 720),
+            wallpaperSource: nil,
+            wallpaperRevision: 0
+        ))
+
+        let animatedPattern = FrameBackgroundScene(
+            source: .pattern(.obsidianGrid),
+            blurRadius: 0,
+            patternScale: 0.75,
+            patternOpacity: 0.40,
+            patternAnimated: true
+        )
+        XCTAssertTrue(animatedPattern.isAnimated)
+        XCTAssertNil(cache.image(
+            scene: animatedPattern,
+            canvasSize: CompositionSize(width: 1_280, height: 720),
+            wallpaperSource: nil,
+            wallpaperRevision: 0
+        ))
+
+        let staticGradient = FrameBackgroundScene(
+            source: .dynamicFlow(.auroraFluid),
+            blurRadius: 0,
+            gradientScale: 1.65,
+            gradientOpacity: 0.85,
+            gradientAnimated: false
+        )
+        XCTAssertFalse(staticGradient.isAnimated)
+        XCTAssertNotNil(cache.image(
+            scene: staticGradient,
+            canvasSize: CompositionSize(width: 1_280, height: 720),
+            wallpaperSource: nil,
+            wallpaperRevision: 0
+        ))
+    }
 }
