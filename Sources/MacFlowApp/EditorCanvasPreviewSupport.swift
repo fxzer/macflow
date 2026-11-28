@@ -118,7 +118,7 @@ enum EditorPreviewResolutionMode: String, CaseIterable, Identifiable {
 enum CanvasPreviewRasterPolicy {
     static func pixelSize(
         points: CGSize,
-        displayScale _: CGFloat,
+        displayScale: CGFloat,
         mode: EditorPreviewResolutionMode = .defaultValue,
         fullResolution: CGSize? = nil
     ) -> CGSize {
@@ -127,7 +127,7 @@ enum CanvasPreviewRasterPolicy {
         // 仍会让一个大编辑窗口接近 4K 工作量，和完整源分辨率的负担
         // 差距太小。用 1× point raster 可把像素量稳定降为原来的
         // 四分之一；CAMetalLayer 负责显示缩放，几何和动画仍由同一
-        // FrameRenderPlan 求值。完整档继续严格使用源分辨率。
+        // FrameRenderPlan 求值。
         let lowResolution = CGSize(
             width: max(points.width.rounded(.up), 2),
             height: max(points.height.rounded(.up), 2)
@@ -140,9 +140,21 @@ enum CanvasPreviewRasterPolicy {
               fullResolution.height > 0 else {
             return lowResolution
         }
+        // Small crops placed into an opposite-orientation fixed canvas (e.g.
+        // a 384×264 crop inside 9:16) yield a tiny native canvas envelope
+        // (148×264) below even the 1× view raster. Keep `.full` at least at
+        // the display's Retina backing density while preserving `fullResolution`
+        // aspect so cropped source pixels and chrome stay crisp.
+        let safeScale = displayScale.isFinite ? max(displayScale, 1) : 2
+        let backingWidth = max((points.width * safeScale).rounded(.up), 2)
+        let backingHeight = max((points.height * safeScale).rounded(.up), 2)
+        let upscale = max(
+            1,
+            max(backingWidth / fullResolution.width, backingHeight / fullResolution.height)
+        )
         return CGSize(
-            width: max(fullResolution.width, 2),
-            height: max(fullResolution.height, 2)
+            width: max((fullResolution.width * upscale).rounded(.up), 2),
+            height: max((fullResolution.height * upscale).rounded(.up), 2)
         )
     }
 

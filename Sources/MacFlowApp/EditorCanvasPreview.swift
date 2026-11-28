@@ -492,7 +492,7 @@ struct CanvasPreview: View {
         }
 
         if showsEditingOverlays,
-           case .screen = editScope,
+           case .screen(.motion) = editScope,
            let contentPosition = editScope.position(in: project),
            let contentScale = editScope.scale(in: project) {
             screenInteractionOverlay(
@@ -558,35 +558,24 @@ struct CanvasPreview: View {
         scene: FrameScreenScene,
         canvasSize: CGSize
     ) -> some View {
-        let selection = EditorSelection.screen
         let shape = ProjectedScreenShape(quad: scene.projectedQuad)
-        let chrome = isScreenSelectionActive
-            ? CanvasObjectInteractionChrome(phase: .idle)
-            : canvasObjectChrome(for: selection, isSelected: false)
         return shape
-        .fill(chrome.fillColor)
-        .contentShape(shape)
-        .overlay {
-            if chrome.showsOutline {
-                shape.stroke(chrome.strokeColor, lineWidth: chrome.lineWidth)
+            .fill(Color.clear)
+            .contentShape(shape)
+            .frame(width: canvasSize.width, height: canvasSize.height)
+            .onTapGesture {
+                onCanvasFocused()
+                if case .screenMotion = editorStore.selection { return }
+                editorStore.selection = .canvas
             }
-        }
-        .shadow(color: chrome.glowColor, radius: chrome.glowRadius)
-        .animation(editorStore.interaction == nil ? SpringMotion.crossfade : nil, value: chrome.phase)
-        .frame(width: canvasSize.width, height: canvasSize.height)
-        .onTapGesture {
-            onCanvasFocused()
-            editorStore.selection = selection
-        }
-        .onHover {
-            updateCanvasHover(selection, hovering: $0)
-        }
-        .accessibilityLabel("屏幕素材")
-        .accessibilityHint("点击以选择屏幕")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction {
-            editorStore.selection = selection
-        }
+            .accessibilityLabel("屏幕画布")
+            .accessibilityHint("点击以聚焦画布")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                onCanvasFocused()
+                if case .screenMotion = editorStore.selection { return }
+                editorStore.selection = .canvas
+            }
     }
 
     func cropEditor(canvasSize: CGSize, sourceAspect: CGFloat) -> some View {

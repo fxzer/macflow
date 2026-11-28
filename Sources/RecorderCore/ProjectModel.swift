@@ -879,6 +879,8 @@ public struct NormalizedCrop: Codable, Equatable, Sendable {
 }
 
 public struct CanvasStyle: Codable, Equatable, Sendable {
+    public static let defaultPadding: Double = 30
+
     public var aspectRatio: CanvasAspectRatio
     public var customAspectRatio: CanvasCustomAspectRatio
     public var backgroundSource: BackgroundSource
@@ -916,7 +918,7 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
         aspectRatio: CanvasAspectRatio = .adaptive,
         customAspectRatio: CanvasCustomAspectRatio = .init(),
         backgroundSource: BackgroundSource = .safeFallback,
-        padding: Double = 100,
+        padding: Double = CanvasStyle.defaultPadding,
         contentScale: Double = 1,
         contentPosition: NormalizedPoint = NormalizedPoint(x: 0.5, y: 0.5),
         crop: NormalizedCrop = .full,
@@ -1005,7 +1007,7 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
             BackgroundSource.self,
             forKey: .backgroundSource
         ) ?? .safeFallback
-        padding = try container.decodeIfPresent(Double.self, forKey: .padding) ?? 100
+        padding = try container.decodeIfPresent(Double.self, forKey: .padding) ?? Self.defaultPadding
         contentScale = try container.decodeIfPresent(Double.self, forKey: .contentScale) ?? 1
         contentPosition = try container.decodeIfPresent(NormalizedPoint.self, forKey: .contentPosition)
             ?? NormalizedPoint(x: 0.5, y: 0.5)

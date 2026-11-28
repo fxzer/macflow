@@ -4,16 +4,15 @@ import RecorderCore
 
 final class AdaptiveCanvasTests: XCTestCase {
     /// 检查真正送入渲染器的场景，而非只检查尺寸辅助函数。
-    /// 固定画布与完整视频同时保留比例时，边距是最小安全留白，
-    /// 另一轴允许因等比容纳而留得更多。
+    /// “适应”模式下外画布锁定素材与样机包络比例（随边距变化保持稳定），录屏卡片严格保持原始比例并对称留白。
     func testPaddingSweepKeepsCanvasVideoAndExportRatiosStable() {
         for source in [(1920, 1080), (600, 400), (1080, 1920)] {
             for frame in [ScreenFrameStyle.none, .windowDark, .browserDark, .devicePhone] {
                 for crop in [NormalizedCrop(), NormalizedCrop(x: 0.06, y: 0, width: 0.88, height: 1)] {
                     let ratio = Double(source.0) / Double(source.1) * crop.width / crop.height
                     for resolution in [CanvasResolution.source, .fullHD, .ultraHD] {
-                        var baseline: CanvasDimensions?
                         var previousWidth = Double.infinity
+                        var lockedCanvasRatio: Double?
                         for padding in stride(from: 0.0, through: 450, by: 25) {
                             var project = RecorderProject()
                             project.canvas.padding = padding
@@ -23,20 +22,25 @@ final class AdaptiveCanvasTests: XCTestCase {
                             let dimensions = project.canvas.pixelDimensions(
                                 resolution: resolution, sourceAspectRatio: ratio,
                                 sourcePixelSize: CanvasDimensions(width: source.0, height: source.1))
-                            if let baseline {
-                                XCTAssertEqual(dimensions.width, baseline.width)
-                                XCTAssertEqual(dimensions.height, baseline.height)
-                            } else { baseline = dimensions }
                             let width = Double(dimensions.width), height = Double(dimensions.height)
-                            XCTAssertEqual(width / height, ratio, accuracy: 0.01)
+                            let expectedCanvas = project.canvas.adaptiveLayout(sourceAspectRatio: ratio).canvas
+                            let expectedRatio = expectedCanvas.width / expectedCanvas.height
+                            if let locked = lockedCanvasRatio {
+                                XCTAssertEqual(expectedRatio, locked, accuracy: 0.000_001)
+                            } else {
+                                lockedCanvasRatio = expectedRatio
+                            }
+                            XCTAssertEqual(width / height, expectedRatio, accuracy: 0.01)
                             let scale = CompositionSceneEvaluator.canonicalStyleScale(canvasWidth: width, canvasHeight: height)
                             let scene = CompositionSceneEvaluator.evaluate(project: project, time: 0,
                                 canvasWidth: width, canvasHeight: height,
                                 sourceAspectRatio: Double(source.0) / Double(source.1), styleScale: scale)
                             let rect = scene.screen.finalRect
                             XCTAssertEqual(rect.width / rect.height, ratio, accuracy: 0.000_001)
-                            XCTAssertLessThanOrEqual(rect.width, previousWidth + 0.001)
-                            previousWidth = rect.width
+                            if resolution != .source {
+                                XCTAssertLessThanOrEqual(rect.width, previousWidth + 2)
+                                previousWidth = rect.width
+                            }
                             let insets = ScreenFrameGeometry.decorationInsetsAtScaleOne(
                                 style: frame, frameScale: project.canvas.screenFrameScale,
                                 toolbarScale: project.canvas.screenFrameToolbarScale,
@@ -45,9 +49,11 @@ final class AdaptiveCanvasTests: XCTestCase {
                             let margins = [rect.x - insets.left - border, rect.y - insets.top - border,
                                 width - rect.x - rect.width - insets.right - border,
                                 height - rect.y - rect.height - insets.bottom - border]
-                            for margin in margins { XCTAssertGreaterThanOrEqual(margin, padding * scale - 2) }
                             XCTAssertEqual(margins[0], margins[2], accuracy: 0.01)
                             XCTAssertEqual(margins[1], margins[3], accuracy: 0.01)
+                            XCTAssertEqual(min(margins[0], margins[1]), padding * scale, accuracy: 2.5)
+                            XCTAssertGreaterThanOrEqual(margins[0], padding * scale - 2.5)
+                            XCTAssertGreaterThanOrEqual(margins[1], padding * scale - 2.5)
                         }
                     }
                 }

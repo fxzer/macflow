@@ -25,10 +25,12 @@ extension CanvasPreview {
         // full mode keeps the source-native raster for both playback and
         // pause. Silently forcing playback back to low made this control
         // appear broken and made authored edges change at Play.
+        let effectivePreviewMode: EditorPreviewResolutionMode =
+            (!isCropping && editorStore.interaction != nil) ? .low : previewResolutionMode
         let previewRasterCanvasSize = CanvasPreviewRasterPolicy.pixelSize(
             points: canvasSize,
             displayScale: displayScale,
-            mode: previewResolutionMode,
+            mode: effectivePreviewMode,
             fullResolution: CGSize(
                 width: sourceCanvasDimensions.width,
                 height: sourceCanvasDimensions.height

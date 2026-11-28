@@ -344,6 +344,11 @@ final class Batch2BInteractionTests: XCTestCase {
                 editorStore: store, title: "大小", value: binding, range: 0.5...5.0,
                 commandScope: .canvas, format: .multiplier, onError: { _ in }
             ),
+            EditorCropInspectorView(
+                liveInteractionUpdates: store.interactionUpdates,
+                sourcePixelSize: CGSize(width: 1920, height: 1050),
+                cropDraft: .constant(.full)
+            ),
         ]
         for view in views {
             let updates = Mirror(reflecting: view).children
@@ -352,6 +357,27 @@ final class Batch2BInteractionTests: XCTestCase {
             XCTAssertTrue(updates?.wrappedValue === store.interactionUpdates,
                           "\(type(of: view)) 必须订阅 interactionUpdates 才能在拖动期间实时跟手")
         }
+    }
+
+    func testFullPreviewRasterNeverDropsBelowRetinaBackingOnSmallPortraitCrop() {
+        let points = CGSize(width: 300, height: 533)
+        let tinySourceEnvelope = CGSize(width: 148, height: 264)
+        let low = CanvasPreviewRasterPolicy.pixelSize(
+            points: points,
+            displayScale: 2,
+            mode: .low,
+            fullResolution: tinySourceEnvelope
+        )
+        let full = CanvasPreviewRasterPolicy.pixelSize(
+            points: points,
+            displayScale: 2,
+            mode: .full,
+            fullResolution: tinySourceEnvelope
+        )
+        XCTAssertGreaterThanOrEqual(full.width, points.width * 2)
+        XCTAssertGreaterThanOrEqual(full.height, points.height * 2)
+        XCTAssertGreaterThan(full.width, low.width)
+        XCTAssertEqual(full.width / full.height, tinySourceEnvelope.width / tinySourceEnvelope.height, accuracy: 0.01)
     }
 
     func testEditorConsoleHUDCoalescesDuplicateNotificationsDuringSliderDrag() {
@@ -388,5 +414,34 @@ final class Batch2BInteractionTests: XCTestCase {
         XCTAssertGreaterThan(third, first)
         XCTAssertEqual(EditorPlaybackController.quantizedHoverPreviewTime(10.0, frameRate: 60, duration: duration), 10.0)
         XCTAssertEqual(EditorPlaybackController.quantizedHoverPreviewTime(0.0, frameRate: 60, duration: duration), 0.0)
+    }
+
+    func testPreviewPreparedBackgroundCacheReusesBlurredWallpaperAcrossCanvasPaddingChanges() {
+        var cache = PreviewPreparedBackgroundCache()
+        let wallpaper = CIImage(color: .blue).cropped(to: CGRect(x: 0, y: 0, width: 5_120, height: 2_880))
+
+        let sizes = [
+            CompositionSize(width: 1_920, height: 1_080),
+            CompositionSize(width: 1_840, height: 1_080),
+            CompositionSize(width: 1_760, height: 1_080),
+            CompositionSize(width: 1_680, height: 1_080),
+            CompositionSize(width: 1_600, height: 1_080),
+        ]
+        for size in sizes {
+            let scene = FrameBackgroundScene(
+                source: .systemImage(absolutePath: "/System/Library/Desktop Pictures/TahoeLight.heic"),
+                blurRadius: 17 * (size.height / 1_080)
+            )
+            let result = cache.image(
+                scene: scene,
+                canvasSize: size,
+                wallpaperSource: wallpaper,
+                wallpaperRevision: 1
+            )
+            XCTAssertNotNil(result)
+            XCTAssertEqual(result?.extent.size.width ?? 0, size.width, accuracy: 0.5)
+            XCTAssertEqual(result?.extent.size.height ?? 0, size.height, accuracy: 0.5)
+        }
+        XCTAssertEqual(cache.wallpaperBlurComputeCount, 1)
     }
 }

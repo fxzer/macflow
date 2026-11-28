@@ -68,6 +68,7 @@ struct EditorInspectorView: View {
     @StateObject private var systemWallpaperCatalog = SystemWallpaperCatalog()
     /// Set only while a frame sub-page change is being presented.
     @State private var frameTabDrift: CGFloat?
+    @State private var showsAdvancedScreenComposition = true
 
 
     init(
@@ -454,13 +455,13 @@ struct EditorInspectorView: View {
                 VStack(alignment: .leading, spacing: EditorInterfaceSpacing.sectionGap) {
                     if !editorStore.previewProject.canvas.usesNoBackground,
                        editorStore.project.canvas.aspectRatio != .adaptive {
-                        Text(appLocalized("固定画布比例可能产生额外留白；选择“适应”可让四边边距相等。"))
+                        Text(appLocalized("固定画布比例可能产生额外留白；选择“适应”可自动匹配素材比例。"))
                             .font(.appUI(size: 11)).foregroundStyle(.secondary)
                     }
                     screenSurfaceAppearanceSection
                         .disabled(editorStore.previewProject.canvas.usesNoBackground)
                         .opacity(editorStore.previewProject.canvas.usesNoBackground ? 0.5 : 1)
-                    screenMaterialLayoutSection
+                    advancedCompositionDisclosure
                 }
             case .mockup:
                 VStack(alignment: .leading, spacing: EditorInterfaceSpacing.sectionGap) {
@@ -773,6 +774,47 @@ struct EditorInspectorView: View {
         }
     }
 
+    @ViewBuilder
+    private var advancedCompositionDisclosure: some View {
+        let canvas = editorStore.previewProject.canvas
+        let hasCustomComposition =
+            abs(canvas.contentScale - 1) > 0.000_1
+            || canvas.contentPosition != NormalizedPoint(x: 0.5, y: 0.5)
+        let isExpanded = showsAdvancedScreenComposition || hasCustomComposition
+
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(SpringMotion.quick) {
+                    showsAdvancedScreenComposition = !isExpanded
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.appUI(size: 10, weight: .semibold))
+                        .frame(width: 10)
+                    Text(appLocalized("构图与偏移微调（高级）"))
+                        .font(.appUI(size: 12, weight: .medium))
+                    Spacer()
+                    if hasCustomComposition {
+                        Text(appLocalized("已自定义"))
+                            .font(.appUI(size: 11))
+                            .foregroundStyle(EditorTheme.secondaryText)
+                    }
+                }
+                .foregroundStyle(EditorTheme.secondaryText)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded {
+                Text(appLocalized("用于局部放大裁切或偏心构图；日常四周留白请调上方“画布边距”。"))
+                    .font(.appUI(size: 11))
+                    .foregroundStyle(.secondary)
+                screenMaterialLayoutSection
+            }
+        }
+    }
+
     var screenMaterialLayoutSection: some View {
         EditorInspectorSection("位置与大小", headerAccessory: positionResetAccessory) {
             EditorTransactionalPositionPad(
@@ -800,6 +842,19 @@ struct EditorInspectorView: View {
                     value: canvasBinding(\.padding, actionName: "调整画布边距"),
                     range: 0...360, format: .points
                 )
+                if canvas.contentScale < 0.999 {
+                    HStack(spacing: 6) {
+                        Text(appLocalized("素材缩放 \(EditorSliderValueFormat.multiplier.text(for: canvas.contentScale)) 会额外收缩画面"))
+                            .font(.appUI(size: 11))
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 4)
+                        Button(appLocalized("恢复 1x")) {
+                            resetScreenComposition()
+                        }
+                        .buttonStyle(.link)
+                        .font(.appUI(size: 11, weight: .medium))
+                    }
+                }
                 if canvas.screenFrame == .none {
                     sliderRow(
                         "画面圆角",
@@ -854,6 +909,15 @@ struct EditorInspectorView: View {
         }
     }
 
+    private func resetScreenComposition() {
+        var canvas = editorStore.project.canvas
+        canvas.contentScale = 1
+        canvas.contentPosition = NormalizedPoint(x: 0.5, y: 0.5)
+        performEditorCommand {
+            try editorStore.replaceCanvas(with: canvas, actionName: "居中屏幕素材")
+        }
+    }
+
     private var positionResetAccessory: AnyView {
         AnyView(
             EditorInspectorResetButton(
@@ -861,14 +925,7 @@ struct EditorInspectorView: View {
                     let canvas = editorStore.previewProject.canvas
                     return canvas.contentScale == 1 && canvas.contentPosition == NormalizedPoint(x: 0.5, y: 0.5)
                 }(),
-                action: {
-                    var canvas = editorStore.project.canvas
-                    canvas.contentScale = 1
-                    canvas.contentPosition = NormalizedPoint(x: 0.5, y: 0.5)
-                    performEditorCommand {
-                        try editorStore.replaceCanvas(with: canvas, actionName: "居中屏幕素材")
-                    }
-                }
+                action: resetScreenComposition
             )
         )
     }
@@ -887,7 +944,7 @@ struct EditorInspectorView: View {
                     let currentCorner = canvas.screenFrame == .none
                         ? canvas.cornerRadius
                         : (canvas.screenFrameContentCornerRadius ?? canvas.screenFrame.defaultContentCornerRadius)
-                    return canvas.padding == 100
+                    return canvas.padding == CanvasStyle.defaultPadding
                         && currentCorner == defaultCorner
                         && canvas.borderWidth == 0
                         && canvas.borderColor == .white
@@ -896,7 +953,7 @@ struct EditorInspectorView: View {
                 }(),
                 action: {
                     var canvas = editorStore.project.canvas
-                    canvas.padding = 100
+                    canvas.padding = CanvasStyle.defaultPadding
                     if canvas.screenFrame == .none {
                         canvas.cornerRadius = 24
                     } else {

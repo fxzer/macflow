@@ -117,19 +117,8 @@ extension EditorView {
     func editorStage(size: CGSize, layout: EditorWorkspaceLayout) -> some View {
         let inset = layout.value(regular: 32, compact: 16)
         let hudReserve: CGFloat = layout.value(regular: 84, compact: 72)
-        var workspaceCanvas = editorStore.project.canvas
-        if isCropping {
-            workspaceCanvas.aspectRatio = .adaptive
-            workspaceCanvas.crop = .full
-        }
-        let ratio = EditorWorkspaceGeometry.aspectRatio(
-            canvas: workspaceCanvas,
-            sourceSize: mediaSession.sourceDisplaySize
-        )
         let availableWidth = max(size.width - inset * 2, 160)
         let availableHeight = max(size.height - inset - hudReserve, 120)
-        let canvasWidth = min(availableWidth, availableHeight * ratio)
-        let canvasHeight = canvasWidth / ratio
         return ZStack {
             // A quiet dot field marks the workspace as "not the picture", so
             // a white or flat-colour canvas never melts into its surroundings.
@@ -143,35 +132,24 @@ extension EditorView {
                 }
             VStack(spacing: 0) {
                 Spacer(minLength: inset)
-                previewArea
-                    .frame(width: canvasWidth, height: canvasHeight)
-                    .clipped()
-                    .overlay { EditorConsoleHUDOverlay(color: inspectorPalette.fill) }
-                    .overlay(alignment: .top) {
-                        if let undoToast {
-                            EditorUndoToastView(toast: undoToast)
-                                .id(undoToast.id)
-                                .padding(.top, 14)
-                                .transition(SpringMotion.reducesMotion ? .opacity : .asymmetric(
-                                    insertion: .move(edge: .top).combined(with: .opacity),
-                                    removal: .opacity
-                                ))
-                        }
-                    }
-                    .animation(SpringMotion.quick, value: undoToast?.id)
-                    // Clipping trims pixels, not the hit regions of enlarged
-                    // screen/camera overlays. Fence them inside the monitor.
-                    .contentShape(Rectangle())
-                    .shadow(color: EditorTheme.softShadow, radius: 22, y: 10)
+                EditorStagePreviewContainer(
+                    editorStore: editorStore,
+                    isCropping: isCropping,
+                    sourceDisplaySize: mediaSession.sourceDisplaySize,
+                    availableWidth: availableWidth,
+                    availableHeight: availableHeight,
+                    hudColor: inspectorPalette.fill,
+                    undoToast: undoToast,
+                    previewArea: previewArea
+                )
                 Spacer(minLength: 16)
                 stageHUD(layout: layout)
-                    .zIndex(1)
+                    .zIndex(50)
                 Spacer(minLength: 16)
             }
             .frame(width: size.width, height: size.height)
         }
         .background(EditorKeyboardRegion(context: .workspace))
-        .animation(SpringMotion.layout, value: ratio)
         .animation(nil, value: isCropping)
     }
 
@@ -222,4 +200,75 @@ extension EditorView {
     }
 
 
+}
+
+/// 隔离订阅 `interactionUpdates`：仅在高频拖拽草稿期间同步外框容器比例与阴影/HUD 边界，避免重绘顶层 `EditorView`。
+private struct EditorStagePreviewContainer<PreviewArea: View>: View {
+    let editorStore: EditorStore
+    @ObservedObject private var liveInteractionUpdates: EditorInteractionUpdates
+    let isCropping: Bool
+    let sourceDisplaySize: CGSize
+    let availableWidth: CGFloat
+    let availableHeight: CGFloat
+    let hudColor: Color
+    let undoToast: EditorUndoToast?
+    let previewArea: PreviewArea
+
+    init(
+        editorStore: EditorStore,
+        isCropping: Bool,
+        sourceDisplaySize: CGSize,
+        availableWidth: CGFloat,
+        availableHeight: CGFloat,
+        hudColor: Color,
+        undoToast: EditorUndoToast?,
+        previewArea: PreviewArea
+    ) {
+        self.editorStore = editorStore
+        _liveInteractionUpdates = ObservedObject(wrappedValue: editorStore.interactionUpdates)
+        self.isCropping = isCropping
+        self.sourceDisplaySize = sourceDisplaySize
+        self.availableWidth = availableWidth
+        self.availableHeight = availableHeight
+        self.hudColor = hudColor
+        self.undoToast = undoToast
+        self.previewArea = previewArea
+    }
+
+    var body: some View {
+        let _ = liveInteractionUpdates.revision
+        var workspaceCanvas = editorStore.previewProject.canvas
+        if isCropping {
+            workspaceCanvas.aspectRatio = .adaptive
+            workspaceCanvas.crop = .full
+        }
+        let ratio = EditorWorkspaceGeometry.aspectRatio(
+            canvas: workspaceCanvas,
+            sourceSize: sourceDisplaySize
+        )
+        let canvasWidth = min(availableWidth, availableHeight * ratio)
+        let canvasHeight = canvasWidth / ratio
+
+        return previewArea
+            .frame(width: canvasWidth, height: canvasHeight)
+            .clipped()
+            .overlay { EditorConsoleHUDOverlay(color: hudColor) }
+            .overlay(alignment: .top) {
+                if let undoToast {
+                    EditorUndoToastView(toast: undoToast)
+                        .id(undoToast.id)
+                        .padding(.top, 14)
+                        .transition(SpringMotion.reducesMotion ? .opacity : .asymmetric(
+                            insertion: .move(edge: .top).combined(with: .opacity),
+                            removal: .opacity
+                        ))
+                }
+            }
+            .animation(SpringMotion.quick, value: undoToast?.id)
+            // Clipping trims pixels, not the hit regions of enlarged
+            // screen/camera overlays. Fence them inside the monitor.
+            .contentShape(Rectangle())
+            .shadow(color: EditorTheme.softShadow, radius: 22, y: 10)
+            .animation(editorStore.interaction == nil && !isCropping ? SpringMotion.layout : nil, value: ratio)
+    }
 }

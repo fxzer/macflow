@@ -220,8 +220,17 @@ struct PreviewPreparedBackgroundCache {
         let wallpaperRevision: UInt64
     }
 
+    private struct BlurredWallpaperKey: Equatable {
+        let wallpaperRevision: UInt64
+        /// 量化为 0.5px 壁纸像素等效模糊半径，拖动边距改变画布宽高比时不重复执行 5K 高斯模糊。
+        let quantizedWallpaperBlur: Int
+    }
+
     private var key: Key?
     private var value: CIImage?
+    private var blurredWallpaperKey: BlurredWallpaperKey?
+    private var blurredWallpaper: CIImage?
+    private(set) var wallpaperBlurComputeCount = 0
 
     mutating func image(
         scene: FrameBackgroundScene,
@@ -258,19 +267,107 @@ struct PreviewPreparedBackgroundCache {
             width: max(canvasSize.width, 2),
             height: max(canvasSize.height, 2)
         )
-        let nextValue = SharedFrameRenderer.backgroundImage(
-            scene: scene,
-            canvasRect: canvasRect,
-            wallpaperSource: wallpaperSource
-        ).insertingIntermediate(cache: true)
+        let nextValue: CIImage
+        if scene.source.usesWallpaperMedia, let wallpaperSource {
+            nextValue = preparedWallpaperBackground(
+                scene: scene,
+                canvasRect: canvasRect,
+                wallpaperSource: wallpaperSource,
+                wallpaperRevision: wallpaperRevision
+            )
+        } else {
+            nextValue = SharedFrameRenderer.backgroundImage(
+                scene: scene,
+                canvasRect: canvasRect,
+                wallpaperSource: wallpaperSource
+            ).insertingIntermediate(cache: true)
+        }
         key = nextKey
         value = nextValue
         return nextValue
     }
 
+    private mutating func preparedWallpaperBackground(
+        scene: FrameBackgroundScene,
+        canvasRect: CGRect,
+        wallpaperSource: CIImage,
+        wallpaperRevision: UInt64
+    ) -> CIImage {
+        let sourceExtent = wallpaperSource.extent
+        let normalizedSource = (sourceExtent.minX == 0 && sourceExtent.minY == 0)
+            ? wallpaperSource
+            : wallpaperSource.transformed(
+                by: CGAffineTransform(translationX: -sourceExtent.minX, y: -sourceExtent.minY)
+            )
+        let sourceWidth = max(normalizedSource.extent.width, 1)
+        let sourceHeight = max(normalizedSource.extent.height, 1)
+
+        let preparedWallpaper: CIImage
+        let cachesFinalCroppedLayer: Bool
+        if scene.blurRadius > 0 {
+            let aspectFillScale = max(canvasRect.width / sourceWidth, canvasRect.height / sourceHeight)
+            let wallpaperBlur = scene.blurRadius / max(aspectFillScale, 0.000_1)
+            let quantizedBlurKey = max(1, Int((wallpaperBlur * 2).rounded()))
+            let nextBlurredKey = BlurredWallpaperKey(
+                wallpaperRevision: wallpaperRevision,
+                quantizedWallpaperBlur: quantizedBlurKey
+            )
+            if let cached = blurredWallpaper, blurredWallpaperKey == nextBlurredKey {
+                preparedWallpaper = cached
+            } else {
+                let workingScale = SharedGaussianBlur.scale(
+                    for: CGRect(x: 0, y: 0, width: sourceWidth, height: sourceHeight)
+                )
+                let workingBounds = CGRect(
+                    x: 0,
+                    y: 0,
+                    width: sourceWidth * workingScale,
+                    height: sourceHeight * workingScale
+                )
+                let workingSource = workingScale < 1
+                    ? normalizedSource.transformed(by: CGAffineTransform(scaleX: workingScale, y: workingScale))
+                    : normalizedSource
+                let workingBlurRadius = CGFloat(quantizedBlurKey) * 0.5 * workingScale
+                let blurred = SharedGaussianBlur.apply(
+                    workingSource,
+                    radius: workingBlurRadius,
+                    bounds: workingBounds,
+                    clampsEdges: true
+                ).insertingIntermediate(cache: true)
+                blurredWallpaperKey = nextBlurredKey
+                blurredWallpaper = blurred
+                wallpaperBlurComputeCount += 1
+                preparedWallpaper = blurred
+            }
+            cachesFinalCroppedLayer = false
+        } else {
+            preparedWallpaper = normalizedSource
+            cachesFinalCroppedLayer = true
+        }
+
+        let fillScale = max(
+            canvasRect.width / max(preparedWallpaper.extent.width, 1),
+            canvasRect.height / max(preparedWallpaper.extent.height, 1)
+        )
+        let scaled = preparedWallpaper.transformed(
+            by: CGAffineTransform(scaleX: fillScale, y: fillScale)
+        )
+        let cropped = scaled
+            .transformed(
+                by: CGAffineTransform(
+                    translationX: canvasRect.midX - scaled.extent.midX,
+                    y: canvasRect.midY - scaled.extent.midY
+                )
+            )
+            .cropped(to: canvasRect)
+        return cachesFinalCroppedLayer ? cropped.insertingIntermediate(cache: true) : cropped
+    }
+
     mutating func reset() {
         key = nil
         value = nil
+        blurredWallpaperKey = nil
+        blurredWallpaper = nil
     }
 }
 

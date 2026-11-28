@@ -50,6 +50,8 @@ extension SharedRenderedPreviewNSView {
         layer.displaySyncEnabled = false
         layer.presentsWithTransaction = false
         layer.allowsNextDrawableTimeout = true
+        layer.contentsGravity = .resizeAspectFill
+        layer.masksToBounds = true
         layer.isOpaque = false
         layer.backgroundColor = NSColor.clear.cgColor
     }
