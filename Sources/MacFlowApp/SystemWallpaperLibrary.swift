@@ -810,7 +810,7 @@ enum SystemWallpaperThumbnailLoader {
     /// and never decode a full still merely to populate the grid.
     private static let cache: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 42
+        cache.countLimit = 96
         cache.totalCostLimit = 16 * 1_024 * 1_024
         return cache
     }()

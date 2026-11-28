@@ -41,6 +41,16 @@ struct ImportedProjectOverlayAsset: Equatable, Sendable {
     let url: URL
 }
 
+struct ProjectCustomWallpaperAsset: Identifiable, Equatable, Sendable {
+    let relativePath: String
+    let url: URL
+    let isVideo: Bool
+    let createdAt: Date
+
+    var id: String { relativePath }
+    var displayName: String { url.lastPathComponent }
+}
+
 enum ProjectAssetTransferError: LocalizedError, Equatable, Sendable {
     case unavailableProject
     case invalidImportedAsset
@@ -1053,6 +1063,80 @@ enum ProjectStore {
               components.first == "assets",
               destinationURL.deletingLastPathComponent() == assetsURL,
               destinationURL == imported.url.standardizedFileURL else {
+            throw ProjectAssetTransferError.invalidImportedAsset
+        }
+        guard FileManager.default.fileExists(atPath: destinationURL.path) else {
+            return
+        }
+        try FileManager.default.removeItem(at: destinationURL)
+    }
+
+    static func listCustomWallpapers(
+        in session: RecordingSession
+    ) -> [ProjectCustomWallpaperAsset] {
+        let assetsURL = session.packageURL
+            .appendingPathComponent("assets", isDirectory: true)
+            .standardizedFileURL
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: assetsURL,
+            includingPropertiesForKeys: [
+                .isRegularFileKey,
+                .creationDateKey,
+                .contentModificationDateKey,
+            ],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+
+        return urls.compactMap { url -> ProjectCustomWallpaperAsset? in
+            let values = try? url.resourceValues(forKeys: [
+                .isRegularFileKey,
+                .creationDateKey,
+                .contentModificationDateKey,
+            ])
+            guard values?.isRegularFile == true else { return nil }
+            let filename = url.lastPathComponent
+            let isCustomImage = filename.hasPrefix("wallpaper-")
+            let isCustomVideo = filename.hasPrefix("background-video-")
+            guard isCustomImage || isCustomVideo else { return nil }
+            let createdAt = values?.creationDate
+                ?? values?.contentModificationDate
+                ?? .distantPast
+            return ProjectCustomWallpaperAsset(
+                relativePath: "assets/\(filename)",
+                url: url,
+                isVideo: isCustomVideo || SystemWallpaperLibrary.isVideoURL(url),
+                createdAt: createdAt
+            )
+        }
+        .sorted { lhs, rhs in
+            if lhs.createdAt != rhs.createdAt {
+                return lhs.createdAt > rhs.createdAt
+            }
+            return lhs.relativePath > rhs.relativePath
+        }
+    }
+
+    static func removeCustomWallpaper(
+        relativePath: String,
+        session: RecordingSession
+    ) throws {
+        let assetsURL = session.packageURL
+            .appendingPathComponent("assets", isDirectory: true)
+            .standardizedFileURL
+        let destinationURL = session.packageURL
+            .appendingPathComponent(relativePath)
+            .standardizedFileURL
+        let components = relativePath.split(separator: "/")
+        let filename = destinationURL.lastPathComponent
+        let isCustomWallpaper = filename.hasPrefix("wallpaper-")
+            || filename.hasPrefix("background-video-")
+        guard !relativePath.hasPrefix("/"),
+              components.count == 2,
+              components.first == "assets",
+              isCustomWallpaper,
+              destinationURL.deletingLastPathComponent() == assetsURL else {
             throw ProjectAssetTransferError.invalidImportedAsset
         }
         guard FileManager.default.fileExists(atPath: destinationURL.path) else {

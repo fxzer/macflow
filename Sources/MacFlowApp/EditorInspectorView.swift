@@ -55,6 +55,9 @@ struct EditorInspectorView: View {
     /// Direction of the last tool change on the rail, so pages arrive from it.
     var tabMovesDown = true
     let onChooseWallpaper: () -> BackgroundSource?
+    let onImportWallpaperURL: (URL) -> BackgroundSource?
+    let onListCustomWallpapers: () -> [ProjectCustomWallpaperAsset]
+    let onRemoveCustomWallpaper: (String) throws -> Void
     let onError: (String) -> Void
 
     @State var zoomTrackCache = EditorInspectorZoomTrackCache()
@@ -85,6 +88,9 @@ struct EditorInspectorView: View {
         contentHeight: CGFloat = .infinity,
         tabMovesDown: Bool = true,
         onChooseWallpaper: @escaping () -> BackgroundSource?,
+        onImportWallpaperURL: @escaping (URL) -> BackgroundSource? = { _ in nil },
+        onListCustomWallpapers: @escaping () -> [ProjectCustomWallpaperAsset] = { [] },
+        onRemoveCustomWallpaper: @escaping (String) throws -> Void = { _ in },
         onError: @escaping (String) -> Void
     ) {
         _editorStore = ObservedObject(wrappedValue: editorStore)
@@ -102,6 +108,9 @@ struct EditorInspectorView: View {
         self.contentHeight = contentHeight
         self.tabMovesDown = tabMovesDown
         self.onChooseWallpaper = onChooseWallpaper
+        self.onImportWallpaperURL = onImportWallpaperURL
+        self.onListCustomWallpapers = onListCustomWallpapers
+        self.onRemoveCustomWallpaper = onRemoveCustomWallpaper
         self.onError = onError
     }
 
@@ -477,7 +486,10 @@ struct EditorInspectorView: View {
                         systemWallpaperCatalog: systemWallpaperCatalog,
                         onChooseWallpaper: onChooseWallpaper,
                         onError: onError,
-                        usesCompactLayout: usesCompactBackgroundLayout
+                        usesCompactLayout: usesCompactBackgroundLayout,
+                        onImportWallpaperURL: onImportWallpaperURL,
+                        onListCustomWallpapers: onListCustomWallpapers,
+                        onRemoveCustomWallpaper: onRemoveCustomWallpaper
                     )
                     if !showsFrameInspectorNavigation && !editorStore.previewProject.canvas.usesNoBackground {
                         backgroundBlurSection

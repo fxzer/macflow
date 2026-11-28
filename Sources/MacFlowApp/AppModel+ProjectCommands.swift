@@ -576,6 +576,43 @@ extension AppModel {
         }
     }
 
+    func importWallpaperAsset(from sourceURL: URL) -> BackgroundSource? {
+        guard let currentSession else {
+            errorMessage = "请先完成一次真实录制，再把壁纸保存进项目。"
+            return nil
+        }
+        guard let type = UTType(filenameExtension: sourceURL.pathExtension),
+              Self.supportedWallpaperTypes.contains(where: { type.conforms(to: $0) }) else {
+            errorMessage = appLocalized("不支持该文件格式，请选择 PNG、JPG、HEIC、TIFF、MP4 或 MOV。")
+            return nil
+        }
+        do {
+            return try importBackgroundAsset(from: sourceURL, session: currentSession)
+        } catch {
+            errorMessage = appErrorDescription(error)
+            return nil
+        }
+    }
+
+    func listCustomWallpaperAssets() -> [ProjectCustomWallpaperAsset] {
+        guard let currentSession else { return [] }
+        return ProjectStore.listCustomWallpapers(in: currentSession)
+    }
+
+    func removeCustomWallpaperAsset(relativePath: String) throws {
+        guard let currentSession else {
+            throw ProjectAssetTransferError.unavailableProject
+        }
+        try ProjectStore.removeCustomWallpaper(
+            relativePath: relativePath,
+            session: currentSession
+        )
+    }
+
+    private static let supportedWallpaperTypes: [UTType] = [
+        .png, .jpeg, .heic, .tiff, .movie, .mpeg4Movie, .quickTimeMovie,
+    ]
+
     func chooseOverlayImageAsset() -> (relativePath: String, url: URL)? {
         guard let currentSession else {
             errorMessage = "请先打开一个可编辑项目。"

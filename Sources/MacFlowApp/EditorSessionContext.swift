@@ -104,6 +104,9 @@ final class EditorHostActions: ObservableObject {
     private let openProjectAction: () -> Void
     private let deleteProjectAction: () -> Void
     private let chooseWallpaperAction: () -> BackgroundSource?
+    private let importWallpaperFromURLAction: (URL) -> BackgroundSource?
+    private let listCustomWallpapersAction: () -> [ProjectCustomWallpaperAsset]
+    private let removeCustomWallpaperAction: (String) throws -> Void
     private let importOverlayImageAction: () -> String?
     private let importOverlayImageFromURLAction: (URL) -> String?
     private let pasteOverlayImageAction: () -> String?
@@ -124,6 +127,9 @@ final class EditorHostActions: ObservableObject {
         openProject: @escaping () -> Void,
         deleteProject: @escaping () -> Void,
         chooseWallpaper: @escaping () -> BackgroundSource?,
+        importWallpaperFromURL: @escaping (URL) -> BackgroundSource? = { _ in nil },
+        listCustomWallpapers: @escaping () -> [ProjectCustomWallpaperAsset] = { [] },
+        removeCustomWallpaper: @escaping (String) throws -> Void = { _ in },
         importOverlayImage: @escaping () -> String? = { nil },
         importOverlayImageFromURL: @escaping (URL) -> String? = { _ in nil },
         pasteOverlayImage: @escaping () -> String? = { nil },
@@ -140,6 +146,9 @@ final class EditorHostActions: ObservableObject {
         openProjectAction = openProject
         deleteProjectAction = deleteProject
         chooseWallpaperAction = chooseWallpaper
+        importWallpaperFromURLAction = importWallpaperFromURL
+        listCustomWallpapersAction = listCustomWallpapers
+        removeCustomWallpaperAction = removeCustomWallpaper
         importOverlayImageAction = importOverlayImage
         importOverlayImageFromURLAction = importOverlayImageFromURL
         pasteOverlayImageAction = pasteOverlayImage
@@ -179,6 +188,18 @@ final class EditorHostActions: ObservableObject {
 
     func chooseWallpaper() -> BackgroundSource? {
         chooseWallpaperAction()
+    }
+
+    func importWallpaper(from url: URL) -> BackgroundSource? {
+        importWallpaperFromURLAction(url)
+    }
+
+    func listCustomWallpapers() -> [ProjectCustomWallpaperAsset] {
+        listCustomWallpapersAction()
+    }
+
+    func removeCustomWallpaper(relativePath: String) throws {
+        try removeCustomWallpaperAction(relativePath)
     }
 
     func importOverlayImage() -> String? {
@@ -380,6 +401,18 @@ extension EditorSessionContext {
             chooseWallpaper: { [weak model] in
                 guard model?.editorSessionID == id.rawValue else { return nil }
                 return model?.chooseWallpaperAsset()
+            },
+            importWallpaperFromURL: { [weak model] url in
+                guard model?.editorSessionID == id.rawValue else { return nil }
+                return model?.importWallpaperAsset(from: url)
+            },
+            listCustomWallpapers: { [weak model] in
+                guard model?.editorSessionID == id.rawValue else { return [] }
+                return model?.listCustomWallpaperAssets() ?? []
+            },
+            removeCustomWallpaper: { [weak model] relativePath in
+                guard model?.editorSessionID == id.rawValue else { return }
+                try model?.removeCustomWallpaperAsset(relativePath: relativePath)
             },
             importOverlayImage: { [weak model] in
                 guard model?.editorSessionID == id.rawValue else { return nil }

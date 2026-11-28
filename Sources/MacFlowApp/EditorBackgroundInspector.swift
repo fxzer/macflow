@@ -2,23 +2,26 @@ import AppKit
 import RecorderCore
 import SwiftUI
 
-/// Keeps the canvas background focused on four useful sources: the current
-/// Mac's wallpapers, simple patterns, dynamic backgrounds, and custom media.
+/// Keeps the canvas background focused on three sources: wallpapers (static,
+/// dynamic, and custom media), patterns, and gradients.
 struct EditorBackgroundInspector: View {
     @ObservedObject var editorStore: EditorStore
     @ObservedObject var systemWallpaperCatalog: SystemWallpaperCatalog
     let onChooseWallpaper: () -> BackgroundSource?
     let onError: (String) -> Void
     var usesCompactLayout = false
+    var onImportWallpaperURL: (URL) -> BackgroundSource? = { _ in nil }
+    var onListCustomWallpapers: () -> [ProjectCustomWallpaperAsset] = { [] }
+    var onRemoveCustomWallpaper: (String) throws -> Void = { _ in }
 
     @Environment(\.consolePalette) private var palette
     @State var selectedBackgroundTab: BackgroundPanelTab = .wallpaper
+    @State var selectedWallpaperCategory: WallpaperLibraryCategory = .staticImages
     @State private var backgroundSwapEdge: Edge = .trailing
     @State var selectedSystemAssetID: String?
     @State var selectedSystemVariantByGroup: [String: String] = [:]
-    @State var systemImageGroupLimit = 12
-    @State var showsWallpaperBrowser = false
-    @State var systemVideoGroupLimit = 12
+    @State var customWallpapers: [ProjectCustomWallpaperAsset] = []
+    @State var isWallpaperDropTargeted = false
     @State var lastStyledBackgroundSource: BackgroundSource?
 
     var body: some View {
@@ -49,14 +52,6 @@ struct EditorBackgroundInspector: View {
                     patternGrid
                 case .dynamic:
                     dynamicFlowGrid
-                case .image:
-                    VStack(alignment: .leading, spacing: 8) {
-                        Button(action: chooseWallpaper) {
-                            EditorSymbolLabel("选择图片或视频…", systemImage: "photo.badge.plus")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.editorQuiet)
-                    }
                 }
                 }
                 .id(selectedBackgroundTab)
@@ -67,24 +62,17 @@ struct EditorBackgroundInspector: View {
                 }
             }
             .onAppear {
+                refreshCustomWallpapers()
                 synchronizeBackgroundNavigation(
                     with: editorStore.project.canvas.backgroundSource
                 )
             }
             .onChange(of: editorStore.project.canvas.backgroundSource) { _, source in
+                refreshCustomWallpapers()
                 synchronizeBackgroundNavigation(with: source)
             }
             .task {
                 await systemWallpaperCatalog.loadIfNeeded()
-            }
-            .sheet(isPresented: $showsWallpaperBrowser) {
-                EditorWallpaperBrowser {
-                    systemGroupGrid(systemWallpaperCatalog.imageGroups, columns: 4)
-                    if !systemWallpaperCatalog.videoGroups.isEmpty {
-                        Text(appLocalized("动态壁纸")).font(.appUI(size: 13, weight: .semibold))
-                        systemGroupGrid(systemWallpaperCatalog.videoGroups, columns: 4)
-                    }
-                }
             }
     }
 
@@ -144,6 +132,12 @@ struct EditorBackgroundInspector: View {
                 }
             }
 
+            backgroundMotionToggleRow(
+                title: "动态光效",
+                subtitle: "开启后纹理缓慢流动并叠加光晕",
+                keyPath: \.patternAnimated,
+                actionName: "切换纹理动态光效"
+            )
             backgroundControlSliders(dynamic: false)
         }
     }
@@ -151,13 +145,13 @@ struct EditorBackgroundInspector: View {
     var dynamicFlowGrid: some View {
         VStack(alignment: .leading, spacing: 12) {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-                ForEach(DynamicBackgroundPreset.allCases) { preset in
+                ForEach(DynamicBackgroundPreset.gradientCases) { preset in
                     let isSelected = editorStore.project.canvas.backgroundSource == .dynamicFlow(preset)
                     Button {
                         var canvas = editorStore.project.canvas
                         canvas.backgroundSource = .dynamicFlow(preset)
                         performEditorCommand {
-                            try editorStore.replaceCanvas(with: canvas, actionName: "选择动态背景")
+                            try editorStore.replaceCanvas(with: canvas, actionName: "选择渐变背景")
                         }
                     } label: {
                         Color.clear.aspectRatio(1, contentMode: .fit)
@@ -180,9 +174,50 @@ struct EditorBackgroundInspector: View {
                 }
             }
 
-            Text(appLocalized("调整流彩色块的大小与浓度；动画速度由所选预设决定。"))
-                .font(.appUI(size: 11)).foregroundStyle(.secondary)
+            backgroundMotionToggleRow(
+                title: "流光动效",
+                subtitle: "开启后渐变光晕随播放缓慢流动",
+                keyPath: \.gradientAnimated,
+                actionName: "切换渐变流光动效"
+            )
             backgroundControlSliders(dynamic: true)
+        }
+    }
+
+    private func backgroundMotionToggleRow(
+        title: String,
+        subtitle: String,
+        keyPath: WritableKeyPath<CanvasStyle, Bool>,
+        actionName: String
+    ) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(appLocalized(title))
+                    .font(.appUI(size: 12, weight: .medium))
+                    .foregroundStyle(EditorTheme.primaryText)
+                Text(appLocalized(subtitle))
+                    .font(.appUI(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 6)
+            Toggle(
+                appLocalized(title),
+                isOn: Binding(
+                    get: { editorStore.previewProject.canvas[keyPath: keyPath] },
+                    set: { enabled in
+                        var canvas = editorStore.project.canvas
+                        guard canvas[keyPath: keyPath] != enabled else { return }
+                        canvas[keyPath: keyPath] = enabled
+                        performEditorCommand {
+                            try editorStore.replaceCanvas(with: canvas, actionName: actionName)
+                        }
+                    }
+                )
+            )
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .tint(RecorderStyle.switchTint)
         }
     }
 
@@ -201,8 +236,8 @@ struct EditorBackgroundInspector: View {
     private func backgroundScaleBinding(dynamic: Bool) -> Binding<Double> {
         editorCanvasBinding(
             store: editorStore,
-            keyPath: \.patternScale,
-            actionName: dynamic ? "调整流彩大小" : "调整图案大小",
+            keyPath: dynamic ? \.gradientScale : \.patternScale,
+            actionName: dynamic ? "调整流光大小" : "调整图案大小",
             onError: onError
         )
     }
@@ -210,30 +245,42 @@ struct EditorBackgroundInspector: View {
     private func backgroundOpacityBinding(dynamic: Bool) -> Binding<Double> {
         editorCanvasBinding(
             store: editorStore,
-            keyPath: \.patternOpacity,
-            actionName: dynamic ? "调整流彩浓度" : "调整图案不透明度",
+            keyPath: dynamic ? \.gradientOpacity : \.patternOpacity,
+            actionName: dynamic ? "调整流光浓度" : "调整图案不透明度",
             onError: onError
         )
     }
 
     private func backgroundControlSliders(dynamic: Bool) -> some View {
         let canvas = editorStore.previewProject.canvas
-        let isAtDefaults = abs(canvas.patternScale - 1) < 0.000_1
-            && abs(canvas.patternOpacity - 1) < 0.000_1
+        let isAtDefaults = dynamic
+            ? (abs(canvas.gradientScale - 1) < 0.000_1
+                && abs(canvas.gradientOpacity - 1) < 0.000_1
+                && canvas.gradientAnimated)
+            : (abs(canvas.patternScale - 1) < 0.000_1
+                && abs(canvas.patternOpacity - 1) < 0.000_1
+                && !canvas.patternAnimated)
         return VStack(spacing: 8) {
             HStack(spacing: 6) {
-                Text(appLocalized(dynamic ? "流彩调节" : "图案调节"))
+                Text(appLocalized(dynamic ? "流光调节" : "纹理调节"))
                     .font(.appUI(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 EditorInspectorResetButton(isDisabled: isAtDefaults) {
                     var next = editorStore.project.canvas
-                    next.patternScale = 1
-                    next.patternOpacity = 1
+                    if dynamic {
+                        next.gradientScale = 1
+                        next.gradientOpacity = 1
+                        next.gradientAnimated = true
+                    } else {
+                        next.patternScale = 1
+                        next.patternOpacity = 1
+                        next.patternAnimated = false
+                    }
                     performEditorCommand {
                         try editorStore.replaceCanvas(
                             with: next,
-                            actionName: dynamic ? "还原流彩参数" : "还原图案参数"
+                            actionName: dynamic ? "还原流光参数" : "还原纹理参数"
                         )
                     }
                 }
@@ -241,7 +288,7 @@ struct EditorBackgroundInspector: View {
 
             EditorTransactionalSliderRow(
                 editorStore: editorStore,
-                title: dynamic ? "流彩大小" : "图案大小",
+                title: dynamic ? "流光大小" : "图案大小",
                 value: backgroundScaleBinding(dynamic: dynamic),
                 range: 0.5...5.0,
                 commandScope: .canvas,
@@ -332,18 +379,32 @@ private struct PatternMiniatureView: View {
                     }
                 }
             case .isometricMesh:
-                Color(white: 0.075)
-                Canvas { context, size in
-                    var path = Path()
-                    let step: CGFloat = 14
-                    for offset in stride(from: -size.height, through: size.width + size.height, by: step) {
-                        path.move(to: CGPoint(x: offset, y: 0))
-                        path.addLine(to: CGPoint(x: offset + size.height, y: size.height))
-                        path.move(to: CGPoint(x: offset, y: size.height))
-                        path.addLine(to: CGPoint(x: offset + size.height, y: 0))
-                    }
-                    context.stroke(path, with: .color(Color(red: 0.31, green: 0.29, blue: 0.26)), lineWidth: 0.75)
+                isometricMeshView(
+                    background: Color(white: 0.075),
+                    stroke: Color(red: 0.31, green: 0.29, blue: 0.26)
+                )
+            case .lightIsometricMesh:
+                isometricMeshView(
+                    background: Color(white: 0.968),
+                    stroke: Color(red: 0.76, green: 0.78, blue: 0.81)
+                )
+            }
+        }
+    }
+
+    private func isometricMeshView(background: Color, stroke: Color) -> some View {
+        ZStack {
+            background
+            Canvas { context, size in
+                var path = Path()
+                let step: CGFloat = 14
+                for offset in stride(from: -size.height, through: size.width + size.height, by: step) {
+                    path.move(to: CGPoint(x: offset, y: 0))
+                    path.addLine(to: CGPoint(x: offset + size.height, y: size.height))
+                    path.move(to: CGPoint(x: offset, y: size.height))
+                    path.addLine(to: CGPoint(x: offset + size.height, y: 0))
                 }
+                context.stroke(path, with: .color(stroke), lineWidth: 0.75)
             }
         }
     }
@@ -378,8 +439,8 @@ private struct DynamicFlowMiniatureView: View {
                 case .starfieldDots:
                     Color(white: 0.055)
                     movingDots(time: time)
-                case .auroraFluid:
-                    fluidClouds(time: time)
+                case .auroraFluid, .twilightViolet, .amberHorizon, .emeraldMist, .crimsonVelvet, .silverGraphite:
+                    fluidClouds(time: time, palette: preset.gradientPalette)
                 }
             }
         }
@@ -393,35 +454,42 @@ private struct DynamicFlowMiniatureView: View {
         }
     }
 
-    private func fluidClouds(time: TimeInterval) -> some View {
-        GeometryReader { proxy in
+    private func swiftUIColor(_ rgb: DynamicGradientRGB) -> Color {
+        Color(red: rgb.r, green: rgb.g, blue: rgb.b)
+    }
+
+    private func fluidClouds(
+        time: TimeInterval,
+        palette: DynamicGradientPalette
+    ) -> some View {
+        let haloColors = palette.halos.map { swiftUIColor($0.color) }
+        return GeometryReader { proxy in
             ZStack {
                 LinearGradient(
-                    colors: [
-                        Color(red: 0.025, green: 0.085, blue: 0.20),
-                        Color(red: 0.015, green: 0.028, blue: 0.075),
-                    ],
+                    colors: [swiftUIColor(palette.base0), swiftUIColor(palette.base1)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
-                fluidBlob(
-                    color: Color(red: 0.08, green: 0.42, blue: 0.96),
-                    size: proxy.size.width * 0.92,
-                    x: proxy.size.width * (0.28 + 0.16 * cos(time * 0.19)),
-                    y: proxy.size.height * (0.32 + 0.18 * sin(time * 0.27))
-                )
-                fluidBlob(
-                    color: Color(red: 0.08, green: 0.83, blue: 0.96),
-                    size: proxy.size.width * 0.70,
-                    x: proxy.size.width * (0.72 + 0.13 * sin(time * 0.14)),
-                    y: proxy.size.height * (0.68 + 0.16 * cos(time * 0.22))
-                )
-                fluidBlob(
-                    color: Color.white,
-                    size: proxy.size.width * 0.48,
-                    x: proxy.size.width * (0.52 + 0.17 * cos(time * 0.11 + 1.4)),
-                    y: proxy.size.height * (0.45 + 0.14 * sin(time * 0.17 + 1.4))
-                )
+                if haloColors.count >= 3 {
+                    fluidBlob(
+                        color: haloColors[0],
+                        size: proxy.size.width * 0.92,
+                        x: proxy.size.width * (0.28 + 0.16 * cos(time * palette.halos[0].freqX)),
+                        y: proxy.size.height * (0.32 + 0.18 * sin(time * palette.halos[0].freqY))
+                    )
+                    fluidBlob(
+                        color: haloColors[1],
+                        size: proxy.size.width * 0.70,
+                        x: proxy.size.width * (0.72 + 0.13 * sin(time * palette.halos[1].freqX)),
+                        y: proxy.size.height * (0.68 + 0.16 * cos(time * palette.halos[1].freqY))
+                    )
+                    fluidBlob(
+                        color: haloColors[2],
+                        size: proxy.size.width * 0.48,
+                        x: proxy.size.width * (0.52 + 0.17 * cos(time * palette.halos[2].freqX + 1.4)),
+                        y: proxy.size.height * (0.45 + 0.14 * sin(time * palette.halos[2].freqY + 1.4))
+                    )
+                }
             }
             .clipped()
         }

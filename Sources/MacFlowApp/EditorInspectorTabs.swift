@@ -51,9 +51,8 @@ enum FrameInspectorTab: String, CaseIterable, Identifiable {
 
 enum BackgroundPanelTab: String, CaseIterable, Identifiable {
     case wallpaper = "壁纸"
-    case pattern = "网格"
-    case dynamic = "动效"
-    case image = "自定"
+    case pattern = "纹理"
+    case dynamic = "渐变"
 
     var id: String { rawValue }
     var localizedLabel: String { appLocalized(rawValue) }
@@ -62,10 +61,18 @@ enum BackgroundPanelTab: String, CaseIterable, Identifiable {
         switch self {
         case .wallpaper: return "photo"
         case .pattern: return "grid"
-        case .dynamic: return "waveform.path.ecg.rectangle"
-        case .image: return "photo.badge.plus"
+        case .dynamic: return "sparkles"
         }
     }
+}
+
+enum WallpaperLibraryCategory: String, CaseIterable, Identifiable {
+    case staticImages = "静态"
+    case videos = "动态"
+    case custom = "自定义"
+
+    var id: String { rawValue }
+    var localizedLabel: String { appLocalized(rawValue) }
 }
 
 enum CropEdge {

@@ -42,95 +42,210 @@ extension EditorBackgroundInspector {
         .accessibilityIdentifier("editor.background.enabled")
     }
 
-    var wallpaperReloadButton: some View {
-        Button {
-            Task { await systemWallpaperCatalog.refresh() }
-        } label: {
-            ZStack {
-                EditorSymbol("arrow.clockwise", size: 14)
-                    .opacity(usesCompactLayout && systemWallpaperCatalog.isLoading ? 0 : 1)
-                if usesCompactLayout, systemWallpaperCatalog.isLoading {
-                    ProgressView().controlSize(.mini)
+    var wallpaperLibraryGrid: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            wallpaperCategoryPicker
+
+            Group {
+                switch selectedWallpaperCategory {
+                case .staticImages:
+                    staticWallpaperContent
+                case .videos:
+                    dynamicWallpaperContent
+                case .custom:
+                    customWallpaperContent
                 }
             }
-            .frame(width: 14, height: 14)
         }
-        .buttonStyle(.editorQuiet)
-        .disabled(systemWallpaperCatalog.isLoading)
-        .help("重新读取本机壁纸")
-        .accessibilityLabel("重新读取本机壁纸")
+        .padding(isWallpaperDropTargeted ? 4 : 0)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(
+                    EditorTheme.selectionTint,
+                    style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])
+                )
+                .opacity(isWallpaperDropTargeted ? 1 : 0)
+        )
+        .animation(SpringMotion.quick, value: isWallpaperDropTargeted)
+        .dropDestination(for: URL.self) { urls, _ in
+            handleDroppedWallpaperURLs(urls)
+        } isTargeted: { targeted in
+            isWallpaperDropTargeted = targeted
+        }
+        .task {
+            refreshCustomWallpapers()
+            synchronizeSystemWallpaperSelection(
+                with: editorStore.project.canvas.backgroundSource
+            )
+            await systemWallpaperCatalog.monitorChanges()
+        }
+        .onChange(of: systemWallpaperCatalog.assets) { _, _ in
+            synchronizeSystemWallpaperSelection(
+                with: editorStore.project.canvas.backgroundSource
+            )
+        }
     }
 
-    var wallpaperLibraryGrid: some View {
-        systemWallpaperSection
-            .task {
-                synchronizeSystemWallpaperSelection(
-                    with: editorStore.project.canvas.backgroundSource
-                )
-                await systemWallpaperCatalog.monitorChanges()
+    private var wallpaperCategoryPicker: some View {
+        HStack(spacing: 4) {
+            ForEach(WallpaperLibraryCategory.allCases) { category in
+                let isSelected = selectedWallpaperCategory == category
+                let countBadge = category == .custom && !customWallpapers.isEmpty
+                    ? " \(customWallpapers.count)"
+                    : ""
+                Button {
+                    withAnimation(SpringMotion.quick) {
+                        selectedWallpaperCategory = category
+                    }
+                } label: {
+                    Text(category.localizedLabel + countBadge)
+                        .font(.appUI(size: 11, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? EditorTheme.primaryText : .secondary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(
+                            isSelected ? EditorTheme.chrome(0.11) : Color.clear,
+                            in: Capsule(style: .continuous)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("editor.wallpaper.category.\(category.rawValue)")
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
-            .onChange(of: systemWallpaperCatalog.assets) { _, _ in
-                synchronizeSystemWallpaperSelection(
-                    with: editorStore.project.canvas.backgroundSource
-                )
-            }
-    }
-
-    @ViewBuilder
-    var systemWallpaperSection: some View {
-        HStack(spacing: 8) {
-            Text(appLocalized("本机壁纸"))
-                .font(.appUI(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
-            Spacer()
+            Spacer(minLength: 0)
             if systemWallpaperCatalog.isLoading {
                 ProgressView().controlSize(.mini)
             }
-            Button {
-                showsWallpaperBrowser = true
-            } label: {
-                HStack(spacing: 3) {
-                    Text(appLocalized("全部"))
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
-                }
-                .font(.appUI(size: 11, weight: .medium))
-                .foregroundStyle(EditorTheme.primaryText)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(EditorTheme.chrome(0.08), in: Capsule(style: .continuous))
-                .overlay(Capsule(style: .continuous).strokeBorder(EditorTheme.chrome(0.14), lineWidth: 0.5))
-            }
-            .buttonStyle(.plain)
-            .help(appLocalized("浏览全部壁纸…"))
-            .accessibilityLabel(appLocalized("浏览全部壁纸"))
-            .accessibilityIdentifier("editor.wallpaper.browse-all")
-            wallpaperReloadButton
         }
+    }
 
+    @ViewBuilder
+    private var staticWallpaperContent: some View {
         let current = systemWallpaperCatalog.currentDesktopGroup
-        let initial = Array(systemWallpaperCatalog.imageGroups.prefix(systemImageGroupLimit))
-        let selected = systemWallpaperCatalog.imageGroups.first {
-            $0.assets.contains { $0.id == selectedSystemAssetID }
-        }
-        let images = initial + (selected.map { item in initial.contains(where: { $0.id == item.id }) ? [] : [item] } ?? [])
-        let groups = (current.map { [$0] } ?? []) + images.filter { $0.id != current?.id }
+        let groups = (current.map { [$0] } ?? [])
+            + systemWallpaperCatalog.imageGroups.filter { $0.id != current?.id }
         systemGroupGrid(groups)
         if let issue = systemWallpaperCatalog.currentDesktopIssue, current == nil {
-            Text(issue).font(.appUI(size: 11)).foregroundStyle(.secondary)
-        }
-        if !systemWallpaperCatalog.videoGroups.isEmpty {
-            Text("动态壁纸").font(.appUI(size: 11)).foregroundStyle(.secondary)
-            systemGroupGrid(Array(systemWallpaperCatalog.videoGroups.prefix(systemVideoGroupLimit)))
-            if systemWallpaperCatalog.videoGroups.count > systemVideoGroupLimit {
-                Button("显示更多动态壁纸") { systemVideoGroupLimit += 16 }
-                    .buttonStyle(.editorGhost)
+            HStack(spacing: 6) {
+                Text(issue)
+                    .font(.appUI(size: 11))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Button(appLocalized("重试")) {
+                    Task { await systemWallpaperCatalog.refresh() }
+                }
+                .font(.appUI(size: 11, weight: .medium))
+                .buttonStyle(.plain)
+                .foregroundStyle(EditorTheme.selectionTint)
             }
         }
     }
 
-    func systemGroupGrid(_ groups: [SystemWallpaperGroup], columns: Int = 2) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: columns), spacing: 14) {
+    @ViewBuilder
+    private var dynamicWallpaperContent: some View {
+        if systemWallpaperCatalog.videoGroups.isEmpty {
+            Text(appLocalized("暂无本机动态壁纸"))
+                .font(.appUI(size: 11))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 8)
+        } else {
+            systemGroupGrid(systemWallpaperCatalog.videoGroups)
+        }
+    }
+
+    @ViewBuilder
+    private var customWallpaperContent: some View {
+        if customWallpapers.isEmpty {
+            Button(action: chooseWallpaper) {
+                VStack(spacing: 6) {
+                    EditorSymbol("photo.badge.plus", size: 20)
+                        .foregroundStyle(.secondary)
+                    Text(appLocalized("导入或拖入图片、视频"))
+                        .font(.appUI(size: 12, weight: .medium))
+                        .foregroundStyle(EditorTheme.primaryText)
+                    Text(appLocalized("支持 PNG、JPG、HEIC、MP4、MOV"))
+                        .font(.appUI(size: 10.5))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 114)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(EditorTheme.chrome(0.03))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(
+                            EditorTheme.chrome(0.18),
+                            style: StrokeStyle(lineWidth: 1, dash: [5, 4])
+                        )
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("editor.wallpaper.custom-empty-import")
+        } else {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3),
+                spacing: 12
+            ) {
+                customWallpaperImportTile
+                ForEach(Array(customWallpapers.enumerated()), id: \.element.id) { index, asset in
+                    CustomWallpaperCardView(
+                        asset: asset,
+                        title: customWallpapers.count == 1
+                            ? appLocalized("自定义")
+                            : String(format: appLocalized("自定义 %d"), index + 1),
+                        isSelected: isCustomWallpaperSelected(asset),
+                        onSelect: { selectCustomWallpaper(asset) },
+                        onRemove: { removeCustomWallpaper(asset) }
+                    )
+                }
+            }
+        }
+    }
+
+    private var customWallpaperImportTile: some View {
+        VStack(spacing: 5) {
+            Button(action: chooseWallpaper) {
+                Color.clear.aspectRatio(16.0 / 10.0, contentMode: .fit)
+                    .overlay {
+                        VStack(spacing: 3) {
+                            EditorSymbol("plus", size: 14)
+                                .font(.appUI(size: 13, weight: .semibold))
+                                .foregroundStyle(EditorTheme.primaryText)
+                        }
+                    }
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(EditorTheme.chrome(0.03))
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(
+                                EditorTheme.chrome(0.20),
+                                style: StrokeStyle(lineWidth: 1, dash: [4, 3])
+                            )
+                    }
+            }
+            .buttonStyle(.editorThumbnail)
+            .focusEffectDisabled()
+            .help(appLocalized("导入或拖入图片、视频"))
+            .accessibilityIdentifier("editor.wallpaper.custom-import-tile")
+
+            Text(appLocalized("导入"))
+                .font(.appUI(size: 11))
+                .foregroundStyle(EditorTheme.chrome(0.65))
+                .lineLimit(1)
+                .frame(height: 18)
+        }
+    }
+
+    func systemGroupGrid(_ groups: [SystemWallpaperGroup], columns: Int = 3) -> some View {
+        LazyVGrid(
+            columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns),
+            spacing: 12
+        ) {
             ForEach(groups) { group in systemWallpaperGroupCard(group) }
         }
     }
@@ -139,31 +254,41 @@ extension EditorBackgroundInspector {
     func systemWallpaperGroupCard(_ group: SystemWallpaperGroup) -> some View {
         if let asset = preferredAsset(for: group) {
             let isSelected = group.assets.contains { $0.id == selectedSystemAssetID }
-            let displayName = group.isCurrentDesktop ? appLocalized("当前桌面") : localizedSystemWallpaperLabel(group.name)
+            let displayName = group.isCurrentDesktop
+                ? appLocalized("当前桌面")
+                : localizedSystemWallpaperLabel(group.name)
             let variantName = localizedSystemWallpaperLabel(asset.variantName)
             VStack(spacing: 5) {
                 Button { selectSystemAsset(asset, in: group) } label: {
                     Color.clear.aspectRatio(16.0 / 10.0, contentMode: .fit)
                         .overlay { SystemWallpaperThumbnail(asset: asset) }
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
                         .overlay {
-                            RoundedRectangle(cornerRadius: 12)
-                                .strokeBorder(isSelected ? EditorTheme.selectionTint : EditorTheme.chrome(0.08), lineWidth: isSelected ? 2 : 0.75)
+                            RoundedRectangle(cornerRadius: 10)
+                                .strokeBorder(
+                                    isSelected ? EditorTheme.selectionTint : EditorTheme.chrome(0.08),
+                                    lineWidth: isSelected ? 2 : 0.75
+                                )
                         }
                         .overlay(alignment: .topTrailing) {
                             if isSelected {
-                                EditorSymbol("checkmark", size: 10.5)
+                                EditorSymbol("checkmark", size: 9.5)
                                     .font(.appUI(size: 8, weight: .semibold))
                                     // The white media badge needs dark ink in both workspace themes.
                                     .foregroundStyle(.black.opacity(0.84))
-                                    .frame(width: 17, height: 17).background(.white, in: Circle()).padding(5)
+                                    .frame(width: 16, height: 16)
+                                    .background(.white, in: Circle())
+                                    .padding(4)
                             }
                         }
                         .overlay(alignment: .bottomLeading) {
                             if asset.isVideo {
-                                EditorSymbol("play.fill", size: 10.5).font(.appUI(size: 8))
-                                    .foregroundStyle(.white).padding(5)
-                                    .background(.black.opacity(0.4), in: Circle()).padding(5)
+                                EditorSymbol("play.fill", size: 9.5)
+                                    .font(.appUI(size: 8))
+                                    .foregroundStyle(.white)
+                                    .padding(4)
+                                    .background(.black.opacity(0.45), in: Circle())
+                                    .padding(4)
                             }
                         }
                 }
@@ -172,23 +297,29 @@ extension EditorBackgroundInspector {
                 .help("\(displayName) · \(variantName)")
                 .accessibilityLabel(String(format: appLocalized("%@，%@"), displayName, variantName))
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
-                if group.assets.count > 1 {
-                    EditorActionMenu(title: displayName, items: group.assets.map { variant in
-                        .action(localizedSystemWallpaperLabel(variant.variantName), isOn: selectedSystemAssetID == variant.id) {
+                // Keep variant switching as a sibling overlay so clicking it never triggers the thumbnail button.
+                .overlay(alignment: .bottomTrailing) {
+                    if group.assets.count > 1 {
+                        WallpaperVariantBadgeMenu(
+                            variants: group.assets,
+                            selectedAssetID: selectedSystemAssetID,
+                            preferredAssetID: asset.id,
+                            displayName: displayName,
+                            variantName: variantName,
+                            localizedLabel: localizedSystemWallpaperLabel
+                        ) { variant in
                             selectSystemAsset(variant, in: group)
                         }
-                    }) {
-                        HStack(spacing: 3) {
-                            Text(displayName).lineLimit(1).truncationMode(.middle)
-                            EditorSymbol("chevron.down", size: 10.5).font(.appUI(size: 8))
-                        }.font(.appUI(size: 11)).foregroundStyle(EditorTheme.chrome(0.65))
-                            .frame(maxWidth: .infinity).frame(height: 20)
+                        .padding(5)
                     }
-                    .accessibilityLabel(String(format: appLocalized("%@ 版本，当前 %@"), displayName, variantName))
-                } else {
-                    Text(displayName).font(.appUI(size: 11)).foregroundStyle(EditorTheme.chrome(0.65))
-                        .lineLimit(1).frame(height: 20)
                 }
+
+                Text(displayName)
+                    .font(.appUI(size: 11))
+                    .foregroundStyle(EditorTheme.chrome(0.65))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(height: 18)
             }
             .animation(SpringMotion.quick, value: isSelected)
         }
@@ -234,12 +365,74 @@ extension EditorBackgroundInspector {
 
     func chooseWallpaper() {
         guard let source = onChooseWallpaper() else { return }
+        applyCustomWallpaperSource(source)
+    }
+
+    private func handleDroppedWallpaperURLs(_ urls: [URL]) -> Bool {
+        guard let url = urls.first,
+              let source = onImportWallpaperURL(url) else {
+            return false
+        }
+        applyCustomWallpaperSource(source)
+        return true
+    }
+
+    private func applyCustomWallpaperSource(_ source: BackgroundSource) {
         selectedSystemAssetID = nil
+        selectedBackgroundTab = .wallpaper
+        selectedWallpaperCategory = .custom
+        refreshCustomWallpapers()
         var canvas = editorStore.project.canvas
         canvas.backgroundSource = source
         performEditorCommand {
             try editorStore.replaceCanvas(with: canvas, actionName: "选择自定义壁纸")
         }
+    }
+
+    private func isCustomWallpaperSelected(_ asset: ProjectCustomWallpaperAsset) -> Bool {
+        switch editorStore.project.canvas.backgroundSource {
+        case let .projectImage(relativePath), let .projectVideo(relativePath):
+            return relativePath == asset.relativePath
+        default:
+            return false
+        }
+    }
+
+    private func selectCustomWallpaper(_ asset: ProjectCustomWallpaperAsset) {
+        selectedSystemAssetID = nil
+        selectedBackgroundTab = .wallpaper
+        selectedWallpaperCategory = .custom
+        var canvas = editorStore.project.canvas
+        canvas.backgroundSource = asset.isVideo
+            ? .projectVideo(relativePath: asset.relativePath)
+            : .projectImage(relativePath: asset.relativePath)
+        performEditorCommand {
+            try editorStore.replaceCanvas(with: canvas, actionName: "选择自定义壁纸")
+        }
+    }
+
+    private func removeCustomWallpaper(_ asset: ProjectCustomWallpaperAsset) {
+        if isCustomWallpaperSelected(asset) {
+            var canvas = editorStore.project.canvas
+            canvas.backgroundSource = SystemWallpaperLibrary.currentBackgroundSource()
+                ?? .safeFallback
+            do {
+                try editorStore.replaceCanvas(with: canvas, actionName: "移除自定义壁纸")
+            } catch {
+                onError(error.localizedDescription)
+                return
+            }
+        }
+        do {
+            try onRemoveCustomWallpaper(asset.relativePath)
+            refreshCustomWallpapers()
+        } catch {
+            onError(error.localizedDescription)
+        }
+    }
+
+    func refreshCustomWallpapers() {
+        customWallpapers = onListCustomWallpapers()
     }
 
     func synchronizeBackgroundNavigation(with source: BackgroundSource) {
@@ -257,16 +450,16 @@ extension EditorBackgroundInspector {
             selectedBackgroundTab = .dynamic
         case .projectImage, .projectVideo:
             selectedSystemAssetID = nil
-            selectedBackgroundTab = .image
-        case let .systemImage(absolutePath), let .systemVideo(absolutePath):
             selectedBackgroundTab = .wallpaper
-            let normalized = URL(fileURLWithPath: absolutePath)
-                .standardizedFileURL
-                .resolvingSymlinksInPath()
-                .path
-            selectedSystemAssetID = systemWallpaperCatalog.assets.first(where: {
-                $0.url.standardizedFileURL.resolvingSymlinksInPath().path == normalized
-            })?.id
+            selectedWallpaperCategory = .custom
+        case let .systemImage(absolutePath):
+            selectedBackgroundTab = .wallpaper
+            selectedWallpaperCategory = .staticImages
+            synchronizeSelectedSystemAsset(at: absolutePath)
+        case let .systemVideo(absolutePath):
+            selectedBackgroundTab = .wallpaper
+            selectedWallpaperCategory = .videos
+            synchronizeSelectedSystemAsset(at: absolutePath)
         }
     }
 
@@ -283,7 +476,10 @@ extension EditorBackgroundInspector {
         default:
             return
         }
+        synchronizeSelectedSystemAsset(at: absolutePath)
+    }
 
+    private func synchronizeSelectedSystemAsset(at absolutePath: String) {
         let normalized = URL(fileURLWithPath: absolutePath)
             .standardizedFileURL
             .resolvingSymlinksInPath()
@@ -292,5 +488,4 @@ extension EditorBackgroundInspector {
             $0.url.standardizedFileURL.resolvingSymlinksInPath().path == normalized
         })?.id
     }
-
 }

@@ -209,6 +209,9 @@ extension EditorView {
             contentHeight: contentHeight,
             tabMovesDown: inspectorMovesDown,
             onChooseWallpaper: hostActions.chooseWallpaper,
+            onImportWallpaperURL: hostActions.importWallpaper(from:),
+            onListCustomWallpapers: hostActions.listCustomWallpapers,
+            onRemoveCustomWallpaper: hostActions.removeCustomWallpaper(relativePath:),
             onError: hostActions.reportError
         )
     }
