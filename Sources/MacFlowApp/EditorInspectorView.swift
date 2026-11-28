@@ -239,8 +239,9 @@ struct EditorInspectorView: View {
                         size: usesCompactInspectorChrome ? 26 : 34
                     )
                     .layoutPriority(1)
+                    .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 8)
-                    if let scope = inspectorHeader.scope {
+                    if let scope = inspectorHeader.scope, scope != "全片" {
                         Text(appLocalized(scope))
                             .font(.appUI(size: 12, weight: .medium))
                             .foregroundStyle(EditorTheme.secondaryText)
@@ -259,9 +260,7 @@ struct EditorInspectorView: View {
                 // Every page keeps the same 14 pt between its title and the
                 // first thing under it (sub-navigation or content).
                 .padding(.bottom, EditorInspectorRhythm.titleGap - EditorInspectorRhythm.scrollTop)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(inspectorTitle)
-                .accessibilityAddTraits(.isHeader)
+                .accessibilityElement(children: .contain)
 
                 if showsFrameInspectorNavigation {
                     frameInspectorNavigation
@@ -311,6 +310,39 @@ struct EditorInspectorView: View {
     private var showsBackgroundFooter: Bool {
         showsFrameInspectorNavigation && selectedFrameInspectorTab == .background
             && editorStore.previewProject.canvas.backgroundSource.usesWallpaperMedia
+    }
+
+    private var isMockupAtDefaults: Bool {
+        let canvas = editorStore.previewProject.canvas
+        let defaults = canvas.screenFrame.defaults
+        return abs(canvas.screenFrameScale - defaults.frameScale) < 0.000_1
+            && abs(canvas.screenFrameToolbarScale - defaults.toolbarScale) < 0.000_1
+            && abs((canvas.screenFrameOuterCornerRadius ?? defaults.outerRadius) - defaults.outerRadius) < 0.000_1
+            && abs((canvas.screenFrameContentCornerRadius ?? defaults.contentRadius) - defaults.contentRadius) < 0.000_1
+            && abs(canvas.cornerRadius - defaults.contentRadius) < 0.000_1
+            && abs(canvas.borderWidth - defaults.borderWidth) < 0.000_1
+            && canvas.borderColor == defaults.borderColor
+            && abs(canvas.shadowStrength - defaults.shadowStrength) < 0.000_1
+    }
+
+    private var mockupAppearanceResetAccessory: AnyView {
+        let disabled = editorStore.previewProject.canvas.usesNoBackground || isMockupAtDefaults
+        return AnyView(
+            EditorInspectorResetButton(
+                isDisabled: disabled,
+                action: {
+                    do {
+                        try ScreenFrameEditorCommand.select(
+                            editorStore.previewProject.canvas.screenFrame,
+                            store: editorStore,
+                            resetDefaults: true
+                        )
+                    } catch {
+                        onError(error.localizedDescription)
+                    }
+                }
+            )
+        )
     }
 
     var inspectorHeader: (title: String, scope: String?) {
@@ -628,20 +660,6 @@ struct EditorInspectorView: View {
                     }
                     .padding(.top, 10)
                 }
-
-                Button {
-                    playbackController.seek(
-                        to: 0,
-                        pausing: true,
-                        resumeAfterCompletion: true
-                    )
-                } label: {
-                    EditorSymbolLabel("预览开场", systemImage: "play.fill")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.editorQuiet)
-                .appButtonKeyboardFocus(in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous))
-
                 }
                 .transition(.editorSwap(edge: .top))
             }
@@ -973,13 +991,14 @@ struct EditorInspectorView: View {
 
     var screenMockupSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-
             EditorInspectorSection("样机", showsTitle: false) {
                 EditorScreenFramePicker(editorStore: editorStore,
                                         screenImage: playbackController.pausedScreenImage,
                                         onError: onError)
+            }
 
-                if editorStore.previewProject.canvas.screenFrame != .none {
+            if editorStore.previewProject.canvas.screenFrame != .none {
+                EditorInspectorSection("样机外观", headerAccessory: mockupAppearanceResetAccessory) {
                     VStack(spacing: 7) {
                         sliderRow(
                             "框体比例",
@@ -1012,7 +1031,6 @@ struct EditorInspectorView: View {
                             range: outerRange, format: .points
                         )
                     }
-                    .padding(.top, 6)
                 }
             }
         }
@@ -1089,136 +1107,12 @@ struct EditorInspectorView: View {
 
 
     var cropInspector: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            EditorSymbolLabel("在画面上拖动边缘或四角，拖动框内可整体移动。", systemImage: "crop")
-                .font(.appUI(size: 11))
-                .foregroundStyle(.secondary)
-
-            HStack(spacing: 8) {
-                cropEdgeStepper("左", edge: .left, pixels: sourcePixelSize.width)
-                cropEdgeStepper("右", edge: .right, pixels: sourcePixelSize.width)
-            }
-            HStack(spacing: 8) {
-                cropEdgeStepper("上", edge: .top, pixels: sourcePixelSize.height)
-                cropEdgeStepper("下", edge: .bottom, pixels: sourcePixelSize.height)
-            }
-
-            Divider().overlay(dividerColor)
-
-            LabeledContent("裁切后尺寸") {
-                Text(cropSizeText).monospacedDigit()
-            }
-            .font(.appUI(size: 11))
-
-        }
-    }
-
-    func cropEdgeStepper(_ title: String, edge: CropEdge, pixels: CGFloat) -> some View {
-        let pixelBinding = cropPixelBinding(edge, pixels: pixels)
-        let maximumPixels = cropMaximumPixelValue(edge, pixels: pixels)
-        let current = pixelBinding.wrappedValue
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(appLocalized(title))
-                .font(.appUI(size: 11, weight: .medium))
-                .foregroundStyle(EditorTheme.secondaryText)
-                .fixedSize()
-            EditorNumericStepControl(
-                title,
-                valueText: "\(current) px",
-                accessibilityTitle: "\(title)侧裁切",
-                canDecrease: current > 0,
-                canIncrease: current < maximumPixels,
-                onDecrease: {
-                    pixelBinding.wrappedValue = max(pixelBinding.wrappedValue - 1, 0)
-                },
-                onIncrease: {
-                    pixelBinding.wrappedValue = min(pixelBinding.wrappedValue + 1, maximumPixels)
-                },
-                editConfiguration: EditorNumericStepEditConfiguration(
-                    draftText: "\(current)",
-                    onPreview: { text in
-                        guard let value = cropPixelInputValue(text) else {
-                            return false
-                        }
-                        pixelBinding.wrappedValue = min(max(value, 0), maximumPixels)
-                        return true
-                    },
-                    onCancel: { originText in
-                        guard let value = cropPixelInputValue(originText) else {
-                            return
-                        }
-                        pixelBinding.wrappedValue = min(max(value, 0), maximumPixels)
-                    }
-                ),
-                showsTitle: false
-            )
-        }
-    }
-
-    func cropMaximumPixelValue(_ edge: CropEdge, pixels: CGFloat) -> Int {
-        let dimension = max(Double(pixels), 1)
-        let crop = cropDraft.clamped()
-        let opposite: Double = switch edge {
-        case .left: crop.right
-        case .right: crop.left
-        case .top: crop.bottom
-        case .bottom: crop.top
-        }
-        let minimum = min(max(24 / dimension, 0.001), 0.5)
-        return max(Int(floor((1 - opposite - minimum) * dimension)), 0)
-    }
-
-    func cropPixelInputValue(_ text: String) -> Int? {
-        var normalized = text
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-            .replacingOccurrences(of: "，", with: ".")
-            .replacingOccurrences(of: ",", with: ".")
-        for token in ["像素", "pixels", "pixel", "px"] {
-            normalized = normalized.replacingOccurrences(of: token, with: "")
-        }
-        normalized = normalized.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let value = Double(normalized), value.isFinite else { return nil }
-        return Int(value.rounded())
-    }
-
-    func cropPixelBinding(_ edge: CropEdge, pixels: CGFloat) -> Binding<Int> {
-        Binding(
-            get: { cropPixelValue(edge, pixels: pixels) },
-            set: { newValue in
-                let dimension = max(Double(pixels), 1)
-                let normalized = min(max(Double(newValue) / dimension, 0), 1)
-                let current = cropDraft.clamped()
-                var left = current.left
-                var right = current.right
-                var top = current.top
-                var bottom = current.bottom
-                let minimum = min(max(24 / dimension, 0.001), 0.5)
-                switch edge {
-                case .left:
-                    left = min(normalized, max(1 - right - minimum, 0))
-                case .right:
-                    right = min(normalized, max(1 - left - minimum, 0))
-                case .top:
-                    top = min(normalized, max(1 - bottom - minimum, 0))
-                case .bottom:
-                    bottom = min(normalized, max(1 - top - minimum, 0))
-                }
-                cropDraft = .fromEdges(left: left, right: right, top: top, bottom: bottom)
-            }
+        EditorCropInspectorView(
+            liveInteractionUpdates: editorStore.interactionUpdates,
+            sourcePixelSize: sourcePixelSize,
+            cropDraft: $cropDraft,
+            dividerColor: dividerColor
         )
-    }
-
-    func cropPixelValue(_ edge: CropEdge, pixels: CGFloat) -> Int {
-        let crop = cropDraft.clamped()
-        let value: Double
-        switch edge {
-        case .left: value = crop.left
-        case .right: value = crop.right
-        case .top: value = crop.top
-        case .bottom: value = crop.bottom
-        }
-        return max(Int((value * Double(max(pixels, 1))).rounded()), 0)
     }
 
     // MARK: - Primary segment panel
@@ -1609,4 +1503,150 @@ private struct SegmentActionRowStyle: ButtonStyle {
 enum EditorInspectorRhythm {
     static let titleGap: CGFloat = 14
     static let scrollTop: CGFloat = 8
+}
+
+struct EditorCropInspectorView: View {
+    @ObservedObject var liveInteractionUpdates: EditorInteractionUpdates
+    let sourcePixelSize: CGSize
+    @Binding var cropDraft: NormalizedCrop
+    var dividerColor: Color = EditorTheme.hairline
+
+    private var cropSizeText: String {
+        let crop = cropDraft.clamped()
+        return "\(max(Int((crop.width * sourcePixelSize.width).rounded()), 1)) × "
+            + "\(max(Int((crop.height * sourcePixelSize.height).rounded()), 1))"
+    }
+
+    var body: some View {
+        let _ = liveInteractionUpdates.revision
+        VStack(alignment: .leading, spacing: 14) {
+            EditorSymbolLabel("在画面上拖动边缘或四角，拖动框内可整体移动。", systemImage: "crop")
+                .font(.appUI(size: 11))
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: 8) {
+                cropEdgeStepper("左", edge: .left, pixels: sourcePixelSize.width)
+                cropEdgeStepper("右", edge: .right, pixels: sourcePixelSize.width)
+            }
+            HStack(spacing: 8) {
+                cropEdgeStepper("上", edge: .top, pixels: sourcePixelSize.height)
+                cropEdgeStepper("下", edge: .bottom, pixels: sourcePixelSize.height)
+            }
+
+            Divider().overlay(dividerColor)
+
+            LabeledContent("裁切后尺寸") {
+                Text(cropSizeText).monospacedDigit()
+            }
+            .font(.appUI(size: 11))
+        }
+    }
+
+    private func cropEdgeStepper(_ title: String, edge: CropEdge, pixels: CGFloat) -> some View {
+        let pixelBinding = cropPixelBinding(edge, pixels: pixels)
+        let maximumPixels = cropMaximumPixelValue(edge, pixels: pixels)
+        let current = pixelBinding.wrappedValue
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(appLocalized(title))
+                .font(.appUI(size: 11, weight: .medium))
+                .foregroundStyle(EditorTheme.secondaryText)
+                .fixedSize()
+            EditorNumericStepControl(
+                title,
+                valueText: "\(current) px",
+                accessibilityTitle: "\(title)侧裁切",
+                canDecrease: current > 0,
+                canIncrease: current < maximumPixels,
+                onDecrease: {
+                    pixelBinding.wrappedValue = max(pixelBinding.wrappedValue - 1, 0)
+                },
+                onIncrease: {
+                    pixelBinding.wrappedValue = min(pixelBinding.wrappedValue + 1, maximumPixels)
+                },
+                editConfiguration: EditorNumericStepEditConfiguration(
+                    draftText: "\(current)",
+                    onPreview: { text in
+                        guard let value = cropPixelInputValue(text) else {
+                            return false
+                        }
+                        pixelBinding.wrappedValue = min(max(value, 0), maximumPixels)
+                        return true
+                    },
+                    onCancel: { originText in
+                        guard let value = cropPixelInputValue(originText) else {
+                            return
+                        }
+                        pixelBinding.wrappedValue = min(max(value, 0), maximumPixels)
+                    }
+                ),
+                showsTitle: false
+            )
+        }
+    }
+
+    private func cropMaximumPixelValue(_ edge: CropEdge, pixels: CGFloat) -> Int {
+        let dimension = max(Double(pixels), 1)
+        let crop = cropDraft.clamped()
+        let opposite: Double = switch edge {
+        case .left: crop.right
+        case .right: crop.left
+        case .top: crop.bottom
+        case .bottom: crop.top
+        }
+        let minimum = min(max(24 / dimension, 0.001), 0.5)
+        return max(Int(floor((1 - opposite - minimum) * dimension)), 0)
+    }
+
+    private func cropPixelInputValue(_ text: String) -> Int? {
+        var normalized = text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: "，", with: ".")
+            .replacingOccurrences(of: ",", with: ".")
+        for token in ["像素", "pixels", "pixel", "px"] {
+            normalized = normalized.replacingOccurrences(of: token, with: "")
+        }
+        normalized = normalized.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let value = Double(normalized), value.isFinite else { return nil }
+        return Int(value.rounded())
+    }
+
+    private func cropPixelBinding(_ edge: CropEdge, pixels: CGFloat) -> Binding<Int> {
+        Binding(
+            get: { cropPixelValue(edge, pixels: pixels) },
+            set: { newValue in
+                let dimension = max(Double(pixels), 1)
+                let normalized = min(max(Double(newValue) / dimension, 0), 1)
+                let current = cropDraft.clamped()
+                var left = current.left
+                var right = current.right
+                var top = current.top
+                var bottom = current.bottom
+                let minimum = min(max(24 / dimension, 0.001), 0.5)
+                switch edge {
+                case .left:
+                    left = min(normalized, max(1 - right - minimum, 0))
+                case .right:
+                    right = min(normalized, max(1 - left - minimum, 0))
+                case .top:
+                    top = min(normalized, max(1 - bottom - minimum, 0))
+                case .bottom:
+                    bottom = min(normalized, max(1 - top - minimum, 0))
+                }
+                cropDraft = .fromEdges(left: left, right: right, top: top, bottom: bottom)
+            }
+        )
+    }
+
+    private func cropPixelValue(_ edge: CropEdge, pixels: CGFloat) -> Int {
+        let crop = cropDraft.clamped()
+        let value: Double
+        switch edge {
+        case .left: value = crop.left
+        case .right: value = crop.right
+        case .top: value = crop.top
+        case .bottom: value = crop.bottom
+        }
+        return max(Int((value * Double(max(pixels, 1))).rounded()), 0)
+    }
 }

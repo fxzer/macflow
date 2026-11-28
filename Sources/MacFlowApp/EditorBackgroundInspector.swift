@@ -108,9 +108,6 @@ struct EditorBackgroundInspector: View {
             )
             if usesCompactLayout {
                 backgroundEnabledToggle
-                if selectedBackgroundTab == .wallpaper {
-                    wallpaperReloadButton
-                }
             }
         }
     }
@@ -131,14 +128,7 @@ struct EditorBackgroundInspector: View {
                             .overlay { PatternMiniatureView(preset: preset) }
                             .clipShape(RoundedRectangle(cornerRadius: 9))
                             .overlay(alignment: .bottomLeading) {
-                                Text(appLocalized(preset.rawValue))
-                                    .font(.appUI(size: 11, weight: .medium))
-                                    .lineLimit(2)
-                                    .minimumScaleFactor(0.7)
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 8).padding(.vertical, 5)
-                                    .background(.black.opacity(0.55), in: Capsule())
-                                    .padding(6)
+                                backgroundTagOverlay(preset.rawValue)
                             }
                             .overlay(
                                 RoundedRectangle(cornerRadius: 9)
@@ -174,18 +164,7 @@ struct EditorBackgroundInspector: View {
                             .overlay { DynamicFlowMiniatureView(preset: preset) }
                             .clipShape(RoundedRectangle(cornerRadius: 9))
                             .overlay(alignment: .bottomLeading) {
-                                HStack(spacing: 4) {
-                                    Circle()
-                                        .fill(Color.white)
-                                        .frame(width: 5, height: 5)
-                                    Text(appLocalized(preset.displayName))
-                                        .font(.appUI(size: 12, weight: .medium))
-                                }
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 5)
-                                .background(.black.opacity(0.55), in: Capsule())
-                                .padding(6)
+                                backgroundTagOverlay(preset.displayName)
                             }
                             .overlay(
                                 RoundedRectangle(cornerRadius: 9)
@@ -207,6 +186,18 @@ struct EditorBackgroundInspector: View {
         }
     }
 
+    private func backgroundTagOverlay(_ title: String) -> some View {
+        Text(appLocalized(title))
+            .font(.appUI(size: 11, weight: .medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.68)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(.black.opacity(0.55), in: Capsule())
+            .padding(6)
+    }
+
     private func backgroundScaleBinding(dynamic: Bool) -> Binding<Double> {
         editorCanvasBinding(
             store: editorStore,
@@ -226,7 +217,28 @@ struct EditorBackgroundInspector: View {
     }
 
     private func backgroundControlSliders(dynamic: Bool) -> some View {
-        VStack(spacing: 8) {
+        let canvas = editorStore.previewProject.canvas
+        let isAtDefaults = abs(canvas.patternScale - 1) < 0.000_1
+            && abs(canvas.patternOpacity - 1) < 0.000_1
+        return VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Text(appLocalized(dynamic ? "流彩调节" : "图案调节"))
+                    .font(.appUI(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                EditorInspectorResetButton(isDisabled: isAtDefaults) {
+                    var next = editorStore.project.canvas
+                    next.patternScale = 1
+                    next.patternOpacity = 1
+                    performEditorCommand {
+                        try editorStore.replaceCanvas(
+                            with: next,
+                            actionName: dynamic ? "还原流彩参数" : "还原图案参数"
+                        )
+                    }
+                }
+            }
+
             EditorTransactionalSliderRow(
                 editorStore: editorStore,
                 title: dynamic ? "流彩大小" : "图案大小",

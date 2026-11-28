@@ -127,13 +127,13 @@ extension EditorView {
         HStack(spacing: 2) {
             previewControls
             if !isCropping {
-                EditorActionMenu(title: "添加到画面", items: [
+                EditorActionMenu(title: "添加到画面", anchorEdge: .top, items: [
                     .action("柔化或突出", systemImage: "viewfinder") { addMosaicAtPlayhead() },
                     .action("导入贴图…", systemImage: "photo.badge.plus") { addStickerAtPlayhead() },
                     .action("粘贴图片", systemImage: "doc.on.clipboard", isEnabled: canPasteOverlayImage) { addPastedSticker() }
                 ]) { EditorToolbarIconSurface(systemName: "plus") }
                 .disabled(mediaSession.outputDuration <= 0)
-                EditorActionMenu(title: "预览选项", items: [
+                EditorActionMenu(title: "预览选项", anchorEdge: .top, items: [
                     .action(EditorPreviewResolutionMode.low.label, detail: EditorPreviewResolutionMode.low.detail,
                             isOn: previewResolutionMode == .low) { previewResolutionMode = .low },
                     .action(EditorPreviewResolutionMode.full.label, detail: EditorPreviewResolutionMode.full.detail,

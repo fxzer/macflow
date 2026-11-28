@@ -113,8 +113,9 @@ public enum ScreenFrameStyle: String, CaseIterable, Codable, Identifiable, Senda
     /// One adaptive device entry; legacy oriented identities retain their
     /// saved geometry but share the same picker card.
     public static let allCases: [ScreenFrameStyle] = [
-        .none, .windowLight, .windowDark, .browserLight, .browserDark,
-        .devicePhone,
+        .none, .devicePhone,
+        .windowLight, .windowDark,
+        .browserLight, .browserDark,
     ]
 
     public var id: String { rawValue }
@@ -390,9 +391,9 @@ public enum DynamicBackgroundPreset: String, CaseIterable, Codable, Sendable, Id
     /// describe the current authored look more precisely.
     public var displayName: String {
         switch self {
-        case .cyberDriftGrid: "流金缓移网格"
-        case .starfieldDots: "暖星漫步点阵"
-        case .auroraFluid: "蓝白流体云幕"
+        case .cyberDriftGrid: "流金网格"
+        case .starfieldDots: "暖星点阵"
+        case .auroraFluid: "蓝白流体"
         }
     }
 }

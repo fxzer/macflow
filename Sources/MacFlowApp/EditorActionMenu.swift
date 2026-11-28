@@ -6,6 +6,7 @@ import SwiftUI
 struct EditorActionMenu<Label: View>: View {
     let title: String
     let panelWidth: CGFloat
+    let anchorEdge: Edge
     let items: [RecorderMenuItem]
     @ViewBuilder let label: () -> Label
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -17,11 +18,13 @@ struct EditorActionMenu<Label: View>: View {
     init(
         title: String,
         panelWidth: CGFloat = 208,
+        anchorEdge: Edge = .bottom,
         items: [RecorderMenuItem],
         @ViewBuilder label: @escaping () -> Label
     ) {
         self.title = title
         self.panelWidth = panelWidth
+        self.anchorEdge = anchorEdge
         self.items = items
         self.label = label
     }
@@ -40,11 +43,18 @@ struct EditorActionMenu<Label: View>: View {
         }
         .buttonStyle(.editorToolbarPress)
         .onHover { isHoveringTrigger = $0 }
-        .overlay(alignment: .topLeading) {
+        .overlay(alignment: anchorEdge == .top ? .bottomLeading : .topLeading) {
             if isPresented {
                 menuCard
-                    .offset(y: 34)
-                    .transition(reduceMotion || SpringMotion.reducesMotion ? .identity : .opacity.combined(with: .scale(scale: 0.98, anchor: .topLeading)))
+                    .offset(y: anchorEdge == .top ? -40 : 34)
+                    .transition(
+                        reduceMotion || SpringMotion.reducesMotion
+                            ? .identity
+                            : .opacity.combined(with: .scale(
+                                scale: 0.98,
+                                anchor: anchorEdge == .top ? .bottomLeading : .topLeading
+                            ))
+                    )
                     .zIndex(100)
             }
         }

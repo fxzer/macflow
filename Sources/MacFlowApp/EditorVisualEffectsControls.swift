@@ -25,22 +25,6 @@ struct EditorScreenFramePicker: View {
                 }
             }
 
-            HStack {
-                Spacer()
-                Button {
-                    do {
-                        try ScreenFrameEditorCommand.select(editorStore.previewProject.canvas.screenFrame,
-                            store: editorStore, resetDefaults: true)
-                    } catch { onError(error.localizedDescription) }
-                } label: {
-                    EditorSymbolLabel("还原默认", systemImage: "arrow.counterclockwise")
-                        .font(.appUI(size: 12))
-                }
-                .buttonStyle(.editorGhost)
-                .appButtonKeyboardFocus(in: Capsule(style: .continuous))
-                .help("恢复当前样机的默认外观，保留标题和网址")
-            }
-
             if editorStore.previewProject.canvas.screenFrame.isWindowFrame {
                 ScreenFrameMetadataField(
                     editorStore: editorStore,

@@ -1073,21 +1073,21 @@ enum SharedFrameRenderer {
             let availableMinX = controlsEnd + fieldMargin
             let availableMaxX = toolbarRect.maxX - fieldMargin
             let availableWidth = max(availableMaxX - availableMinX, 2)
-            let fieldHeight = max(toolbarRect.height * 0.44, 2)
+            let fieldHeight = max(toolbarRect.height * 0.58, 2)
             let address = chrome.browserAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-            let fontSize = max(fieldHeight * 0.38, 5)
+            let fontSize = max(fieldHeight * 0.46, 6)
             let textWidth = screenChromeTextImage(text: address, color: chrome.glyphColor,
                 fontSize: fontSize, weight: .regular)?.extent.width ?? 0
             // Balanced room for the small leading glyph and a matching right
             // inset. Short labels stay compact; long ones respect the controls.
-            let fieldWidth = min(max(textWidth + fieldHeight * 1.7, fieldHeight * 3), availableWidth)
+            let fieldWidth = min(max(textWidth + fieldHeight * 1.55, fieldHeight * 3.4), availableWidth)
             let fieldCenterX = min(max(toolbarRect.midX, availableMinX + fieldWidth / 2),
                                    availableMaxX - fieldWidth / 2)
             let fieldRect = CGRect(
-                x: fieldCenterX - fieldWidth / 2,
-                y: toolbarRect.midY - fieldHeight / 2,
-                width: fieldWidth,
-                height: fieldHeight
+                x: (fieldCenterX - fieldWidth / 2).rounded(),
+                y: (toolbarRect.midY - fieldHeight / 2).rounded(),
+                width: fieldWidth.rounded(),
+                height: fieldHeight.rounded()
             )
             layer = coloredLayer(
                 color: CIColor(chrome.fieldColor),
@@ -1151,8 +1151,8 @@ enum SharedFrameRenderer {
             : center.x - scaled.extent.width / 2
         return scaled
             .transformed(by: CGAffineTransform(
-                translationX: targetX - scaled.extent.minX,
-                y: center.y - scaled.extent.height / 2 - scaled.extent.minY
+                translationX: (targetX - scaled.extent.minX).rounded(),
+                y: (center.y - scaled.extent.height / 2 - scaled.extent.minY).rounded()
             ))
             .cropped(to: clipRect)
     }
@@ -1164,7 +1164,7 @@ enum SharedFrameRenderer {
     ) -> CIImage? {
         guard !text.isEmpty, fontSize > 0 else { return nil }
         let components = color.components
-        let key = String(format: "%@|%.2f|%.3f|%.3f|%.3f|%.2f", text,
+        let key = String(format: "%@|%.2f|%.3f|%.3f|%.3f|%.2f|2x", text,
             Double(fontSize), components.red, components.green, components.blue,
             Double(weight.rawValue)) as NSString
         return screenChromeTextCache.image(for: key) {
@@ -1172,22 +1172,29 @@ enum SharedFrameRenderer {
             let attributed = NSAttributedString(string: text, attributes: [
                 NSAttributedString.Key(kCTFontAttributeName as String): font,
                 NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(
-                    red: components.red, green: components.green, blue: components.blue, alpha: 0.86)
+                    red: components.red, green: components.green, blue: components.blue, alpha: 0.92)
             ])
             let line = CTLineCreateWithAttributedString(attributed)
             var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
             let width = CTLineGetTypographicBounds(line, &ascent, &descent, &leading)
             let glyphs = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
             let bounds = glyphs.union(CGRect(x: 0, y: -descent, width: width, height: ascent + descent)).integral
-            guard bounds.width > 0, bounds.height > 0, bounds.width < 32768,
-                  let context = CGContext(data: nil, width: Int(bounds.width) + 2,
-                    height: Int(bounds.height) + 2, bitsPerComponent: 8, bytesPerRow: 0,
+            let rasterScale: CGFloat = 2
+            let pixelWidth = Int(ceil(bounds.width * rasterScale)) + 4
+            let pixelHeight = Int(ceil(bounds.height * rasterScale)) + 4
+            guard bounds.width > 0, bounds.height > 0, pixelWidth < 32768,
+                  let context = CGContext(data: nil, width: pixelWidth,
+                    height: pixelHeight, bitsPerComponent: 8, bytesPerRow: 0,
                     space: CGColorSpace(name: CGColorSpace.sRGB)!,
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            context.setShouldAntialias(true)
+            context.setAllowsFontSmoothing(true)
+            context.scaleBy(x: rasterScale, y: rasterScale)
             context.textPosition = CGPoint(x: 1 - bounds.minX, y: 1 - bounds.minY)
             CTLineDraw(line, context)
             guard let image = context.makeImage() else { return nil }
             return CIImage(cgImage: image)
+                .transformed(by: CGAffineTransform(scaleX: 1 / rasterScale, y: 1 / rasterScale))
         }
     }
 

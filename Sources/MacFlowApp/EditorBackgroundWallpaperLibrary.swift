@@ -78,15 +78,34 @@ extension EditorBackgroundInspector {
 
     @ViewBuilder
     var systemWallpaperSection: some View {
-        if !usesCompactLayout {
-            HStack {
-                Text("本机壁纸").font(.appUI(size: 12, weight: .medium)).foregroundStyle(.secondary)
-                Spacer()
-                if systemWallpaperCatalog.isLoading {
-                    ProgressView().controlSize(.mini)
-                }
-                wallpaperReloadButton
+        HStack(spacing: 8) {
+            Text(appLocalized("本机壁纸"))
+                .font(.appUI(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+            Spacer()
+            if systemWallpaperCatalog.isLoading {
+                ProgressView().controlSize(.mini)
             }
+            Button {
+                showsWallpaperBrowser = true
+            } label: {
+                HStack(spacing: 3) {
+                    Text(appLocalized("全部"))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                }
+                .font(.appUI(size: 11, weight: .medium))
+                .foregroundStyle(EditorTheme.primaryText)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(EditorTheme.chrome(0.08), in: Capsule(style: .continuous))
+                .overlay(Capsule(style: .continuous).strokeBorder(EditorTheme.chrome(0.14), lineWidth: 0.5))
+            }
+            .buttonStyle(.plain)
+            .help(appLocalized("浏览全部壁纸…"))
+            .accessibilityLabel(appLocalized("浏览全部壁纸"))
+            .accessibilityIdentifier("editor.wallpaper.browse-all")
+            wallpaperReloadButton
         }
 
         let current = systemWallpaperCatalog.currentDesktopGroup
@@ -100,9 +119,6 @@ extension EditorBackgroundInspector {
         if let issue = systemWallpaperCatalog.currentDesktopIssue, current == nil {
             Text(issue).font(.appUI(size: 11)).foregroundStyle(.secondary)
         }
-        Button("浏览全部壁纸…") { showsWallpaperBrowser = true }
-            .buttonStyle(.editorGhost)
-            .accessibilityIdentifier("editor.wallpaper.browse-all")
         if !systemWallpaperCatalog.videoGroups.isEmpty {
             Text("动态壁纸").font(.appUI(size: 11)).foregroundStyle(.secondary)
             systemGroupGrid(Array(systemWallpaperCatalog.videoGroups.prefix(systemVideoGroupLimit)))
