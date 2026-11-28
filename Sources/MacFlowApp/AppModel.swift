@@ -48,18 +48,14 @@ enum RecorderTransitionStage: Equatable, Sendable {
 
     var title: String {
         switch self {
-        case .idle: appLocalized("正在处理…")
-        case .checkingPermissions: appLocalized("正在检查设备与权限…")
-        case .creatingProject: appLocalized("正在创建录制项目…")
-        case .startingCamera: appLocalized("正在启动摄像头…")
-        case .startingMicrophone: appLocalized("正在启动麦克风…")
-        case .startingPrimaryCapture: appLocalized("正在等待首个屏幕帧…")
-        case .aligningTimeline: appLocalized("正在对齐各轨时间轴…")
-        case .finalizingTracks: appLocalized("正在结束所有录制轨道…")
-        case .validatingRecording: appLocalized("正在校验录制素材…")
-        case .savingProject: appLocalized("正在保存项目…")
-        case .discardingRecording: appLocalized("正在安全丢弃录制…")
-        case .openingEditor: appLocalized("正在打开编辑器…")
+        case .idle, .checkingPermissions, .creatingProject,
+             .startingCamera, .startingMicrophone, .startingPrimaryCapture,
+             .aligningTimeline, .discardingRecording:
+            appLocalized("正在处理…")
+        case .finalizingTracks, .validatingRecording, .savingProject:
+            appLocalized("正在保存录制…")
+        case .openingEditor:
+            appLocalized("正在打开编辑器…")
         }
     }
 }
@@ -142,6 +138,9 @@ final class AppModel: ObservableObject {
     let purpose: AppModelPurpose
     @Published var phase: AppPhase = .setup
     @Published var recorderTransitionStage = RecorderTransitionStage.idle
+    /// 结束录制后前 300ms 保持原地停顿转圈；超过 300ms 才切为 `"正在保存录制…"` 胶囊，避免短录闪现中间框。
+    @Published var showsFinishingProgressCapsule = false
+    @Published var pendingTransientRecorderNotice: RecorderTransientNotice?
     let workspace: ProjectWorkspace
     let captureSetup: CaptureSetupController
     var projectDocument: ProjectDocument { workspace.document }
@@ -287,12 +286,19 @@ final class AppModel: ObservableObject {
     @Published var isWaitingForRerecordCamera = false
     var preparationTask: Task<Void, Never>?
     var finishingTask: Task<Void, Never>?
+    var finishingProgressDelayTask: Task<Void, Never>?
     lazy var captureDeviceLifecycle = CaptureDeviceLifecycle { [weak self] in
         self?.refreshCaptureDevicesInBackground()
     }
     var stopRequestedDuringPauseTransition = false
     var pauseStartedAt: Date?
     var accumulatedPausedDuration: TimeInterval = 0
+
+    func consumePendingTransientRecorderNotice() -> RecorderTransientNotice? {
+        defer { pendingTransientRecorderNotice = nil }
+        return pendingTransientRecorderNotice
+    }
+
     convenience init() {
         self.init(
             workspace: ProjectWorkspace(),

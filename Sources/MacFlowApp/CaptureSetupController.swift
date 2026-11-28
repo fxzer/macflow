@@ -456,6 +456,15 @@ final class CaptureSetupController: ObservableObject {
     func presentCountdown() {
         guard target != nil else { return }
         presenter.beginRecordingPresentation(configuration: configuration)
+        completeSelectionPresentationIfNeeded()
+    }
+
+    func completeSelectionForImmediateStart() {
+        guard target != nil else { return }
+        completeSelectionPresentationIfNeeded()
+    }
+
+    private func completeSelectionPresentationIfNeeded() {
         if presentationSource != nil {
             presentationSource = nil
             onSelectionPresentationEnded?()

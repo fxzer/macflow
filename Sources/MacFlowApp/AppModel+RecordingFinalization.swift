@@ -40,10 +40,23 @@ extension AppModel {
         surfaceVisibilityTask = nil
         finishPauseAccounting()
         isRecordingPaused = false
+        finishingProgressDelayTask?.cancel()
+        showsFinishingProgressCapsule = false
         recorderTransitionStage = .finalizingTracks
         phase = .finishing
         recoveryHeartbeatTask?.cancel()
         recoveryHeartbeatTask = nil
+        let finishingRunID = run.id
+        finishingProgressDelayTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(300)) }
+            catch { return }
+            guard !Task.isCancelled,
+                  let self,
+                  self.phase == .finishing,
+                  self.recordingRuns.isCurrent(finishingRunID),
+                  self.recorderTransitionStage != .discardingRecording else { return }
+            self.showsFinishingProgressCapsule = true
+        }
 
         finishingTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -281,6 +294,9 @@ extension AppModel {
                 errorMessage = "录制文件没有可播放的视频轨道，已保留临时项目供恢复。"
             }
             guard recordingRuns.end(run.id) != nil else { return }
+            finishingProgressDelayTask?.cancel()
+            finishingProgressDelayTask = nil
+            showsFinishingProgressCapsule = false
             finishingTask = nil
             if recordingURL != nil {
                 // REC-005: finalization normally stops the recording session;

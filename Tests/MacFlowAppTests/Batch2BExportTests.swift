@@ -442,15 +442,32 @@ final class Batch2BExportTests: XCTestCase {
 
     func testQuitAbortExportDuringCompletedRecordingExportWaitsForCleanupThenPermitsTermination() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("quick-export-quit-\(UUID())")
+        let savedProjectsFolder = folder.appendingPathComponent("saved-projects", isDirectory: true)
         let packageURL = folder.appendingPathComponent("take.macflowproject", isDirectory: true)
         let exportDir = folder.appendingPathComponent("exports", isDirectory: true)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "cn.laogou.macflow"))
+        let isolatedKeys = [
+            ProjectStore.projectsFolderDefaultsKey,
+            "cn.laogou.macflow.recent-project-paths",
+            "editor-last-used-style-v1",
+        ]
+        let previousDefaults = isolatedKeys.map { defaults.object(forKey: $0) }
+        try FileManager.default.createDirectory(at: savedProjectsFolder, withIntermediateDirectories: true)
+        defaults.set(savedProjectsFolder.path, forKey: ProjectStore.projectsFolderDefaultsKey)
+        defer {
+            for (key, value) in zip(isolatedKeys, previousDefaults) {
+                if let value { defaults.set(value, forKey: key) }
+                else { defaults.removeObject(forKey: key) }
+            }
+            try? FileManager.default.removeItem(at: folder)
+        }
+
         let session = RecordingSession(packageURL: packageURL)
         try FileManager.default.createDirectory(
             at: session.screenRecordingURL.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
         try FileManager.default.createDirectory(at: exportDir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
 
         let source = session.screenRecordingURL
         try await makeVideo(at: source)
@@ -493,7 +510,6 @@ final class Batch2BExportTests: XCTestCase {
 
         let persisted = await model.confirmCompletedRecordingForTermination(relativeTo: panel)
         XCTAssertTrue(persisted, "取消导出并退出后，持久化屏障必须放行应用退出")
-        ProjectStore.forgetRecentProject(session.packageURL)
     }
 
     func testQuickExportCancelThenImmediateRestartPreservesNewPreparationState() async throws {

@@ -8,6 +8,10 @@ final class RecorderPanelTransition {
     private var revision: UInt64 = 0
     private var wantsVisible = false
 
+    func isVisiblyPresented(_ window: NSWindow) -> Bool {
+        wantsVisible && window.isVisible && window.alphaValue > 0.05
+    }
+
     func show(_ window: RecorderPanel, animated: Bool) {
         // 显式、无动画的找回请求必须重新置前并恢复透明度和鼠标命中。
         guard !animated || !wantsVisible || !window.isVisible else { return }

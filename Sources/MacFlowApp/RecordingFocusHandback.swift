@@ -150,14 +150,18 @@ final class RecordingFocusHandback {
         case .keepCurrentApplication:
             return
         case let .activateApplication(pid):
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid {
+                return
+            }
             NSApp.keyWindow?.resignKey()
             if let app = NSRunningApplication(processIdentifier: pid),
                !app.isTerminated,
                app.activate(options: []) {
                 return
             }
-            NSApp.deactivate()
+            if NSApp.isActive { NSApp.deactivate() }
         case .deactivateCurrentApplication:
+            guard NSApp.isActive else { return }
             NSApp.keyWindow?.resignKey()
             NSApp.deactivate()
         }

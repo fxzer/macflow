@@ -84,10 +84,6 @@ extension AppModel {
         captureSetup.beginRecordingPresentation(for: plan)
         recorderTransitionStage = .checkingPermissions
         phase = .preparing
-        RecordingFocusHandback.shared.yieldFocusForRecording(
-            target: plan.target,
-            configuration: plan.configuration
-        )
         errorMessage = nil
         isRecordingPaused = false
         pauseStartedAt = nil
@@ -162,16 +158,17 @@ extension AppModel {
                 // 只做上面的权限/设备预检，运行期错误由录制状态机即时上报。
                 recorderTransitionStage = .creatingProject
                 let recordingCreatedAt = Date()
-                project.createdAt = recordingCreatedAt
-                project.recordingMarkers = []
-                project.capture = plan.configuration
-                project.title = RecordingProjectNaming.title(
+                var preparedProject = project
+                preparedProject.createdAt = recordingCreatedAt
+                preparedProject.recordingMarkers = []
+                preparedProject.capture = plan.configuration
+                preparedProject.title = RecordingProjectNaming.title(
                     for: plan.configuration,
                     createdAt: recordingCreatedAt
                 )
-                project.camera.isMirrored = recordingCameraMirrored
+                preparedProject.camera.isMirrored = recordingCameraMirrored
                 let session = try ProjectStore.createSession(
-                    preferredTitle: project.title,
+                    preferredTitle: preparedProject.title,
                     createdAt: recordingCreatedAt
                 )
                 workspace.activate(session: session, isSaved: false)
@@ -179,11 +176,12 @@ extension AppModel {
                     volumeURL: session.packageURL
                 )
                 if plan.configuration.source == .device {
-                    project.canvas.applyScreenFrameStyle(DeviceScreenFrameRecommendation.style(
+                    preparedProject.canvas.applyScreenFrameStyle(DeviceScreenFrameRecommendation.style(
                         deviceName: plan.configuration.deviceName
                     ))
                 }
-                project.media = plan.initialMediaManifest
+                preparedProject.media = plan.initialMediaManifest
+                project = preparedProject
                 _ = try await workspace.flush(project)
                 preparationLogger.notice("prepare: session created and flushed")
                 guard recordingRuns.isCurrent(run.id) else { return }
@@ -372,12 +370,10 @@ extension AppModel {
                 phase = .recording
                 preparationTask = nil
                 removePreparationEscapeMonitors()
-                if NSApp.isActive {
-                    RecordingFocusHandback.shared.yieldFocusForRecording(
-                        target: plan.target,
-                        configuration: plan.configuration
-                    )
-                }
+                RecordingFocusHandback.shared.yieldFocusForRecording(
+                    target: plan.target,
+                    configuration: plan.configuration
+                )
                 startRecoveryHeartbeat(session: session, runID: run.id, plan: plan)
             } catch {
                 let cancelled = error is CancellationError || isCancellingPreparation

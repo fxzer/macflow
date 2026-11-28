@@ -500,6 +500,21 @@ final class CaptureSetupFlowTests: XCTestCase {
         XCTAssertEqual(closeCalls, 1, "导出完成后左下角应切换为「完成」按钮直接收起卡片")
         XCTAssertEqual(discardCalls, 0)
     }
+
+    func testImmediateStartCompletesSelectionWithoutPrematureOverlayPresentation() throws {
+        let spy = SelectorSpy()
+        let setup = controller(spy)
+        setup.selectSource(.display)
+        let token = try XCTUnwrap(setup.selectionToken)
+        let display = try XCTUnwrap(setup.availableDisplays.first)
+        spy.onDisplaySelect?(display, token)
+
+        setup.completeSelectionForImmediateStart()
+
+        XCTAssertNil(setup.activePresentationSource)
+        XCTAssertEqual(spy.countdownPresentations, 0)
+        XCTAssertEqual(setup.target, .display(id: 1, name: "Screen"))
+    }
 }
 
 @MainActor

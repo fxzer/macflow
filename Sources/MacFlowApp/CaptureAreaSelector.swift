@@ -120,6 +120,7 @@ final class CaptureAreaSelector {
             contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
         )
         window.setFrame(screen.frame, display: false)
+        window.animationBehavior = .none
         window.isReleasedWhenClosed = false
         window.contentView = view
         view.autoresizingMask = [.width, .height]
@@ -284,6 +285,7 @@ final class CaptureAreaSelector {
             contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false
         )
         window.setFrame(screen.frame, display: false)
+        window.animationBehavior = .none
         window.contentView = CaptureAreaRecordingOverlayView(
             frame: CGRect(origin: .zero, size: screen.frame.size), selection: selection.constrained()
         )

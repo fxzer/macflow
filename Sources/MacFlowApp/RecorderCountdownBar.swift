@@ -27,7 +27,7 @@ struct RecorderCountdownBar: View {
                     .fixedSize(horizontal: true, vertical: false)
             } else {
                 ProgressView().controlSize(.small)
-                Text(appLocalized(model.isWaitingForRerecordCamera ? "正在等待摄像头就绪（最多 6 秒）…" : model.isCancellingPreparation ? "正在取消准备…" : "正在准备录制…"))
+                Text(appLocalized(model.isWaitingForRerecordCamera ? "正在等待摄像头就绪（最多 6 秒）…" : "即将开始录制"))
                     .font(.appUI(size: 13, weight: .medium))
                     .fixedSize(horizontal: true, vertical: false)
             }
@@ -45,9 +45,8 @@ struct RecorderCountdownBar: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(RecorderPlainPressButtonStyle(cornerRadius: 15))
-            .help(appLocalized(model.isWaitingForRerecordCamera ? "取消重新录制" : model.quickRecordingCountdown != nil ? "取消录制倒计时" : "取消准备录制"))
-            .accessibilityLabel(appLocalized(model.isWaitingForRerecordCamera ? "取消重新录制" : model.quickRecordingCountdown != nil ? "取消录制倒计时" : "取消准备录制"))
-            .disabled(model.isCancellingPreparation)
+            .help(appLocalized(model.isWaitingForRerecordCamera ? "取消重新录制" : "取消录制倒计时"))
+            .accessibilityLabel(appLocalized(model.isWaitingForRerecordCamera ? "取消重新录制" : "取消录制倒计时"))
         }
         .padding(.leading, 12)
         .padding(.trailing, 9)

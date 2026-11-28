@@ -63,7 +63,7 @@ struct RecorderSetupSurface: View {
     private var moreButton: some View {
         RecorderPopoverButton(
             id: "destination",
-            title: "保存与录制配置",
+            title: "更多录制选项",
             width: Self.endcapSize,
             height: Self.endcapSize,
             panelWidth: 300,

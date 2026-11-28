@@ -94,4 +94,101 @@ final class RecorderPanelPlacementTests: XCTestCase {
             height: layout.placementSize.height
         )
     }
+
+    func testPreparingAndRecordingShareIdenticalIslandDimensions() {
+        for recordsMic in [false, true] {
+            XCTAssertEqual(
+                RecorderPanelPolicy.contentSize(for: .preparing, recordsMicrophone: recordsMic),
+                RecorderPanelPolicy.contentSize(for: .recording, recordsMicrophone: recordsMic)
+            )
+        }
+    }
+
+    func testDiscardingTransitionPreservesRecordingBarDuringCaptureAndHidesEditorPanel() {
+        for recordsMic in [false, true] {
+            XCTAssertEqual(
+                RecorderPanelPolicy.contentSize(
+                    for: .finishing,
+                    recordsMicrophone: recordsMic,
+                    transitionStage: .discardingRecording,
+                    hasActiveRecordingRun: true
+                ),
+                RecorderPanelPolicy.contentSize(for: .recording, recordsMicrophone: recordsMic)
+            )
+            XCTAssertNil(
+                RecorderPanelPolicy.contentSize(
+                    for: .finishing,
+                    recordsMicrophone: recordsMic,
+                    transitionStage: .discardingRecording,
+                    hasActiveRecordingRun: false
+                )
+            )
+            XCTAssertEqual(
+                RecorderPanelPolicy.contentSize(
+                    for: .finishing,
+                    recordsMicrophone: recordsMic,
+                    transitionStage: .finalizingTracks,
+                    hasActiveRecordingRun: true,
+                    showsFinishingProgressCapsule: true
+                ),
+                RecorderPanelPolicy.progressSize
+            )
+        }
+    }
+
+    func testStopSavingTransitionKeepsRecordingBarBeforeThresholdThenRevealsProgressCapsule() {
+        for recordsMic in [false, true] {
+            XCTAssertEqual(
+                RecorderPanelPolicy.contentSize(
+                    for: .finishing,
+                    recordsMicrophone: recordsMic,
+                    transitionStage: .finalizingTracks,
+                    hasActiveRecordingRun: true,
+                    showsFinishingProgressCapsule: false
+                ),
+                RecorderPanelPolicy.contentSize(for: .recording, recordsMicrophone: recordsMic)
+            )
+            XCTAssertEqual(
+                RecorderPanelPolicy.contentSize(
+                    for: .finishing,
+                    recordsMicrophone: recordsMic,
+                    transitionStage: .savingProject,
+                    hasActiveRecordingRun: true,
+                    showsFinishingProgressCapsule: true
+                ),
+                RecorderPanelPolicy.progressSize
+            )
+        }
+    }
+
+    func testTransientNoticeAnchorsAboveSetupCapsuleAndFlipsBelowWhenTopClipped() {
+        let screenVisible = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let noticeSize = CGSize(width: 210, height: 34)
+        let normalSetup = CGRect(x: 439, y: 400, width: 561, height: 62)
+        let aboveFrame = RecorderTransientNoticePlacement.frame(
+            noticeSize: noticeSize,
+            anchorCapsuleRect: normalSetup,
+            visibleFrame: screenVisible
+        )
+        let aboveCapsule = aboveFrame.insetBy(
+            dx: RecorderTransientNoticePlacement.shadowInset,
+            dy: RecorderTransientNoticePlacement.shadowInset
+        )
+        XCTAssertEqual(aboveCapsule.midX, normalSetup.midX, accuracy: 1)
+        XCTAssertEqual(aboveCapsule.minY, normalSetup.maxY + RecorderTransientNoticePlacement.gap, accuracy: 1)
+
+        let topEdgeSetup = CGRect(x: 439, y: 826, width: 561, height: 62)
+        let flippedFrame = RecorderTransientNoticePlacement.frame(
+            noticeSize: noticeSize,
+            anchorCapsuleRect: topEdgeSetup,
+            visibleFrame: screenVisible
+        )
+        let flippedCapsule = flippedFrame.insetBy(
+            dx: RecorderTransientNoticePlacement.shadowInset,
+            dy: RecorderTransientNoticePlacement.shadowInset
+        )
+        XCTAssertEqual(flippedCapsule.maxY, topEdgeSetup.minY - RecorderTransientNoticePlacement.gap, accuracy: 1)
+        XCTAssertTrue(screenVisible.contains(flippedCapsule))
+        XCTAssertEqual(RecorderTransientNoticePlacement.defaultDisplayDuration, 1.5, accuracy: 0.001)
+    }
 }

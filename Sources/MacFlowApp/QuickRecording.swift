@@ -80,9 +80,9 @@ extension AppModel {
         let generation = quickRecordingGeneration
         let seconds = RecordingTargetPreferences.countdownSeconds()
         guard seconds > 0 else {
-            // 关闭倒计时时直接进入录制准备，绝不重新唤起宽设置条造成二次闪现。
+            // 关闭倒计时时只结束选择态标记，由 startRecording() 统一一次性建立录制蒙版，避免重复重建。
             quickRecordingCountdown = nil
-            captureSetup.presentCountdown()
+            captureSetup.completeSelectionForImmediateStart()
             startRecording()
             return
         }

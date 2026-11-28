@@ -516,6 +516,9 @@ extension AppModel {
             try await ProjectPackageDisposal.moveToTrash(session.packageURL)
             ProjectStore.forgetRecentProject(session.packageURL)
             errorMessage = nil
+            if resumingLiveInputs, !isApplicationTerminationPending {
+                pendingTransientRecorderNotice = .recordingDiscarded
+            }
             closeProject(resumingLiveInputs: resumingLiveInputs)
             return phase == .setup
         } catch {
@@ -628,6 +631,9 @@ extension AppModel {
             do {
                 try await ProjectPackageDisposal.moveToTrash(session.packageURL)
                 ProjectStore.forgetRecentProject(session.packageURL)
+                if pendingPostCloseAction == nil, !isApplicationTerminationPending {
+                    pendingTransientRecorderNotice = .recordingDiscarded
+                }
                 closeProject()
             } catch {
                 pendingPostCloseAction = nil
@@ -682,6 +688,9 @@ extension AppModel {
         surfaceVisibilityTask = nil
         finishPauseAccounting()
         isRecordingPaused = false
+        finishingProgressDelayTask?.cancel()
+        finishingProgressDelayTask = nil
+        showsFinishingProgressCapsule = false
         recorderTransitionStage = .discardingRecording
         phase = .finishing
         recoveryHeartbeatTask?.cancel()
@@ -735,12 +744,18 @@ extension AppModel {
             }
 
             guard recordingRuns.end(run.id) != nil else { return }
+            finishingProgressDelayTask?.cancel()
+            finishingProgressDelayTask = nil
+            showsFinishingProgressCapsule = false
             finishingTask = nil
             resetTransientRecordingState()
             if !restart { captureSetup.reset() }
             refreshRecentProjects()
             // 丢弃/放弃录制回悬浮窗同样恢复麦克风监听与摄像头预览；先切回 .setup 确保监听与分辨率刷新不跳过。
             recorderTransitionStage = .idle
+            if !restart, !isApplicationTerminationPending, finalizationErrors.isEmpty {
+                pendingTransientRecorderNotice = .recordingDiscarded
+            }
             phase = .setup
             resumeLiveInputIndicatorsForSetup()
             if !finalizationErrors.isEmpty {
@@ -760,6 +775,9 @@ extension AppModel {
         resetCapture: Bool,
         restart: Bool
     ) async {
+        finishingProgressDelayTask?.cancel()
+        finishingProgressDelayTask = nil
+        showsFinishingProgressCapsule = false
         finishingTask = nil
         if let session = await workspace.invalidateCurrentSession() {
             let systemAudioDiagnostics = run.plan.configuration.recordsSystemAudio
@@ -866,6 +884,7 @@ extension AppModel {
         stopRequestedDuringPauseTransition = false
         pauseStartedAt = nil
         accumulatedPausedDuration = 0
+        showsFinishingProgressCapsule = false
         recorderTransitionStage = .idle
         project.media = nil
         project.zoomAnimations = []

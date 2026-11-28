@@ -225,9 +225,7 @@ struct RecordingCompletionCard: View {
                         rerecordArming.disarm()
                         discardArming.trigger { discard(false) }
                     } label: {
-                        Text(isDiscarding
-                            ? model.recorderTransitionStage.title
-                            : appLocalized(isDiscardArmed ? "确认丢弃" : "丢弃"))
+                        Text(appLocalized(isDiscardArmed && !isDiscarding ? "确认丢弃" : "丢弃"))
                             .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(RecorderPillButtonStyle(kind: isDiscardArmed ? .record : .destructive))

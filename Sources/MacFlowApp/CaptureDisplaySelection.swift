@@ -115,6 +115,10 @@ final class CaptureDisplaySelector {
             hideRecordingOverlay()
             return
         }
+        if let existing = recordingOverlayWindow, existing.frame == screen.frame {
+            existing.orderFrontRegardless()
+            return
+        }
         hideRecordingOverlay()
         let window = CaptureAreaRecordingOverlayWindow(
             contentRect: screen.frame,
@@ -122,6 +126,7 @@ final class CaptureDisplaySelector {
             backing: .buffered,
             defer: false
         )
+        window.animationBehavior = .none
         window.setFrame(screen.frame, display: false)
         window.contentView = DisplayRecordingOverlayView(
             frame: CGRect(origin: .zero, size: screen.frame.size)
@@ -285,6 +290,7 @@ private final class DisplaySelectionPanel: NSPanel {
             defer: false
         )
         setFrame(screen.frame, display: false)
+        animationBehavior = .none
         appearance = nil
         isOpaque = false
         backgroundColor = .clear

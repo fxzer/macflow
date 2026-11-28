@@ -360,15 +360,8 @@
 "全片" = "Entire Project";
 "当前片段" = "Current Clip";
 "正在处理…" = "Working…";
-"正在检查设备与权限…" = "Checking Devices and Permissions…";
-"正在创建录制项目…" = "Creating Recording Project…";
-"正在启动摄像头…" = "Starting Camera…";
-"正在启动麦克风…" = "Starting Microphone…";
-"正在等待首个屏幕帧…" = "Waiting for the First Screen Frame…";
-"正在对齐各轨时间轴…" = "Aligning Tracks…";
-"正在结束所有录制轨道…" = "Finalizing Recording Tracks…";
-"正在校验录制素材…" = "Validating Recorded Media…";
-"正在安全丢弃录制…" = "Safely Discarding Recording…";
+"正在保存录制…" = "Saving Recording…";
+"已丢弃录制 · 可在废纸篓找回" = "Recording Discarded · Available in Trash";
 "正在打开编辑器…" = "Opening Editor…";
 "屏幕录制" = "Screen Recording";
 "辅助功能" = "Accessibility";
@@ -1264,7 +1257,7 @@
 "恢复中断录制" = "Recover Interrupted Recording";
 "隐藏桌面文件" = "Hide Desktop Files";
 "隐藏 Dock" = "Hide Dock";
-"保存与录制配置" = "Save and Recording Options";
+"更多录制选项" = "More Recording Options";
 "录制操作" = "Recording Actions";
 "录制画面中隐藏桌面文件" = "Hide Desktop Files in Recording";
 "录制画面中隐藏 Dock" = "Hide Dock in Recording";
@@ -1959,7 +1952,6 @@
 "框选区域并录制" = "Select an area and record";
 "选择设备并录制" = "Select a device and record";
 "即将开始录制" = "Starting soon";
-"正在准备录制…" = "Preparing to record…";
 "再次点击退出当前选择" = "Click again to exit selection";
 "单击窗口开始录制" = "Click a window to start recording";
 "单击录制" = "Click to record";

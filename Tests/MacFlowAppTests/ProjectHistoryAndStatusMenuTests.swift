@@ -212,8 +212,7 @@ final class ProjectHistoryAndStatusMenuTests: XCTestCase {
             hasActiveEditor: false,
             isManualGuideActive: false,
             showsPermissionGate: false,
-            hasRecentProject: true,
-            isFirstLaunchGuideAvailable: true
+            hasRecentProject: true
         )
         XCTAssertTrue(setupPolicy.canStartRecording)
         XCTAssertTrue(setupPolicy.canOpenProjectHistory)
@@ -225,8 +224,7 @@ final class ProjectHistoryAndStatusMenuTests: XCTestCase {
             hasActiveEditor: false,
             isManualGuideActive: false,
             showsPermissionGate: false,
-            hasRecentProject: true,
-            isFirstLaunchGuideAvailable: false
+            hasRecentProject: true
         )
         XCTAssertFalse(recordingPolicy.canStartRecording)
         XCTAssertFalse(recordingPolicy.canOpenProjectHistory)
@@ -238,8 +236,7 @@ final class ProjectHistoryAndStatusMenuTests: XCTestCase {
             hasActiveEditor: true,
             isManualGuideActive: false,
             showsPermissionGate: false,
-            hasRecentProject: false,
-            isFirstLaunchGuideAvailable: true
+            hasRecentProject: false
         )
         XCTAssertTrue(editorPolicy.canStartRecording)
         XCTAssertTrue(editorPolicy.canOpenProjectHistory)
@@ -248,7 +245,42 @@ final class ProjectHistoryAndStatusMenuTests: XCTestCase {
 
         let keyEquiv = RecorderStatusMenuController.menuKeyEquivalent(for: .standard)
         XCTAssertEqual(keyEquiv?.key, "r")
-        XCTAssertEqual(keyEquiv?.modifiers, [.control])
+        XCTAssertEqual(keyEquiv?.modifiers, [.option])
+    }
+
+    @MainActor
+    func testStatusMenuDoesNotDuplicateStopOrCancelItemDuringRecordingAndPreparing() {
+        _ = NSApplication.shared
+        let model = AppModel(workspace: ProjectWorkspace(), purpose: .editing)
+        let controller = RecorderStatusMenuController(
+            model: model,
+            installsStatusItem: false,
+            onOpenSettings: {},
+            onQuit: { _ in }
+        )
+        defer { controller.invalidate() }
+
+        let menu = NSMenu(title: "MacFlow")
+        model.phase = .recording
+        controller.rebuildMenu(menu)
+        let stopItems = menu.items.filter { $0.title == appLocalized("结束录制") }
+        XCTAssertEqual(stopItems.count, 1)
+        XCTAssertEqual(stopItems.first?.keyEquivalent, "r")
+        XCTAssertEqual(stopItems.first?.keyEquivalentModifierMask, [.option])
+        XCTAssertEqual(menu.items.filter { $0.title == appLocalized("暂停录制") }.count, 1)
+        XCTAssertEqual(menu.items.filter { $0.title == appLocalized("使用引导…") }.count, 0)
+
+        model.phase = .preparing
+        controller.rebuildMenu(menu)
+        let cancelItems = menu.items.filter { $0.title == appLocalized("取消准备录制") }
+        XCTAssertEqual(cancelItems.count, 1)
+        XCTAssertEqual(cancelItems.first?.keyEquivalent, "r")
+
+        model.phase = .setup
+        controller.rebuildMenu(menu)
+        XCTAssertEqual(menu.items.filter { $0.title == appLocalized("新建录制…") }.count, 1)
+        XCTAssertEqual(menu.items.filter { $0.title == appLocalized("结束录制") }.count, 0)
+        XCTAssertEqual(menu.items.filter { $0.title == appLocalized("使用引导…") }.count, 0)
     }
 
     @MainActor

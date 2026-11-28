@@ -9,7 +9,6 @@ struct RecorderStatusMenuPolicy: Equatable, Sendable {
     let isManualGuideActive: Bool
     let showsPermissionGate: Bool
     let hasRecentProject: Bool
-    let isFirstLaunchGuideAvailable: Bool
 
     var canStartRecording: Bool {
         phase == .setup || phase == .editor
@@ -44,7 +43,6 @@ struct RecorderStatusMenuPolicy: Equatable, Sendable {
 final class RecorderStatusMenuController: NSObject, NSMenuDelegate {
     private weak var model: AppModel?
     private let onOpenSettings: () -> Void
-    private let onOpenFirstLaunchGuide: () -> Void
     private let onQuit: (NSMenuItem) -> Void
     private var statusItem: NSStatusItem?
     private var statusPresentation: RecorderStatusPresentation?
@@ -55,16 +53,19 @@ final class RecorderStatusMenuController: NSObject, NSMenuDelegate {
 
     init(
         model: AppModel,
+        installsStatusItem: Bool = true,
         onOpenSettings: @escaping () -> Void,
-        onOpenFirstLaunchGuide: @escaping () -> Void,
         onQuit: @escaping (NSMenuItem) -> Void
     ) {
         self.model = model
         self.onOpenSettings = onOpenSettings
-        self.onOpenFirstLaunchGuide = onOpenFirstLaunchGuide
         self.onQuit = onQuit
         super.init()
-        installStatusItem()
+        if installsStatusItem {
+            installStatusItem()
+        } else {
+            statusPresentation = RecorderStatusPresentation(item: nil, model: model)
+        }
     }
 
     func refreshLocalization() {
@@ -118,10 +119,14 @@ final class RecorderStatusMenuController: NSObject, NSMenuDelegate {
         rebuildMenu(menu)
     }
 
-    private func rebuildMenu(_ menu: NSMenu) {
+    func rebuildMenu(_ menu: NSMenu) {
         menu.removeAllItems()
         openLastMenuItem = nil
-        statusPresentation?.appendRecordingControls(to: menu)
+        let shortcut = Self.menuKeyEquivalent(for: AppPreferences.recordingHotKeyShortcut)
+        let addedLiveControls = statusPresentation?.appendRecordingControls(
+            to: menu,
+            shortcut: shortcut
+        ) ?? false
 
         let recentSummary = resolvedInMemoryRecentSummary()
         let phase = model?.phase ?? .setup
@@ -130,24 +135,24 @@ final class RecorderStatusMenuController: NSObject, NSMenuDelegate {
             hasActiveEditor: WindowCoordinator.activeEditorModel != nil,
             isManualGuideActive: WindowCoordinator.isManualGuideActive,
             showsPermissionGate: model?.showsRequiredPermissionGate == true,
-            hasRecentProject: recentSummary != nil || !(model?.recentProjects.isEmpty ?? true),
-            isFirstLaunchGuideAvailable: FirstLaunchGuideAccess.shared.isAvailable
+            hasRecentProject: recentSummary != nil || !(model?.recentProjects.isEmpty ?? true)
         )
 
-        // 1. 录制主入口与分模式直达
-        let newRecording = makeItem(
-            title: appLocalized(phase == .recording ? "结束录制" : phase == .preparing ? "取消准备录制" : "新建录制…"),
-            symbol: "record.circle",
-            action: #selector(startNewRecording(_:)),
-            enabled: policy.canStartRecording || phase == .recording || phase == .preparing
-        )
-        let shortcut = AppPreferences.recordingHotKeyShortcut
-        if let equiv = Self.menuKeyEquivalent(for: shortcut) {
-            newRecording.keyEquivalent = equiv.key
-            newRecording.keyEquivalentModifierMask = equiv.modifiers
+        // 1. 录制主入口与分模式直达（录制/准备阶段顶部已由 statusPresentation 提供，避免重复）
+        if !addedLiveControls {
+            let newRecording = makeItem(
+                title: appLocalized(phase == .recording ? "结束录制" : phase == .preparing ? "取消准备录制" : "新建录制…"),
+                symbol: "record.circle",
+                action: #selector(startNewRecording(_:)),
+                enabled: policy.canStartRecording || phase == .recording || phase == .preparing
+            )
+            if let shortcut {
+                newRecording.keyEquivalent = shortcut.key
+                newRecording.keyEquivalentModifierMask = shortcut.modifiers
+            }
+            menu.addItem(newRecording)
+            menu.addItem(.separator())
         }
-        menu.addItem(newRecording)
-        menu.addItem(.separator())
 
         menu.addItem(makeSourceItem(.display, title: "录制显示器", symbol: "display", enabled: policy.canStartRecording))
         menu.addItem(makeSourceItem(.window, title: "录制窗口", symbol: "macwindow", enabled: policy.canStartRecording))
@@ -235,14 +240,6 @@ final class RecorderStatusMenuController: NSObject, NSMenuDelegate {
             enabled: true
         )
         menu.addItem(settings)
-
-        let guide = makeItem(
-            title: appLocalized("使用引导…"),
-            symbol: "sparkles",
-            action: #selector(openGuide(_:)),
-            enabled: policy.isFirstLaunchGuideAvailable
-        )
-        menu.addItem(guide)
         menu.addItem(.separator())
 
         let quit = NSMenuItem(
@@ -380,8 +377,7 @@ final class RecorderStatusMenuController: NSObject, NSMenuDelegate {
                 hasActiveEditor: WindowCoordinator.activeEditorModel != nil,
                 isManualGuideActive: WindowCoordinator.isManualGuideActive,
                 showsPermissionGate: model?.showsRequiredPermissionGate == true,
-                hasRecentProject: summary != nil || !(model?.recentProjects.isEmpty ?? true),
-                isFirstLaunchGuideAvailable: FirstLaunchGuideAccess.shared.isAvailable
+                hasRecentProject: summary != nil || !(model?.recentProjects.isEmpty ?? true)
             )
             openLastMenuItem.isEnabled = policy.canOpenLastProject
             openLastMenuItem.toolTip = summary?.displayTitle
@@ -401,11 +397,6 @@ final class RecorderStatusMenuController: NSObject, NSMenuDelegate {
     @objc private func openSettings(_ sender: NSMenuItem) {
         WindowCoordinator.hideProjectHistory(animated: true)
         onOpenSettings()
-    }
-
-    @objc private func openGuide(_ sender: NSMenuItem) {
-        WindowCoordinator.hideProjectHistory(animated: false)
-        onOpenFirstLaunchGuide()
     }
 
     @objc private func quitApp(_ sender: NSMenuItem) {

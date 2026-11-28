@@ -384,4 +384,66 @@ final class RecordingLifecycleSafetyTests: XCTestCase {
         XCTAssertEqual(stopped.last?.time ?? -1, 25.0, accuracy: 0.000_001)
         XCTAssertFalse(FileManager.default.fileExists(atPath: spoolURL.path))
     }
+
+    func testStopRecordingDelaysFinishingProgressCapsuleAndUnifiedTitle() async throws {
+        let model = makeModel()
+        var resumeStop: CheckedContinuation<URL?, Never>?
+        let stopEntered = expectation(description: "进入停止收尾")
+        model.trackFinalizer = RecordingTrackFinalizer(operations: RecordingTrackFinalizerOperations(
+            freezePointer: { _ in [] },
+            stopScreen: { _ in
+                await withCheckedContinuation { continuation in
+                    resumeStop = continuation
+                    stopEntered.fulfill()
+                }
+            },
+            stopIOSDevice: { _ in },
+            stopCamera: { _ in },
+            stopMicrophone: { _ in }
+        ))
+        let run = model.recordingRuns.begin(try makePlan())
+        model.recordingRuns.markStarted(.screen, for: run.id)
+        model.phase = .recording
+
+        model.stopRecording()
+        XCTAssertEqual(model.phase, .finishing)
+        XCTAssertFalse(model.showsFinishingProgressCapsule)
+        XCTAssertEqual(model.recorderTransitionStage.title, appLocalized("正在保存录制…"))
+
+        await fulfillment(of: [stopEntered], timeout: 2)
+        try await Task.sleep(for: .milliseconds(380))
+        XCTAssertTrue(model.showsFinishingProgressCapsule)
+
+        resumeStop?.resume(returning: nil)
+        await model.finishingTask?.value
+        XCTAssertEqual(model.phase, .setup)
+        XCTAssertFalse(model.showsFinishingProgressCapsule)
+        XCTAssertNil(model.consumePendingTransientRecorderNotice())
+    }
+
+    func testAbandonRecordingPublishesDiscardNoticeWithoutProgressCapsule() async throws {
+        let model = makeModel()
+        model.trackFinalizer = RecordingTrackFinalizer(operations: RecordingTrackFinalizerOperations(
+            freezePointer: { _ in [] },
+            stopScreen: { _ in nil },
+            stopIOSDevice: { _ in },
+            stopCamera: { _ in },
+            stopMicrophone: { _ in }
+        ))
+        let run = model.recordingRuns.begin(try makePlan())
+        model.recordingRuns.markStarted(.screen, for: run.id)
+        model.phase = .recording
+
+        model.abandonCurrentRecording(restart: false)
+        XCTAssertEqual(model.phase, .finishing)
+        XCTAssertFalse(model.showsFinishingProgressCapsule)
+
+        await model.finishingTask?.value
+        XCTAssertEqual(model.phase, .setup)
+        XCTAssertFalse(model.showsFinishingProgressCapsule)
+        let notice = model.consumePendingTransientRecorderNotice()
+        XCTAssertEqual(notice?.title, RecorderTransientNotice.recordingDiscarded.title)
+        XCTAssertEqual(notice?.symbol, RecorderTransientNotice.recordingDiscarded.symbol)
+        XCTAssertNil(model.consumePendingTransientRecorderNotice())
+    }
 }

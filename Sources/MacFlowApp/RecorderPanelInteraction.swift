@@ -61,6 +61,12 @@ final class RecorderPanelPointerRegion {
         let outline = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
         window.ignoresMouseEvents = !outline.contains(point)
     }
+
+    var islandScreenFrame: NSRect? {
+        guard let window, let islandView, islandView.window === window,
+              !islandView.bounds.isEmpty else { return nil }
+        return window.convertToScreen(islandView.convert(islandView.bounds, to: nil))
+    }
 }
 
 /// The same layout that draws the island supplies its pointer boundary. No

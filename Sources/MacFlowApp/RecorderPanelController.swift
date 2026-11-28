@@ -106,7 +106,6 @@ final class MacFlowApplicationDelegate: NSObject,
         statusMenuController = RecorderStatusMenuController(
             model: model,
             onOpenSettings: { [weak self] in self?.settingsWindowController.show() },
-            onOpenFirstLaunchGuide: { WindowCoordinator.showFirstLaunchGuide() },
             onQuit: { [weak self] sender in self?.quitFromStatusItem(sender) }
         )
         installSettingsShortcutMonitor()
@@ -152,7 +151,7 @@ final class MacFlowApplicationDelegate: NSObject,
         _ sender: NSApplication,
         hasVisibleWindows flag: Bool
     ) -> Bool {
-        WindowCoordinator.bringCurrentWindowFront()
+        WindowCoordinator.bringCurrentWindowFront(withAttention: true)
         // Reopening has already been handled by the current app phase. Do not
         // let the framework additionally open its default settings scene.
         return false
@@ -476,20 +475,52 @@ enum RecorderPanelPolicy {
     static let progressSize = NSSize(width: 240, height: 48)
     static let savedFrameKey = "recorder.panel.last-frame"
 
+    static func keepsRecordingBar(
+        phase: AppPhase,
+        transitionStage: RecorderTransitionStage,
+        hasActiveRecordingRun: Bool,
+        showsFinishingProgressCapsule: Bool
+    ) -> Bool {
+        switch phase {
+        case .preparing, .recording:
+            return true
+        case .finishing:
+            guard hasActiveRecordingRun else { return false }
+            if transitionStage == .discardingRecording { return true }
+            return !showsFinishingProgressCapsule
+        case .setup, .editor, .recordingComplete:
+            return false
+        }
+    }
+
     static func contentSize(
         for phase: AppPhase,
         recordsMicrophone: Bool,
-        isCountdownPending: Bool = false
+        isCountdownPending: Bool = false,
+        transitionStage: RecorderTransitionStage = .idle,
+        hasActiveRecordingRun: Bool = false,
+        showsFinishingProgressCapsule: Bool = true
     ) -> NSSize? {
         switch phase {
         case .setup:
-            isCountdownPending ? progressSize : setupSize
-        case .preparing, .finishing:
-            progressSize
-        case .recording:
-            NSSize(width: recordingWindowWidth(recordsMicrophone: recordsMicrophone), height: 48)
+            return isCountdownPending ? progressSize : setupSize
+        case .finishing:
+            if keepsRecordingBar(
+                phase: phase,
+                transitionStage: transitionStage,
+                hasActiveRecordingRun: hasActiveRecordingRun,
+                showsFinishingProgressCapsule: showsFinishingProgressCapsule
+            ) {
+                return NSSize(width: recordingWindowWidth(recordsMicrophone: recordsMicrophone), height: 48)
+            }
+            if transitionStage == .discardingRecording {
+                return nil
+            }
+            return progressSize
+        case .preparing, .recording:
+            return NSSize(width: recordingWindowWidth(recordsMicrophone: recordsMicrophone), height: 48)
         case .editor, .recordingComplete:
-            nil
+            return nil
         }
     }
 
@@ -580,6 +611,7 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
     private let hostingView: RecorderHostingView<RecorderMainWindowRoot>
     private var hasPositionedPanel = false
     private var currentPhase: AppPhase
+    private var currentKeepsRecordingBar: Bool
     private var measuredWindowLayout: RecorderIslandLayout?
     private var contentPresentationRevision: UInt64 = 0
     private var selectionIsActive = false
@@ -587,7 +619,9 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
     private var isApplyingProgrammaticFrame = false
     private var userManuallyMovedDuringRecording = false
     private var setupFrameBeforeAreaRecording: NSRect?
+    private let presentationState: RecorderPanelPresentationState
     private let transition = RecorderPanelTransition()
+    private let discardNoticeController = RecorderNoticeWindowController()
     private let logger = Logger(
         subsystem: "cn.laogou.macflow",
         category: "recorder-panel"
@@ -596,29 +630,50 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
     init(model: AppModel) {
         self.model = model
         currentPhase = model.phase
+        currentKeepsRecordingBar = RecorderPanelPolicy.keepsRecordingBar(
+            phase: model.phase,
+            transitionStage: model.recorderTransitionStage,
+            hasActiveRecordingRun: model.recordingRuns.active != nil,
+            showsFinishingProgressCapsule: model.showsFinishingProgressCapsule
+        )
         let initialSize = RecorderPanelPolicy.contentSize(
             for: model.phase,
-            recordsMicrophone: model.configuration.recordsMicrophone
+            recordsMicrophone: model.configuration.recordsMicrophone,
+            transitionStage: model.recorderTransitionStage,
+            hasActiveRecordingRun: model.recordingRuns.active != nil,
+            showsFinishingProgressCapsule: model.showsFinishingProgressCapsule
         )
             ?? RecorderPanelPolicy.setupSize
+        let initialState = RecorderPanelPresentationState(
+            phase: model.phase,
+            showsFinishingProgressCapsule: model.showsFinishingProgressCapsule,
+            bootstrapSize: initialSize,
+            presentationRevision: 1,
+            appearanceEpoch: 1
+        )
+        presentationState = initialState
+        contentPresentationRevision = initialState.presentationRevision
         hostingView = RecorderHostingView(
             rootView: RecorderMainWindowRoot(
                 model: model,
-                phase: model.phase,
-                presentationRevision: 0,
-                acceptsMeasurement: { false }
+                presentation: initialState
             )
         )
         panel = RecorderPanel(
-            contentRect: NSRect(origin: .zero, size: initialSize),
+            contentRect: NSRect(origin: .zero, size: RecorderIslandLayout.compact(initialSize).canvasSize),
             styleMask: [RecorderPanelPolicy.styleMask, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
         super.init()
-        contentPresentationRevision &+= 1
-        hostingView.rootView = makeRoot(for: model.phase)
-        configurePanel(initialSize: initialSize)
+        initialState.onWindowLayoutChange = { [weak self] layout in
+            self?.resizeContent(to: layout)
+        }
+        initialState.acceptsMeasurement = { [weak self] revision in
+            guard let self else { return false }
+            return self.hasPositionedPanel && revision == self.contentPresentationRevision
+        }
+        configurePanel(initialSize: RecorderIslandLayout.compact(initialSize).canvasSize)
     }
 
     var window: NSPanel { panel }
@@ -631,18 +686,12 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
         )
     }
 
-    private func makeRoot(for phase: AppPhase) -> RecorderMainWindowRoot {
-        let revision = contentPresentationRevision
-        return RecorderMainWindowRoot(model: model, phase: phase,
-            presentationRevision: revision,
-            onWindowLayoutChange: { [weak self] layout in
-                self?.resizeContent(to: layout, for: phase, revision: revision)
-            },
-            acceptsMeasurement: { [weak self] in
-                guard let self else { return false }
-                return revision == self.contentPresentationRevision
-                    && phase == self.currentPhase
-            })
+    func presentTransientNotice(_ notice: RecorderTransientNotice) {
+        discardNoticeController.show(notice, relativeTo: panel, model: model)
+    }
+
+    func dismissTransientNotice(animated: Bool = true) {
+        discardNoticeController.dismiss(animated: animated)
     }
 
     private func applyFrame(_ frame: NSRect, display: Bool, animate: Bool = false) {
@@ -685,14 +734,16 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
         )
     }
 
-    private func resizeContent(
-        to requested: RecorderIslandLayout,
-        for phase: AppPhase,
-        revision: UInt64
-    ) {
-        guard revision == contentPresentationRevision, phase == currentPhase,
-              RecorderPanelPolicy.contentSize(for: phase,
-                recordsMicrophone: model.configuration.recordsMicrophone) != nil,
+    private func resizeContent(to requested: RecorderIslandLayout) {
+        let phase = currentPhase
+        guard hasPositionedPanel,
+              RecorderPanelPolicy.contentSize(
+                  for: phase,
+                  recordsMicrophone: model.configuration.recordsMicrophone,
+                  transitionStage: model.recorderTransitionStage,
+                  hasActiveRecordingRun: model.recordingRuns.active != nil,
+                  showsFinishingProgressCapsule: model.showsFinishingProgressCapsule
+              ) != nil,
               let layout = RecorderPanelPolicy.measuredWindowLayout(requested) else { return }
         measuredWindowLayout = layout
         let destination = (userManuallyMovedDuringRecording
@@ -714,34 +765,98 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
 
     func present(phase: AppPhase) {
         let previousPhase = currentPhase
+        let previousKeepsRecordingBar = currentKeepsRecordingBar
+        let keepsRecordingBarNow = RecorderPanelPolicy.keepsRecordingBar(
+            phase: phase,
+            transitionStage: model.recorderTransitionStage,
+            hasActiveRecordingRun: model.recordingRuns.active != nil,
+            showsFinishingProgressCapsule: model.showsFinishingProgressCapsule
+        )
         let positionedFrame = hasPositionedPanel ? panel.frame : nil
-        let phaseChanged = currentPhase != phase
+        let phaseChanged = currentPhase != phase || previousKeepsRecordingBar != keepsRecordingBarNow
+        let wasVisiblyPresented = hasPositionedPanel && transition.isVisiblyPresented(panel)
+        let sharesIsland = previousKeepsRecordingBar && keepsRecordingBarNow
+
+        if phase != .setup {
+            discardNoticeController.dismiss(animated: false)
+        }
         if phaseChanged {
-            measuredWindowLayout = nil
-            contentPresentationRevision &+= 1
+            RecorderPopoverPresenter.shared.dismiss()
+            // SwiftUI may rebuild its scene-contributed menu when the editor
+            // window closes. Reinstall our AppKit-owned File/Edit commands after
+            // the phase transition settles, otherwise returning to the recorder
+            // can lose the entire File menu and ⌘O stops working.
+            DispatchQueue.main.async {
+                (NSApplication.shared.delegate as? MacFlowApplicationDelegate)?
+                    .refreshMainMenuBindings()
+            }
         }
-        // Saving a corner result should return the recorder quietly while
-        // the user's other application keeps its typing focus.
-        let returnsFromCompletion = currentPhase == .recordingComplete && phase == .setup
-        let shouldActivateSetup = (phaseChanged || !panel.isVisible) && !returnsFromCompletion
-        if phaseChanged { RecorderPopoverPresenter.shared.dismiss() }
+
         currentPhase = phase
+        currentKeepsRecordingBar = keepsRecordingBarNow
         panel.presentedPhase = phase
-        // SwiftUI may rebuild its scene-contributed menu when the editor
-        // window closes. Reinstall our AppKit-owned File/Edit commands after
-        // the phase transition settles, otherwise returning to the recorder
-        // can lose the entire File menu and ⌘O stops working.
-        DispatchQueue.main.async {
-            (NSApplication.shared.delegate as? MacFlowApplicationDelegate)?
-                .refreshMainMenuBindings()
-        }
+
         guard let fallbackSize = RecorderPanelPolicy.contentSize(
             for: phase,
-            recordsMicrophone: model.configuration.recordsMicrophone
+            recordsMicrophone: model.configuration.recordsMicrophone,
+            isCountdownPending: model.isQuickRecordingPending,
+            transitionStage: model.recorderTransitionStage,
+            hasActiveRecordingRun: model.recordingRuns.active != nil,
+            showsFinishingProgressCapsule: model.showsFinishingProgressCapsule
         ) else {
+            measuredWindowLayout = nil
+            presentationState.showsFinishingProgressCapsule = model.showsFinishingProgressCapsule
+            presentationState.phase = phase
             transition.hide(panel, animated: false)
             return
         }
+
+        guard !hidesSetupForSelection else {
+            presentationState.showsFinishingProgressCapsule = model.showsFinishingProgressCapsule
+            presentationState.phase = phase
+            transition.hide(panel, animated: true)
+            return
+        }
+
+        // .preparing、.recording 与原地 .finishing（丢弃或 300ms 内的保存转圈）共享同一只 RecordingBar，面板已可见时只更新状态。
+        if phaseChanged && sharesIsland && wasVisiblyPresented {
+            presentationState.showsFinishingProgressCapsule = model.showsFinishingProgressCapsule
+            presentationState.phase = phase
+            return
+        }
+
+        if !phaseChanged && wasVisiblyPresented && panel.alphaValue >= 1 {
+            return
+        }
+
+        if !wasVisiblyPresented {
+            measuredWindowLayout = nil
+            contentPresentationRevision &+= 1
+            presentationState.bootstrapSize = fallbackSize
+            presentationState.appearanceEpoch &+= 1
+            presentationState.presentationRevision = contentPresentationRevision
+            presentationState.showsFinishingProgressCapsule = model.showsFinishingProgressCapsule
+            presentationState.phase = phase
+            // 隐藏后再出现时同步重建根视图，彻底清掉上一次 SetupView 的 @State 尺寸残留，避免首帧闪烁放大再回弹。
+            hostingView.rootView = RecorderMainWindowRoot(
+                model: model,
+                presentation: presentationState
+            )
+        } else if phaseChanged && !sharesIsland {
+            measuredWindowLayout = nil
+            contentPresentationRevision &+= 1
+            presentationState.presentationRevision = contentPresentationRevision
+            presentationState.showsFinishingProgressCapsule = model.showsFinishingProgressCapsule
+            presentationState.phase = phase
+        } else {
+            presentationState.showsFinishingProgressCapsule = model.showsFinishingProgressCapsule
+            presentationState.phase = phase
+        }
+
+        // Saving a corner result should return the recorder quietly while
+        // the user's other application keeps its typing focus.
+        let returnsFromCompletion = previousPhase == .recordingComplete && phase == .setup
+        let shouldActivateSetup = (phaseChanged || !panel.isVisible) && !returnsFromCompletion
         let layout = measuredWindowLayout ?? .compact(fallbackSize)
         let contentSize = layout.canvasSize
 
@@ -757,7 +872,12 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
         if areaDestination != nil, setupFrameBeforeAreaRecording == nil, previousPhase == .setup {
             setupFrameBeforeAreaRecording = positionedFrame ?? panel.frame
         }
-        let keepsAnimationCanvas = phaseChanged && hasPositionedPanel && panel.isVisible && areaDestination == nil
+        let restoringFromArea = phase == .setup && !model.isQuickRecordingPending && setupFrameBeforeAreaRecording != nil
+        let previousWasAreaFlow = (previousPhase == .setup && model.isQuickRecordingPending)
+            || previousPhase == .preparing || previousPhase == .recording || previousPhase == .finishing
+        let keepsAnimationCanvas = phaseChanged && hasPositionedPanel && wasVisiblyPresented
+            && !restoringFromArea
+            && (areaDestination == nil || previousWasAreaFlow)
 
         panel.level = CaptureWindowLevelPolicy.level(for: .recorderPanel(
             phase: phase,
@@ -766,7 +886,7 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
         // CaptureSurfaceFilter excludes this process's helper windows. Keep
         // the panel readable by other recorders throughout every phase.
         panel.sharingType = .readOnly
-        if !keepsAnimationCanvas && (phaseChanged || phase != .recording) {
+        if !keepsAnimationCanvas && (phaseChanged || !wasVisiblyPresented || phase != .recording) {
             panel.contentMinSize = contentSize
             panel.contentMaxSize = contentSize
         }
@@ -814,24 +934,18 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
             )
         }
 
-        // Readiness updates are observed by the existing root. Replacing it
-        // inside a zero-duration transaction interrupted press/selection state.
-        if phaseChanged || areaDestination != nil || (phase != .recording && panel.frame.size != destination.size) {
+        if phaseChanged || !wasVisiblyPresented || areaDestination != nil || (phase != .recording && panel.frame.size != destination.size) {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0
                 context.allowsImplicitAnimation = false
-                // Do not collapse to a phase's bootstrap frame before SwiftUI
-                // measures it and reserves space for the original size spring.
                 if !keepsAnimationCanvas {
                     applyFrame(destination, display: false, animate: false)
                 }
-                if phaseChanged {
-                    hostingView.rootView = makeRoot(for: phase)
+                if !wasVisiblyPresented {
+                    panel.contentView?.layoutSubtreeIfNeeded()
                 }
-                panel.contentView?.layoutSubtreeIfNeeded()
-                panel.contentView?.needsDisplay = true
                 panel.invalidateShadow()
             }
             CATransaction.commit()
@@ -840,11 +954,7 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
         logger.info(
             "phase=\(String(describing: phase), privacy: .public) frame=\(self.panel.frame.width, privacy: .public)x\(self.panel.frame.height, privacy: .public)"
         )
-        guard !hidesSetupForSelection else {
-            transition.hide(panel, animated: true)
-            return
-        }
-        if phaseChanged || !panel.isVisible || panel.alphaValue < 1 {
+        if phaseChanged || !panel.isVisible || panel.alphaValue < 1 || !wasVisiblyPresented {
             transition.show(panel, animated: true)
         }
         if phase == .setup, shouldActivateSetup {
@@ -869,18 +979,21 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
             selectionActive: active
         ))
         if hidesSetupForSelection {
+            discardNoticeController.dismiss(animated: false)
             RecorderPopoverPresenter.shared.dismiss()
             panel.makeFirstResponder(nil)
             transition.hide(panel, animated: true)
         } else if !active, restoringSetup, currentPhase == .setup {
             present(phase: .setup)
         } else if active, currentPhase == .setup {
+            discardNoticeController.dismiss(animated: false)
             present(phase: .setup)
             panel.orderFrontRegardless()
         }
     }
 
     func hide() {
+        discardNoticeController.dismiss(animated: false)
         FirstUseTourController.controller(for: .recorder).suspend()
         transition.hide(panel, animated: false)
     }
@@ -893,28 +1006,40 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
                 recordsMicrophone: model.configuration.recordsMicrophone,
                 isCountdownPending: true
             ) ?? RecorderPanelPolicy.progressSize
-            let areaDestination = activeAreaAnchorFrame(for: .setup, layout: .compact(compactSize))
-            if !panel.isVisible || areaDestination != nil {
+            let compactLayout = RecorderIslandLayout.compact(compactSize)
+            let areaDestination = activeAreaAnchorFrame(for: .setup, layout: compactLayout)
+            if !transition.isVisiblyPresented(panel) || areaDestination != nil {
                 if areaDestination != nil, setupFrameBeforeAreaRecording == nil {
                     setupFrameBeforeAreaRecording = panel.frame
                 }
                 userManuallyMovedDuringRecording = false
                 // 从隐藏态或区域模式直接进入倒计时：重建紧凑尺寸画布并贴靠目标区域。
+                let wasVisible = transition.isVisiblyPresented(panel)
                 measuredWindowLayout = nil
                 contentPresentationRevision &+= 1
+                if !wasVisible {
+                    presentationState.bootstrapSize = compactSize
+                    presentationState.appearanceEpoch &+= 1
+                }
+                presentationState.presentationRevision = contentPresentationRevision
+                presentationState.phase = .setup
+                if !wasVisible {
+                    hostingView.rootView = RecorderMainWindowRoot(
+                        model: model,
+                        presentation: presentationState
+                    )
+                }
                 let destination = areaDestination ?? RecorderPanelPolicy.frame(
                     centeredOn: panel.frame,
-                    layout: .compact(compactSize),
+                    layout: compactLayout,
                     visibleFrame: panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
                 )
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
-                panel.contentMinSize = compactSize
-                panel.contentMaxSize = compactSize
+                panel.contentMinSize = compactLayout.canvasSize
+                panel.contentMaxSize = compactLayout.canvasSize
                 applyFrame(destination, display: false, animate: false)
-                hostingView.rootView = makeRoot(for: .setup)
                 panel.contentView?.layoutSubtreeIfNeeded()
-                panel.contentView?.needsDisplay = true
                 panel.invalidateShadow()
                 CATransaction.commit()
                 transition.show(panel, animated: !panel.isVisible)
@@ -928,7 +1053,10 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
             let layout = measuredWindowLayout ?? .compact(
                 RecorderPanelPolicy.contentSize(for: currentPhase,
                     recordsMicrophone: model.configuration.recordsMicrophone,
-                    isCountdownPending: model.isQuickRecordingPending)
+                    isCountdownPending: model.isQuickRecordingPending,
+                    transitionStage: model.recorderTransitionStage,
+                    hasActiveRecordingRun: model.recordingRuns.active != nil,
+                    showsFinishingProgressCapsule: model.showsFinishingProgressCapsule)
                     ?? RecorderPanelPolicy.setupSize
             )
             // 菜单栏、Dock 的显式找回跟随触发屏幕，不再只置前另一块屏幕上的窗口。
@@ -999,6 +1127,7 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
     }
 
     func shutdown() {
+        discardNoticeController.dismiss(animated: false)
         RecorderPopoverPresenter.shared.dismiss()
         transition.hide(panel, animated: false)
         panel.setIslandInteractionView(nil)
@@ -1009,6 +1138,7 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
     private func configurePanel(initialSize: NSSize) {
         panel.identifier = recorderMainWindowIdentifier
         panel.presentedPhase = currentPhase
+        hostingView.sizingOptions = []
         hostingView.autoresizingMask = [.width, .height]
         panel.contentView = hostingView
         panel.appearance = nil
@@ -1053,6 +1183,7 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
     func windowDidMove(_ notification: Notification) {
         guard hasPositionedPanel, !isApplyingProgrammaticFrame,
               notification.object as? NSWindow === panel else { return }
+        discardNoticeController.dismiss(animated: true)
         panel.refreshPointerInteraction()
         if currentPhase != .setup || model.isQuickRecordingPending {
             userManuallyMovedDuringRecording = true
@@ -1089,6 +1220,10 @@ final class RecorderPanel: NSPanel {
 
     func refreshPointerInteraction() {
         pointerRegion.refresh()
+    }
+
+    var islandScreenFrame: NSRect? {
+        pointerRegion.islandScreenFrame
     }
 
     override var canBecomeKey: Bool { true }

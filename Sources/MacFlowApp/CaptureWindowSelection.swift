@@ -156,6 +156,9 @@ final class CaptureWindowSelector {
 
     func lockSelectionForRecording(windowID: UInt32) {
         invalidatePendingSelectionClick()
+        if isRecordingHighlight, selectedWindowID == windowID, !overlayPanels.isEmpty {
+            return
+        }
         guard let geometry = validGeometry(for: windowID),
               let selected = windows.first(where: { $0.id == windowID })
                 ?? hoveredWindow.flatMap({ $0.id == windowID ? $0 : nil })
@@ -616,6 +619,7 @@ private final class WindowSelectionPanel: NSPanel {
             defer: false
         )
         setFrame(screen.frame, display: false)
+        animationBehavior = .none
         identifier = windowSelectionOverlayIdentifier
         appearance = nil
         isOpaque = false

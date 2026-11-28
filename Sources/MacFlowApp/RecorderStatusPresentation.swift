@@ -8,10 +8,11 @@ final class RecorderStatusPresentation: NSObject, NSMenuItemValidation {
     private weak var model: AppModel?
     private var subscriptions: Set<AnyCancellable> = []
 
-    init(item: NSStatusItem, model: AppModel) {
+    init(item: NSStatusItem?, model: AppModel) {
         self.item = item
         self.model = model
         super.init()
+        guard item != nil else { return }
         model.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.refresh() }
         }.store(in: &subscriptions)
@@ -21,26 +22,41 @@ final class RecorderStatusPresentation: NSObject, NSMenuItemValidation {
         refresh()
     }
 
-    func appendRecordingControls(to menu: NSMenu) {
-        guard let model else { return }
+    @discardableResult
+    func appendRecordingControls(
+        to menu: NSMenu,
+        shortcut: (key: String, modifiers: NSEvent.ModifierFlags)? = nil
+    ) -> Bool {
+        guard let model else { return false }
         if model.phase == .preparing {
-            let cancel = NSMenuItem(title: appLocalized("取消准备录制"),
-                action: #selector(cancelPreparation(_:)), keyEquivalent: "")
+            let cancel = NSMenuItem(
+                title: appLocalized("取消准备录制"),
+                action: #selector(cancelPreparation(_:)),
+                keyEquivalent: shortcut?.key ?? ""
+            )
+            if let shortcut {
+                cancel.keyEquivalentModifierMask = shortcut.modifiers
+            }
             cancel.target = self
             cancel.identifier = NSUserInterfaceItemIdentifier("recorder.status.cancel-preparation")
+            cancel.isEnabled = validateMenuItem(cancel)
             menu.addItem(cancel)
             menu.addItem(.separator())
-            return
+            return true
         }
-        guard model.phase == .recording else { return }
+        guard model.phase == .recording else { return false }
         let stop = NSMenuItem(
             title: appLocalized("结束录制"),
             action: #selector(stopRecording(_:)),
-            keyEquivalent: ""
+            keyEquivalent: shortcut?.key ?? ""
         )
+        if let shortcut {
+            stop.keyEquivalentModifierMask = shortcut.modifiers
+        }
         stop.target = self
         stop.image = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: nil)
         stop.identifier = NSUserInterfaceItemIdentifier("recorder.status.stop")
+        stop.isEnabled = true
         menu.addItem(stop)
 
         let pause = NSMenuItem(
@@ -53,6 +69,7 @@ final class RecorderStatusPresentation: NSObject, NSMenuItemValidation {
         pause.isEnabled = validateMenuItem(pause)
         menu.addItem(pause)
         menu.addItem(.separator())
+        return true
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -97,7 +114,13 @@ final class RecorderStatusPresentation: NSObject, NSMenuItemValidation {
             title = "\(seconds)"
         } else if model.phase == .preparing || model.phase == .finishing {
             icon = .app
-            state = appLocalized(model.phase == .preparing ? "正在准备录制" : "正在保存录制")
+            if model.phase == .preparing {
+                state = appLocalized("正在准备录制")
+            } else if model.recorderTransitionStage == .discardingRecording {
+                state = appLocalized("正在处理…")
+            } else {
+                state = appLocalized("正在保存录制")
+            }
         } else {
             icon = .app
             state = appLocalized("待机")

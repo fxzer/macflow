@@ -95,8 +95,34 @@ final class FirstLaunchGuideAccess: ObservableObject {
     @Published var isAvailable = false
 }
 
+@MainActor
+final class RecorderPanelPresentationState: ObservableObject {
+    @Published var phase: AppPhase
+    @Published var showsFinishingProgressCapsule: Bool
+    @Published var presentationRevision: UInt64
+    @Published var appearanceEpoch: UInt64
+    @Published var bootstrapSize: CGSize
+    var onWindowLayoutChange: (RecorderIslandLayout) -> Void = { _ in }
+    var acceptsMeasurement: (UInt64) -> Bool = { _ in true }
+
+    init(
+        phase: AppPhase,
+        showsFinishingProgressCapsule: Bool = false,
+        bootstrapSize: CGSize,
+        presentationRevision: UInt64 = 0,
+        appearanceEpoch: UInt64 = 0
+    ) {
+        self.phase = phase
+        self.showsFinishingProgressCapsule = showsFinishingProgressCapsule
+        self.bootstrapSize = bootstrapSize
+        self.presentationRevision = presentationRevision
+        self.appearanceEpoch = appearanceEpoch
+    }
+}
+
 private struct RecorderIslandLayoutMeasurement: Equatable {
     let presentationRevision: UInt64
+    let appearanceEpoch: UInt64
     let size: CGSize
 }
 
@@ -110,14 +136,50 @@ private struct RecorderIslandLayoutReporter {
 struct RecorderMainWindowRoot: View {
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var model: AppModel
+    @ObservedObject var presentation: RecorderPanelPresentationState
+
+    var body: some View {
+        RecorderMainWindowIslandContent(
+            model: model,
+            presentation: presentation,
+            phase: presentation.phase,
+            presentationRevision: presentation.presentationRevision,
+            appearanceEpoch: presentation.appearanceEpoch,
+            initialSize: presentation.bootstrapSize
+        )
+        // 隐藏后再出现时以新的 appearanceEpoch 复位布局状态，避免沿用旧阶段残留尺寸触发反向弹簧。
+        .id(presentation.appearanceEpoch)
+    }
+}
+
+private struct RecorderMainWindowIslandContent: View {
+    @ObservedObject var model: AppModel
+    let presentation: RecorderPanelPresentationState
     let phase: AppPhase
     let presentationRevision: UInt64
-    var onWindowLayoutChange: (RecorderIslandLayout) -> Void = { _ in }
-    var acceptsMeasurement: () -> Bool = { true }
-    @State private var islandSize = CGSize.zero
-    @State private var windowLayout = RecorderIslandLayout.compact(.zero)
+    let appearanceEpoch: UInt64
+    @State private var islandSize: CGSize
+    @State private var windowLayout: RecorderIslandLayout
+    @State private var hasMeasuredCurrentEpoch = false
     @State private var sizeAnimationRevision: UInt64 = 0
     @State private var layoutReporter: RecorderIslandLayoutReporter?
+
+    init(
+        model: AppModel,
+        presentation: RecorderPanelPresentationState,
+        phase: AppPhase,
+        presentationRevision: UInt64,
+        appearanceEpoch: UInt64,
+        initialSize: CGSize
+    ) {
+        self.model = model
+        self.presentation = presentation
+        self.phase = phase
+        self.presentationRevision = presentationRevision
+        self.appearanceEpoch = appearanceEpoch
+        _islandSize = State(initialValue: initialSize)
+        _windowLayout = State(initialValue: .compact(initialSize))
+    }
 
     var body: some View {
         ZStack {
@@ -134,20 +196,24 @@ struct RecorderMainWindowRoot: View {
                     } else {
                         island { SetupView(model: model) }
                     }
-                case .preparing:
-                    island {
-                        RecorderCountdownBar(model: model)
-                            .accessibilityIdentifier(RecorderAccessibilityID.phasePreparing)
-                    }
-                case .recording:
+                case .preparing, .recording:
                     island { RecordingBar(model: model) }
                 case .finishing:
-                    island {
-                        RecorderPhaseProgressView(
-                            title: model.recorderTransitionStage.title,
-                            phase: .finishing,
-                            accessibilityIdentifier: RecorderAccessibilityID.phaseFinishing
-                        )
+                    if RecorderPanelPolicy.keepsRecordingBar(
+                        phase: .finishing,
+                        transitionStage: model.recorderTransitionStage,
+                        hasActiveRecordingRun: model.recordingRuns.active != nil,
+                        showsFinishingProgressCapsule: presentation.showsFinishingProgressCapsule
+                    ) {
+                        island { RecordingBar(model: model) }
+                    } else {
+                        island {
+                            RecorderPhaseProgressView(
+                                title: model.recorderTransitionStage.title,
+                                phase: .finishing,
+                                accessibilityIdentifier: RecorderAccessibilityID.phaseFinishing
+                            )
+                        }
                     }
                 case .editor, .recordingComplete:
                     // The panel is already ordered out for this phase; a compact
@@ -187,12 +253,14 @@ struct RecorderMainWindowRoot: View {
             .onGeometryChange(for: RecorderIslandLayoutMeasurement.self) { geometry in
                 RecorderIslandLayoutMeasurement(
                     presentationRevision: presentationRevision,
+                    appearanceEpoch: appearanceEpoch,
                     size: geometry.size
                 )
             } action: { measurement in
                 let size = measurement.size
                 guard measurement.presentationRevision == presentationRevision,
-                      acceptsMeasurement(),
+                      measurement.appearanceEpoch == appearanceEpoch,
+                      presentation.acceptsMeasurement(measurement.presentationRevision),
                       size.width.isFinite, size.height.isFinite,
                       size.width > 0, size.height > 0 else { return }
                 updateIslandSize(size)
@@ -201,30 +269,33 @@ struct RecorderMainWindowRoot: View {
     }
 
     private func updateIslandSize(_ size: CGSize) {
+        let rev = presentationRevision
         // A same-size return to setup still needs the current presentation's
         // reporter. A running spring may finish after its old phase retired.
         layoutReporter = RecorderIslandLayoutReporter(
-            report: onWindowLayoutChange,
-            acceptsMeasurement: acceptsMeasurement
+            report: presentation.onWindowLayoutChange,
+            acceptsMeasurement: { presentation.acceptsMeasurement(rev) }
         )
+        let isFirstEpochMeasurement = !hasMeasuredCurrentEpoch
+        hasMeasuredCurrentEpoch = true
         guard size != islandSize else {
-            onWindowLayoutChange(windowLayout)
+            presentation.onWindowLayoutChange(windowLayout)
             return
         }
         sizeAnimationRevision &+= 1
         let revision = sizeAnimationRevision
-        if islandSize == .zero || SpringMotion.reducesMotion {
+        if isFirstEpochMeasurement || islandSize == .zero || SpringMotion.reducesMotion {
             withoutSizeAnimation {
                 islandSize = size
                 windowLayout = .compact(size)
-                onWindowLayoutChange(windowLayout)
+                presentation.onWindowLayoutChange(windowLayout)
             }
             return
         }
 
         withoutSizeAnimation {
             windowLayout = .morph(from: islandSize, to: size, retaining: windowLayout)
-            onWindowLayoutChange(windowLayout)
+            presentation.onWindowLayoutChange(windowLayout)
         }
         withAnimation(SpringMotion.layout, completionCriteria: .removed) {
             islandSize = size
@@ -253,8 +324,7 @@ private struct RecorderContentPhase: ViewModifier {
     func body(content: Content) -> some View {
         content
             .opacity(hidden ? 0 : 1)
-            .scaleEffect(hidden ? 0.94 : 1)
-            .blur(radius: hidden ? 6 : 0)
+            .scaleEffect(hidden ? 0.96 : 1)
     }
 }
 

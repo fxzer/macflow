@@ -33,6 +33,15 @@ enum WindowCoordinator {
         FirstUseTourController.controller(for: kind).resume()
     }
 
+    private struct PresentationSignature: Equatable {
+        let phase: AppPhase
+        let showsRequiredPermissionGate: Bool
+        let hasPresentedEditor: Bool
+        let isManualGuideActive: Bool
+        let hasPendingExternalProjectFrame: Bool
+        let showsFinishingProgressCapsule: Bool
+    }
+
     private static let editorWindowController = EditorWindowController()
     private static let recordingProjectEditor = RecordingProjectEditor()
     private static let completionWindowController = RecordingCompletionWindowController()
@@ -40,6 +49,8 @@ enum WindowCoordinator {
     private static var recorderPanelController: RecorderPanelController?
     private static var permissionWindowController: RequiredPermissionWindowController?
     private static var presentationObservation: AnyCancellable?
+    private static var noticeObservation: AnyCancellable?
+    private static var lastAppliedSignature: PresentationSignature?
     private static weak var model: AppModel?
     /// A project opened by Finder or the Dock recent-items menu should appear
     /// on the system main display. AppKit's global frame autosave otherwise
@@ -49,6 +60,7 @@ enum WindowCoordinator {
 
     static func install(model: AppModel) {
         self.model = model
+        lastAppliedSignature = nil
         recordingProjectEditor.onPresentationChange = { [weak model] in
             guard let model else { return }
             apply(phase: model.phase, model: model)
@@ -68,7 +80,19 @@ enum WindowCoordinator {
                 .map { _ in () }.eraseToAnyPublisher(),
             model.captureSetup.$readiness
                 .map { _ in () }.eraseToAnyPublisher(),
+            model.$showsFinishingProgressCapsule
+                .map { _ in () }.eraseToAnyPublisher(),
         ]
+        noticeObservation = model.$pendingTransientRecorderNotice
+            .receive(on: DispatchQueue.main)
+            .sink { [weak model] notice in
+                guard notice != nil,
+                      let model,
+                      model.phase == .setup,
+                      !model.showsRequiredPermissionGate,
+                      let pending = model.consumePendingTransientRecorderNotice() else { return }
+                recorderPanelController?.presentTransientNotice(pending)
+            }
         presentationObservation = Publishers.MergeMany(presentationTriggers)
             // `@Published` emits from willSet. Reading the model directly in
             // that synchronous callback leaves every window one state behind:
@@ -78,11 +102,28 @@ enum WindowCoordinator {
             .receive(on: DispatchQueue.main)
             .sink { [weak model] in
                 guard let model else { return }
+                let signature = PresentationSignature(
+                    phase: model.phase,
+                    showsRequiredPermissionGate: model.showsRequiredPermissionGate,
+                    hasPresentedEditor: recordingProjectEditor.presentedModel != nil,
+                    isManualGuideActive: permissionWindowController?.isManualGuideActive == true,
+                    hasPendingExternalProjectFrame: pendingExternalProjectVisibleFrame != nil,
+                    showsFinishingProgressCapsule: model.showsFinishingProgressCapsule
+                )
+                guard signature != lastAppliedSignature || model.showsRequiredPermissionGate else { return }
                 apply(phase: model.phase, model: model)
             }
     }
 
     private static func apply(phase: AppPhase, model: AppModel) {
+        lastAppliedSignature = PresentationSignature(
+            phase: phase,
+            showsRequiredPermissionGate: model.showsRequiredPermissionGate,
+            hasPresentedEditor: recordingProjectEditor.presentedModel != nil,
+            isManualGuideActive: permissionWindowController?.isManualGuideActive == true,
+            hasPendingExternalProjectFrame: pendingExternalProjectVisibleFrame != nil,
+            showsFinishingProgressCapsule: model.showsFinishingProgressCapsule
+        )
         if model.showsRequiredPermissionGate || (phase != .setup && phase != .editor) {
             projectHistoryPanelController.hide(animated: false)
         }
@@ -143,7 +184,12 @@ enum WindowCoordinator {
             completionWindowController.show(model: model, preferredScreen: preferredScreen)
         case .editor:
             recorderPanelController.present(phase: phase)
-        case .setup, .preparing, .recording, .finishing:
+        case .setup:
+            recorderPanelController.present(phase: phase)
+            if let notice = model.consumePendingTransientRecorderNotice() {
+                recorderPanelController.presentTransientNotice(notice)
+            }
+        case .preparing, .recording, .finishing:
             recorderPanelController.present(phase: phase)
         }
     }
@@ -341,7 +387,10 @@ enum WindowCoordinator {
         ] as? NSNumber)?.uint32Value
     }
 
-    static func bringCurrentWindowFront(activatingRecorder: Bool = true) {
+    static func bringCurrentWindowFront(
+        activatingRecorder: Bool = true,
+        withAttention: Bool = false
+    ) {
         // 倒计时只显示录制条；独立编辑器打开时也不切走目标窗口。
         if !activatingRecorder {
             recorderPanelController?.bringToFront(activating: false)
@@ -356,12 +405,21 @@ enum WindowCoordinator {
         } else if model?.showsRequiredPermissionGate == true {
             permissionWindowController?.bringToFront()
         } else {
-            if model?.phase == .setup {
+            let isSetupPhase = model?.phase == .setup
+            if isSetupPhase {
                 model?.captureSetup.cancelCurrentSelection()
-                // 显式找回控制条也清除残留的选择显示状态，避免 bringToFront 被隐藏规则拦截。
-                endCaptureSourceSelection()
+                // 带注意力动效的唤回（如点击 Dock）必须保留唤回前的真实可见态，
+                // 避免在隐藏态下提前 restore 导致误触晃动动画。
+                endCaptureSourceSelection(restoringRecorder: !withAttention)
             }
-            recorderPanelController?.bringToFront(activating: activatingRecorder)
+            if withAttention, isSetupPhase {
+                recorderPanelController?.presentCenteredAttention(activating: activatingRecorder)
+                if let owner = recorderPanelController?.window {
+                    RecorderMemoController.shared.resumeAfterSelection(relativeTo: owner)
+                }
+            } else {
+                recorderPanelController?.bringToFront(activating: activatingRecorder)
+            }
         }
     }
 
@@ -442,6 +500,7 @@ enum WindowCoordinator {
         RecorderMemoController.shared.shutdown()
         projectHistoryPanelController.shutdown()
         presentationObservation = nil
+        lastAppliedSignature = nil
         completionWindowController.close()
         editorWindowController.closeForPhaseChange()
         recordingProjectEditor.shutdown()

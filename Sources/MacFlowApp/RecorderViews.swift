@@ -16,7 +16,7 @@ let editorOverlayClip = EditorConsole.Track.overlay.fill
 func setupWindowWidth() -> CGFloat { 714 }
 func recordingWindowWidth(recordsMicrophone: Bool) -> CGFloat {
     // Initial size only; the live bar reports its actual localized width.
-    recordsMicrophone ? 396 : 360
+    recordsMicrophone ? 373 : 349
 }
 
 struct RecordingQualityWarningPresentation: Equatable, Sendable {
