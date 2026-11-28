@@ -9,7 +9,7 @@ struct RecordingHotKeyShortcut: Codable, Equatable, Sendable {
 
     static let standard = Self(
         keyCode: UInt32(kVK_ANSI_R),
-        modifiers: UInt32(controlKey),
+        modifiers: UInt32(optionKey),
         keyLabel: "R"
     )
 

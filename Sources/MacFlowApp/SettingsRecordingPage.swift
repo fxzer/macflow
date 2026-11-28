@@ -22,6 +22,9 @@ struct SettingsRecordingPage: View {
     let recordingShortcutFailure: String?
     let setRecordingShortcut: (RecordingHotKeyShortcut) -> Bool
     @ObservedObject private var desktop = SettingsDesktopPicture.shared
+    @State private var isCapturingHotKey = false
+    @State private var hotKeyValidationError: String?
+    @State private var showsHotKeyInfo = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -90,43 +93,102 @@ struct SettingsRecordingPage: View {
 
                 SettingsDivider()
 
-                VStack(alignment: .trailing, spacing: 6) {
-                    SettingsControlLine(title: "全局录制快捷键") {
-                        HStack(spacing: 8) {
-                            RecordingHotKeyCaptureField(
-                                shortcut: recordingShortcut,
-                                onCapture: setRecordingShortcut
-                            )
-                            .frame(width: 148, height: 30)
-                            .accessibilityIdentifier("settings.recording.hotkey")
-                            Button {
-                                _ = setRecordingShortcut(.standard)
-                            } label: {
-                                AppLineIcon(kind: .refresh, size: 14)
-                            }
-                            .buttonStyle(SettingsCircleButtonStyle(size: 30))
-                            .disabled(recordingShortcut == .standard)
-                            .help(appLocalized("恢复 ⌃R 默认快捷键"))
-                            .accessibilityLabel(appLocalized("恢复 ⌃R 默认快捷键"))
-                        }
-                    }
-
-                    Text(recordingShortcutFailure
-                        ?? (recordingShortcutAvailable
-                            ? appLocalized("全局生效 · 再按一次停止录制")
-                            : appLocalized("快捷键未注册，可能与其他应用冲突。")))
-                        .font(.appUI(size: 11, weight: .medium))
-                        .foregroundStyle(recordingShortcutFailure == nil && recordingShortcutAvailable
-                            ? SettingsTheme.textFaint : SettingsTheme.recording)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, SettingsLayout.rowPaddingHorizontal)
-                        .padding(.bottom, 10)
-                        .accessibilityIdentifier("settings.recording.hotkey-status")
-                }
+                hotKeyControlRow
             }
         }
         .animation(SpringMotion.layout, value: recordsMicrophone)
         .onAppear { desktop.refresh() }
+    }
+
+    private var hotKeyControlRow: some View {
+        let errorMessage = hotKeyValidationError
+            ?? recordingShortcutFailure
+            ?? (recordingShortcutAvailable ? nil : appLocalized("快捷键未注册，可能与其他应用冲突。"))
+
+        return HStack(spacing: 12) {
+            HStack(spacing: 5) {
+                Text(appLocalized("全局录制快捷键"))
+                    .font(.appUI(size: 13, weight: .semibold))
+                    .foregroundStyle(SettingsTheme.textPrimary)
+                    .lineLimit(1)
+
+                Button {
+                    showsHotKeyInfo.toggle()
+                } label: {
+                    AppLineIcon(kind: .info, size: 13)
+                        .foregroundStyle(showsHotKeyInfo ? SettingsTheme.textPrimary : SettingsTheme.textFaint)
+                        .frame(width: 20, height: 20)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help(appLocalized("全局生效 · 再按一次停止录制"))
+                .accessibilityLabel(appLocalized("全局生效 · 再按一次停止录制"))
+                .popover(isPresented: $showsHotKeyInfo, arrowEdge: .top) {
+                    Text(appLocalized("全局生效 · 再按一次停止录制"))
+                        .font(.appUI(size: 12, weight: .medium))
+                        .foregroundStyle(SettingsTheme.textPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                }
+            }
+
+            Spacer(minLength: 12)
+
+            HStack(spacing: 8) {
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.appUI(size: 11, weight: .medium))
+                        .foregroundStyle(SettingsTheme.recording)
+                        .multilineTextAlignment(.trailing)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                        .help(errorMessage)
+                        .accessibilityIdentifier("settings.recording.hotkey-status")
+                        .transition(.opacity.combined(with: .offset(x: 6)))
+                }
+
+                RecordingHotKeyCaptureField(
+                    shortcut: recordingShortcut,
+                    onCapture: setRecordingShortcut,
+                    onCaptureStateChanged: { capturing in
+                        withAnimation(SpringMotion.layout) {
+                            isCapturingHotKey = capturing
+                        }
+                    },
+                    onValidationErrorChanged: { error in
+                        withAnimation(SpringMotion.layout) {
+                            hotKeyValidationError = error
+                        }
+                    }
+                )
+                .frame(
+                    width: RecordingHotKeyCaptureField.preferredWidth(
+                        for: recordingShortcut,
+                        isCapturing: isCapturingHotKey
+                    ),
+                    height: 30
+                )
+                .animation(SpringMotion.layout, value: isCapturingHotKey)
+                .animation(SpringMotion.layout, value: recordingShortcut)
+                .accessibilityIdentifier("settings.recording.hotkey")
+
+                if recordingShortcut != .standard {
+                    Button {
+                        _ = setRecordingShortcut(.standard)
+                    } label: {
+                        AppLineIcon(kind: .refresh, size: 14)
+                    }
+                    .buttonStyle(SettingsCircleButtonStyle(size: 30))
+                    .help(appLocalized("恢复 ⌥R 默认快捷键"))
+                    .accessibilityLabel(appLocalized("恢复 ⌥R 默认快捷键"))
+                    .transition(.scale(scale: 0.78).combined(with: .opacity))
+                }
+            }
+            .animation(SpringMotion.layout, value: recordingShortcut)
+            .animation(SpringMotion.layout, value: errorMessage)
+        }
+        .padding(.horizontal, SettingsLayout.rowPaddingHorizontal)
+        .frame(minHeight: 48)
     }
 }
 
@@ -226,7 +288,7 @@ private struct SettingsRecordingScene: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .padding(.bottom, 20)
         }
-        .frame(height: 206)
+        .frame(height: 290)
         .clipShape(frame)
         .overlay {
             frame

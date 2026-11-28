@@ -285,6 +285,10 @@ enum AppPreferences {
     }
 
     static func setRecordingHotKeyShortcut(_ shortcut: RecordingHotKeyShortcut) {
+        if shortcut == .standard {
+            UserDefaults.standard.removeObject(forKey: recordingHotKeyShortcutKey)
+            return
+        }
         guard let data = try? JSONEncoder().encode(shortcut) else { return }
         UserDefaults.standard.set(data, forKey: recordingHotKeyShortcutKey)
     }

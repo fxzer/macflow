@@ -1929,7 +1929,7 @@
 "全局录制快捷键" = "Global Recording Shortcut";
 "点击后按下带修饰键的组合；按 Esc 取消录入。" = "Click, then press a shortcut with a modifier. Press Esc to cancel.";
 "按下快捷键…" = "Press a shortcut…";
-"恢复 ⌃R 默认快捷键" = "Restore the default ⌃R shortcut";
+"恢复 ⌥R 默认快捷键" = "Restore the default ⌥R shortcut";
 "全局生效 · 再按一次停止录制" = "Works globally · Press again to stop recording";
 "快捷键未注册，可能与其他应用冲突。" = "Shortcut not registered; it may conflict with another app.";
 "更换录制目标" = "Change recording target";

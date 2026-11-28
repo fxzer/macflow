@@ -132,7 +132,7 @@ final class Batch3ExperienceTests: XCTestCase {
     func testCanonicalTerminologyExistsInBothLocalizationsAndOldTermsAreGone() throws {
         let keys = ["偏好设置…", "使用引导", "使用引导…", "前往系统设置", "前往系统设置：%@",
                     "在访达中显示", "在访达中显示导出文件", "流畅预览", "完整分辨率",
-                    "恢复 ⌃R 默认快捷键", "导出项目源文件…", "录制历史", "项目目录"]
+                    "恢复 ⌥R 默认快捷键", "导出项目源文件…", "录制历史", "项目目录"]
         for language in ["en", "zh-Hans"] {
             let url = repository.appendingPathComponent("Resources/\(language).lproj/Localizable.strings")
             let data = try Data(contentsOf: url)
