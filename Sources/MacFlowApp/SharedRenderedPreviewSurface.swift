@@ -151,6 +151,15 @@ final class SharedRenderedPreviewNSView: NSView {
     private var stickerFrames: [String: CIImage] = [:]
     private var wallpaperRevision: UInt64 = 0
     private var preparedBackgroundCache = PreviewPreparedBackgroundCache()
+    private var ambientAnchorHostTime: CFTimeInterval?
+    private var ambientAnchorOutputTime: TimeInterval = 0
+    private var ambientLastRenderHostTime: CFTimeInterval = 0
+    var shouldAnimateBackgroundWhilePaused: Bool {
+        usesPausedFrame
+            && playbackController?.isPlaying != true
+            && semanticScene?.background.isAnimated == true
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
     private var cursorAssetID: CursorAssetID?
     private var cursorFrame: CIImage?
     private var contentRevision: UInt64 = 0
@@ -251,6 +260,9 @@ final class SharedRenderedPreviewNSView: NSView {
         stickerFrames = [:]
         wallpaperRevision &+= 1
         preparedBackgroundCache.reset()
+        ambientAnchorHostTime = nil
+        ambientAnchorOutputTime = 0
+        ambientLastRenderHostTime = 0
         ContinuousCornerMask.resetCache()
         cursorFrame = nil
         cursorAssetID = nil
@@ -325,6 +337,10 @@ final class SharedRenderedPreviewNSView: NSView {
     }
 
     func playbackDisplayLinkDidFire(_ link: CADisplayLink) {
+        if playbackController?.isPlaying != true {
+            ambientBackgroundDisplayLinkDidFire(link)
+            return
+        }
         guard let playbackController,
               playbackController.isPlaying,
               let playbackFrameProvider
@@ -360,6 +376,27 @@ final class SharedRenderedPreviewNSView: NSView {
             epoch: presentationEpochID, outputTime: tick.outputTime,
             target: link.targetTimestamp, evaluationMS: evaluationMS)
         renderCurrentFrame(presentationHostTime: link.targetTimestamp)
+    }
+
+    private func ambientBackgroundDisplayLinkDidFire(_ link: CADisplayLink) {
+        guard shouldAnimateBackgroundWhilePaused,
+              var plan = renderPlan,
+              var scene = semanticScene else {
+            windowVisibilityController.updatePlaybackState()
+            return
+        }
+        guard link.targetTimestamp - ambientLastRenderHostTime >= (1.0 / 30.0) - 0.002 else {
+            return
+        }
+        ambientLastRenderHostTime = link.targetTimestamp
+        let anchorHost = ambientAnchorHostTime ?? link.targetTimestamp
+        ambientAnchorHostTime = anchorHost
+        let effectiveTime = ambientAnchorOutputTime + max(link.targetTimestamp - anchorHost, 0)
+        plan.scene.time = effectiveTime
+        scene.time = effectiveTime
+        renderPlan = plan
+        semanticScene = scene
+        renderCurrentFrame()
     }
 
     func update(
@@ -533,6 +570,25 @@ final class SharedRenderedPreviewNSView: NSView {
         }
         self.renderPlan = renderPlan
         self.semanticScene = semanticScene
+        if usesPausedFrame,
+           playbackController?.isPlaying != true,
+           semanticScene.background.isAnimated,
+           !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let now = CACurrentMediaTime()
+            if ambientAnchorHostTime == nil
+                || abs(ambientAnchorOutputTime - renderPlan.scene.time) > 0.001 {
+                ambientAnchorOutputTime = renderPlan.scene.time
+                ambientAnchorHostTime = now
+                ambientLastRenderHostTime = 0
+            }
+            let effectiveTime = ambientAnchorOutputTime + max(now - (ambientAnchorHostTime ?? now), 0)
+            self.renderPlan?.scene.time = effectiveTime
+            self.semanticScene?.time = effectiveTime
+        } else {
+            ambientAnchorHostTime = nil
+            ambientLastRenderHostTime = 0
+        }
+        windowVisibilityController.updatePlaybackState()
         self.effectPrewarmPlans = effectPrewarmPlans.map(
             SharedPreviewFramePipeline.rasterPlan
         )

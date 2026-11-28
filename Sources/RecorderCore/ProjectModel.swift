@@ -401,8 +401,11 @@ public enum DynamicBackgroundPreset: String, CaseIterable, Codable, Sendable, Id
     case emeraldMist = "翡翠森境"
     case crimsonVelvet = "绯樱流霞"
     case silverGraphite = "月银曜影"
+    case morningSkyMist = "晴空薄荷"
+    case peachBlossom = "暖桃晨露"
+    case lavenderCloud = "薰衣云岚"
 
-    /// 纯流光渐变页面展示的 6 款精选预设（旧网格/点阵动效已收编至纹理开关，仅保留反序列化兼容）。
+    /// 纯流光渐变页面展示的 9 款精选预设（6 暗色 + 3 亮色，旧网格/点阵动效已收编至纹理开关）。
     public static let gradientCases: [DynamicBackgroundPreset] = [
         .auroraFluid,
         .twilightViolet,
@@ -410,6 +413,9 @@ public enum DynamicBackgroundPreset: String, CaseIterable, Codable, Sendable, Id
         .emeraldMist,
         .crimsonVelvet,
         .silverGraphite,
+        .morningSkyMist,
+        .peachBlossom,
+        .lavenderCloud,
     ]
 
     public var id: String { rawValue }
@@ -449,6 +455,9 @@ public enum DynamicBackgroundPreset: String, CaseIterable, Codable, Sendable, Id
         case .emeraldMist: "翡翠森境"
         case .crimsonVelvet: "绯樱流霞"
         case .silverGraphite: "月银曜影"
+        case .morningSkyMist: "晴空薄荷"
+        case .peachBlossom: "暖桃晨露"
+        case .lavenderCloud: "薰衣云岚"
         }
     }
 
@@ -460,9 +469,9 @@ public enum DynamicBackgroundPreset: String, CaseIterable, Codable, Sendable, Id
                 base0: DynamicGradientRGB(r: 0.025, g: 0.085, b: 0.20),
                 base1: DynamicGradientRGB(r: 0.015, g: 0.028, b: 0.075),
                 halos: [
-                    DynamicGradientHalo(freqX: 0.19, freqY: 0.27, radiusFraction: 0.56, color: DynamicGradientRGB(r: 0.08, g: 0.42, b: 0.96, alpha: 0.82)),
-                    DynamicGradientHalo(freqX: 0.14, freqY: 0.22, radiusFraction: 0.42, color: DynamicGradientRGB(r: 0.08, g: 0.83, b: 0.96, alpha: 0.62)),
-                    DynamicGradientHalo(freqX: 0.11, freqY: 0.17, radiusFraction: 0.32, color: DynamicGradientRGB(r: 0.90, g: 0.97, b: 1.00, alpha: 0.70)),
+                    DynamicGradientHalo(freqX: 0.46, freqY: 0.58, radiusFraction: 0.56, color: DynamicGradientRGB(r: 0.08, g: 0.42, b: 0.96, alpha: 0.82)),
+                    DynamicGradientHalo(freqX: 0.38, freqY: 0.48, radiusFraction: 0.42, color: DynamicGradientRGB(r: 0.08, g: 0.83, b: 0.96, alpha: 0.62)),
+                    DynamicGradientHalo(freqX: 0.30, freqY: 0.40, radiusFraction: 0.32, color: DynamicGradientRGB(r: 0.90, g: 0.97, b: 1.00, alpha: 0.70)),
                 ]
             )
         case .twilightViolet:
@@ -470,9 +479,9 @@ public enum DynamicBackgroundPreset: String, CaseIterable, Codable, Sendable, Id
                 base0: DynamicGradientRGB(r: 0.055, g: 0.028, b: 0.145),
                 base1: DynamicGradientRGB(r: 0.020, g: 0.015, b: 0.055),
                 halos: [
-                    DynamicGradientHalo(freqX: 0.17, freqY: 0.25, radiusFraction: 0.56, color: DynamicGradientRGB(r: 0.42, g: 0.24, b: 0.94, alpha: 0.80)),
-                    DynamicGradientHalo(freqX: 0.13, freqY: 0.21, radiusFraction: 0.42, color: DynamicGradientRGB(r: 0.82, g: 0.28, b: 0.78, alpha: 0.60)),
-                    DynamicGradientHalo(freqX: 0.10, freqY: 0.16, radiusFraction: 0.32, color: DynamicGradientRGB(r: 0.76, g: 0.88, b: 1.00, alpha: 0.58)),
+                    DynamicGradientHalo(freqX: 0.44, freqY: 0.56, radiusFraction: 0.56, color: DynamicGradientRGB(r: 0.42, g: 0.24, b: 0.94, alpha: 0.80)),
+                    DynamicGradientHalo(freqX: 0.36, freqY: 0.46, radiusFraction: 0.42, color: DynamicGradientRGB(r: 0.82, g: 0.28, b: 0.78, alpha: 0.60)),
+                    DynamicGradientHalo(freqX: 0.28, freqY: 0.38, radiusFraction: 0.32, color: DynamicGradientRGB(r: 0.76, g: 0.88, b: 1.00, alpha: 0.58)),
                 ]
             )
         case .amberHorizon:
@@ -480,9 +489,9 @@ public enum DynamicBackgroundPreset: String, CaseIterable, Codable, Sendable, Id
                 base0: DynamicGradientRGB(r: 0.115, g: 0.048, b: 0.024),
                 base1: DynamicGradientRGB(r: 0.032, g: 0.018, b: 0.014),
                 halos: [
-                    DynamicGradientHalo(freqX: 0.18, freqY: 0.24, radiusFraction: 0.56, color: DynamicGradientRGB(r: 0.88, g: 0.42, b: 0.12, alpha: 0.80)),
-                    DynamicGradientHalo(freqX: 0.14, freqY: 0.20, radiusFraction: 0.42, color: DynamicGradientRGB(r: 0.96, g: 0.68, b: 0.22, alpha: 0.62)),
-                    DynamicGradientHalo(freqX: 0.11, freqY: 0.16, radiusFraction: 0.32, color: DynamicGradientRGB(r: 1.00, g: 0.92, b: 0.76, alpha: 0.60)),
+                    DynamicGradientHalo(freqX: 0.45, freqY: 0.54, radiusFraction: 0.56, color: DynamicGradientRGB(r: 0.88, g: 0.42, b: 0.12, alpha: 0.80)),
+                    DynamicGradientHalo(freqX: 0.36, freqY: 0.45, radiusFraction: 0.42, color: DynamicGradientRGB(r: 0.96, g: 0.68, b: 0.22, alpha: 0.62)),
+                    DynamicGradientHalo(freqX: 0.29, freqY: 0.38, radiusFraction: 0.32, color: DynamicGradientRGB(r: 1.00, g: 0.92, b: 0.76, alpha: 0.60)),
                 ]
             )
         case .emeraldMist:
@@ -490,9 +499,9 @@ public enum DynamicBackgroundPreset: String, CaseIterable, Codable, Sendable, Id
                 base0: DynamicGradientRGB(r: 0.020, g: 0.095, b: 0.082),
                 base1: DynamicGradientRGB(r: 0.012, g: 0.036, b: 0.035),
                 halos: [
-                    DynamicGradientHalo(freqX: 0.17, freqY: 0.25, radiusFraction: 0.56, color: DynamicGradientRGB(r: 0.08, g: 0.72, b: 0.52, alpha: 0.78)),
-                    DynamicGradientHalo(freqX: 0.13, freqY: 0.21, radiusFraction: 0.42, color: DynamicGradientRGB(r: 0.18, g: 0.88, b: 0.74, alpha: 0.58)),
-                    DynamicGradientHalo(freqX: 0.10, freqY: 0.16, radiusFraction: 0.32, color: DynamicGradientRGB(r: 0.84, g: 0.99, b: 0.94, alpha: 0.58)),
+                    DynamicGradientHalo(freqX: 0.44, freqY: 0.56, radiusFraction: 0.56, color: DynamicGradientRGB(r: 0.08, g: 0.72, b: 0.52, alpha: 0.78)),
+                    DynamicGradientHalo(freqX: 0.36, freqY: 0.46, radiusFraction: 0.42, color: DynamicGradientRGB(r: 0.18, g: 0.88, b: 0.74, alpha: 0.58)),
+                    DynamicGradientHalo(freqX: 0.28, freqY: 0.38, radiusFraction: 0.32, color: DynamicGradientRGB(r: 0.84, g: 0.99, b: 0.94, alpha: 0.58)),
                 ]
             )
         case .crimsonVelvet:
@@ -500,9 +509,9 @@ public enum DynamicBackgroundPreset: String, CaseIterable, Codable, Sendable, Id
                 base0: DynamicGradientRGB(r: 0.115, g: 0.028, b: 0.068),
                 base1: DynamicGradientRGB(r: 0.035, g: 0.014, b: 0.028),
                 halos: [
-                    DynamicGradientHalo(freqX: 0.18, freqY: 0.24, radiusFraction: 0.56, color: DynamicGradientRGB(r: 0.90, g: 0.24, b: 0.48, alpha: 0.78)),
-                    DynamicGradientHalo(freqX: 0.14, freqY: 0.20, radiusFraction: 0.42, color: DynamicGradientRGB(r: 0.98, g: 0.48, b: 0.42, alpha: 0.60)),
-                    DynamicGradientHalo(freqX: 0.11, freqY: 0.16, radiusFraction: 0.32, color: DynamicGradientRGB(r: 1.00, g: 0.88, b: 0.90, alpha: 0.58)),
+                    DynamicGradientHalo(freqX: 0.45, freqY: 0.54, radiusFraction: 0.56, color: DynamicGradientRGB(r: 0.90, g: 0.24, b: 0.48, alpha: 0.78)),
+                    DynamicGradientHalo(freqX: 0.36, freqY: 0.45, radiusFraction: 0.42, color: DynamicGradientRGB(r: 0.98, g: 0.48, b: 0.42, alpha: 0.60)),
+                    DynamicGradientHalo(freqX: 0.29, freqY: 0.38, radiusFraction: 0.32, color: DynamicGradientRGB(r: 1.00, g: 0.88, b: 0.90, alpha: 0.58)),
                 ]
             )
         case .silverGraphite:
@@ -510,9 +519,39 @@ public enum DynamicBackgroundPreset: String, CaseIterable, Codable, Sendable, Id
                 base0: DynamicGradientRGB(r: 0.065, g: 0.072, b: 0.092),
                 base1: DynamicGradientRGB(r: 0.022, g: 0.025, b: 0.032),
                 halos: [
-                    DynamicGradientHalo(freqX: 0.16, freqY: 0.23, radiusFraction: 0.56, color: DynamicGradientRGB(r: 0.46, g: 0.54, b: 0.68, alpha: 0.76)),
-                    DynamicGradientHalo(freqX: 0.12, freqY: 0.19, radiusFraction: 0.42, color: DynamicGradientRGB(r: 0.68, g: 0.74, b: 0.84, alpha: 0.56)),
-                    DynamicGradientHalo(freqX: 0.09, freqY: 0.15, radiusFraction: 0.32, color: DynamicGradientRGB(r: 0.96, g: 0.98, b: 1.00, alpha: 0.60)),
+                    DynamicGradientHalo(freqX: 0.42, freqY: 0.52, radiusFraction: 0.56, color: DynamicGradientRGB(r: 0.46, g: 0.54, b: 0.68, alpha: 0.76)),
+                    DynamicGradientHalo(freqX: 0.34, freqY: 0.43, radiusFraction: 0.42, color: DynamicGradientRGB(r: 0.68, g: 0.74, b: 0.84, alpha: 0.56)),
+                    DynamicGradientHalo(freqX: 0.26, freqY: 0.36, radiusFraction: 0.32, color: DynamicGradientRGB(r: 0.96, g: 0.98, b: 1.00, alpha: 0.60)),
+                ]
+            )
+        case .morningSkyMist:
+            DynamicGradientPalette(
+                base0: DynamicGradientRGB(r: 0.915, g: 0.955, b: 0.995),
+                base1: DynamicGradientRGB(r: 0.965, g: 0.985, b: 1.000),
+                halos: [
+                    DynamicGradientHalo(freqX: 0.44, freqY: 0.54, radiusFraction: 0.62, color: DynamicGradientRGB(r: 0.36, g: 0.68, b: 0.98, alpha: 0.56)),
+                    DynamicGradientHalo(freqX: 0.36, freqY: 0.46, radiusFraction: 0.48, color: DynamicGradientRGB(r: 0.38, g: 0.88, b: 0.84, alpha: 0.48)),
+                    DynamicGradientHalo(freqX: 0.28, freqY: 0.38, radiusFraction: 0.36, color: DynamicGradientRGB(r: 1.00, g: 1.00, b: 1.00, alpha: 0.72)),
+                ]
+            )
+        case .peachBlossom:
+            DynamicGradientPalette(
+                base0: DynamicGradientRGB(r: 0.992, g: 0.945, b: 0.925),
+                base1: DynamicGradientRGB(r: 0.985, g: 0.968, b: 0.945),
+                halos: [
+                    DynamicGradientHalo(freqX: 0.45, freqY: 0.52, radiusFraction: 0.60, color: DynamicGradientRGB(r: 0.98, g: 0.60, b: 0.46, alpha: 0.54)),
+                    DynamicGradientHalo(freqX: 0.35, freqY: 0.45, radiusFraction: 0.46, color: DynamicGradientRGB(r: 0.96, g: 0.54, b: 0.72, alpha: 0.46)),
+                    DynamicGradientHalo(freqX: 0.29, freqY: 0.37, radiusFraction: 0.35, color: DynamicGradientRGB(r: 1.00, g: 0.98, b: 0.94, alpha: 0.72)),
+                ]
+            )
+        case .lavenderCloud:
+            DynamicGradientPalette(
+                base0: DynamicGradientRGB(r: 0.945, g: 0.935, b: 0.992),
+                base1: DynamicGradientRGB(r: 0.975, g: 0.968, b: 0.996),
+                halos: [
+                    DynamicGradientHalo(freqX: 0.43, freqY: 0.55, radiusFraction: 0.60, color: DynamicGradientRGB(r: 0.58, g: 0.52, b: 0.96, alpha: 0.52)),
+                    DynamicGradientHalo(freqX: 0.34, freqY: 0.44, radiusFraction: 0.46, color: DynamicGradientRGB(r: 0.48, g: 0.74, b: 0.98, alpha: 0.46)),
+                    DynamicGradientHalo(freqX: 0.27, freqY: 0.36, radiusFraction: 0.36, color: DynamicGradientRGB(r: 1.00, g: 0.99, b: 1.00, alpha: 0.74)),
                 ]
             )
         }

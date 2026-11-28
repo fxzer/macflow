@@ -15,6 +15,7 @@ final class SharedPreviewWindowVisibilityController: NSObject {
     private var transitionRevision: UInt64 = 0
     private var retirementWatchdog: Task<Void, Never>?
     private var hasRetiredForSuspension = false
+    private var configuredMaximumFPS = 0
 
     func attach(to view: SharedRenderedPreviewNSView) {
         stopObserving()
@@ -28,7 +29,11 @@ final class SharedPreviewWindowVisibilityController: NSObject {
             target: self,
             selector: #selector(displayLinkDidFire(_:))
         )
-        configureCadence(link, screen: window.screen)
+        configureCadence(
+            link,
+            screen: window.screen,
+            maximumFPS: PreviewAnimationCadence.framesPerSecond
+        )
         link.isPaused = true
         link.add(to: .main, forMode: .common)
         displayLink = link
@@ -62,8 +67,16 @@ final class SharedPreviewWindowVisibilityController: NSObject {
     }
 
     func updatePlaybackState() {
-        displayLink?.isPaused = isSuspended
-            || view?.playbackController?.isPlaying != true
+        let isPlaying = view?.playbackController?.isPlaying == true
+        let isPausedAmbient = !isPlaying && view?.shouldAnimateBackgroundWhilePaused == true
+        if let displayLink {
+            configureCadence(
+                displayLink,
+                screen: view?.window?.screen,
+                maximumFPS: isPlaying ? PreviewAnimationCadence.framesPerSecond : 30
+            )
+            displayLink.isPaused = isSuspended || (!isPlaying && !isPausedAmbient)
+        }
     }
 
     func invalidate() {
@@ -77,6 +90,7 @@ final class SharedPreviewWindowVisibilityController: NSObject {
         retirementWatchdog?.cancel()
         retirementWatchdog = nil
         isAwaitingResumedFrame = false
+        configuredMaximumFPS = 0
         displayLink?.invalidate()
         displayLink = nil
         NotificationCenter.default.removeObserver(self)
@@ -88,7 +102,13 @@ final class SharedPreviewWindowVisibilityController: NSObject {
 
     @objc private func windowVisibilityDidChange(_ notification: Notification) {
         if notification.name == NSWindow.didChangeScreenNotification, let displayLink {
-            configureCadence(displayLink, screen: view?.window?.screen)
+            configureCadence(
+                displayLink,
+                screen: view?.window?.screen,
+                maximumFPS: view?.playbackController?.isPlaying == true
+                    ? PreviewAnimationCadence.framesPerSecond : 30,
+                force: true
+            )
         }
         if notification.name == NSApplication.didBecomeActiveNotification {
             resumePreviewPresentationForForegroundWindow(
@@ -118,12 +138,18 @@ final class SharedPreviewWindowVisibilityController: NSObject {
         }
     }
 
-    private func configureCadence(_ link: CADisplayLink, screen: NSScreen?) {
+    private func configureCadence(
+        _ link: CADisplayLink,
+        screen: NSScreen?,
+        maximumFPS: Int,
+        force: Bool = false
+    ) {
+        guard force || configuredMaximumFPS != maximumFPS else { return }
+        configuredMaximumFPS = maximumFPS
         // A full-resolution effects graph must not silently double its work on
         // a 120/144 Hz display. This is a presentation budget, not an export
         // frame-rate or pixel-resolution change; the OS still owns scheduling.
-        let maximum = Float(min(max(screen?.maximumFramesPerSecond ?? 60, 1),
-                                PreviewAnimationCadence.framesPerSecond))
+        let maximum = Float(min(max(screen?.maximumFramesPerSecond ?? 60, 1), maximumFPS))
         link.preferredFrameRateRange = CAFrameRateRange(
             minimum: maximum, maximum: maximum, preferred: maximum)
     }

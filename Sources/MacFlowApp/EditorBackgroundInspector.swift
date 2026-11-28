@@ -176,7 +176,7 @@ struct EditorBackgroundInspector: View {
 
             backgroundMotionToggleRow(
                 title: "流光动效",
-                subtitle: "开启后渐变光晕随播放缓慢流动",
+                subtitle: "开启后渐变光晕在预览与导出中缓慢流动",
                 keyPath: \.gradientAnimated,
                 actionName: "切换渐变流光动效"
             )
@@ -439,7 +439,8 @@ private struct DynamicFlowMiniatureView: View {
                 case .starfieldDots:
                     Color(white: 0.055)
                     movingDots(time: time)
-                case .auroraFluid, .twilightViolet, .amberHorizon, .emeraldMist, .crimsonVelvet, .silverGraphite:
+                case .auroraFluid, .twilightViolet, .amberHorizon, .emeraldMist, .crimsonVelvet, .silverGraphite,
+                     .morningSkyMist, .peachBlossom, .lavenderCloud:
                     fluidClouds(time: time, palette: preset.gradientPalette)
                 }
             }
@@ -473,21 +474,24 @@ private struct DynamicFlowMiniatureView: View {
                 if haloColors.count >= 3 {
                     fluidBlob(
                         color: haloColors[0],
+                        alpha: palette.halos[0].color.alpha,
                         size: proxy.size.width * 0.92,
-                        x: proxy.size.width * (0.28 + 0.16 * cos(time * palette.halos[0].freqX)),
-                        y: proxy.size.height * (0.32 + 0.18 * sin(time * palette.halos[0].freqY))
+                        x: proxy.size.width * (0.50 + 0.26 * cos(time * palette.halos[0].freqX + 0.95)),
+                        y: proxy.size.height * (0.50 + 0.24 * sin(time * palette.halos[0].freqY + 0.70))
                     )
                     fluidBlob(
                         color: haloColors[1],
+                        alpha: palette.halos[1].color.alpha,
                         size: proxy.size.width * 0.70,
-                        x: proxy.size.width * (0.72 + 0.13 * sin(time * palette.halos[1].freqX)),
-                        y: proxy.size.height * (0.68 + 0.16 * cos(time * palette.halos[1].freqY))
+                        x: proxy.size.width * (0.50 + 0.24 * cos(time * palette.halos[1].freqX + 3.13)),
+                        y: proxy.size.height * (0.50 + 0.24 * sin(time * palette.halos[1].freqY + 2.28))
                     )
                     fluidBlob(
                         color: haloColors[2],
+                        alpha: palette.halos[2].color.alpha,
                         size: proxy.size.width * 0.48,
-                        x: proxy.size.width * (0.52 + 0.17 * cos(time * palette.halos[2].freqX + 1.4)),
-                        y: proxy.size.height * (0.45 + 0.14 * sin(time * palette.halos[2].freqY + 1.4))
+                        x: proxy.size.width * (0.50 + 0.22 * cos(time * palette.halos[2].freqX + 5.31)),
+                        y: proxy.size.height * (0.50 + 0.22 * sin(time * palette.halos[2].freqY + 3.88))
                     )
                 }
             }
@@ -497,6 +501,7 @@ private struct DynamicFlowMiniatureView: View {
 
     private func fluidBlob(
         color: Color,
+        alpha: Double,
         size: CGFloat,
         x: CGFloat,
         y: CGFloat
@@ -504,7 +509,7 @@ private struct DynamicFlowMiniatureView: View {
         Circle()
             .fill(
                 RadialGradient(
-                    colors: [color.opacity(0.86), color.opacity(0)],
+                    colors: [color.opacity(alpha), color.opacity(0)],
                     center: .center,
                     startRadius: 0,
                     endRadius: size / 2
@@ -512,7 +517,6 @@ private struct DynamicFlowMiniatureView: View {
             )
             .frame(width: size, height: size)
             .position(x: x, y: y)
-            .blendMode(.screen)
     }
 
     private func movingGrid(time: TimeInterval) -> some View {

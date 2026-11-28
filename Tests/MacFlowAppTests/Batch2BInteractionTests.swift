@@ -447,7 +447,7 @@ final class Batch2BInteractionTests: XCTestCase {
 
     func testPatternAndGradientBackgroundParametersAreIndependentAndAnimatedFlagWorks() throws {
         XCTAssertEqual(BackgroundPatternPreset.allCases.count, 6)
-        XCTAssertEqual(DynamicBackgroundPreset.gradientCases.count, 6)
+        XCTAssertEqual(DynamicBackgroundPreset.gradientCases.count, 9)
 
         var canvas = CanvasStyle()
         canvas.patternScale = 0.75
@@ -511,5 +511,53 @@ final class Batch2BInteractionTests: XCTestCase {
             wallpaperSource: nil,
             wallpaperRevision: 0
         ))
+
+        let canvasRect = CGRect(x: 0, y: 0, width: 120, height: 80)
+        let animatedGradientScene = FrameBackgroundScene(
+            source: .dynamicFlow(.auroraFluid),
+            blurRadius: 0,
+            gradientScale: 1.0,
+            gradientOpacity: 1.0,
+            gradientAnimated: true
+        )
+        let g0 = SharedFrameRenderer.backgroundImage(
+            scene: animatedGradientScene,
+            canvasRect: canvasRect,
+            wallpaperSource: nil,
+            time: 0
+        )
+        let g1 = SharedFrameRenderer.backgroundImage(
+            scene: animatedGradientScene,
+            canvasRect: canvasRect,
+            wallpaperSource: nil,
+            time: 0.8
+        )
+        XCTAssertGreaterThan(meanPixelDifference(between: g0, and: g1, extent: canvasRect), 0.005)
+        let staticG0 = SharedFrameRenderer.backgroundImage(
+            scene: staticGradient,
+            canvasRect: canvasRect,
+            wallpaperSource: nil,
+            time: 0
+        )
+        let staticG1 = SharedFrameRenderer.backgroundImage(
+            scene: staticGradient,
+            canvasRect: canvasRect,
+            wallpaperSource: nil,
+            time: 0.8
+        )
+        XCTAssertEqual(meanPixelDifference(between: staticG0, and: staticG1, extent: canvasRect), 0, accuracy: 0.000_1)
+    }
+
+    private func meanPixelDifference(between lhs: CIImage, and rhs: CIImage, extent: CGRect) -> Double {
+        let context = CIContext(options: [.useSoftwareRenderer: true])
+        let width = Int(extent.width)
+        let height = Int(extent.height)
+        var leftBytes = [UInt8](repeating: 0, count: width * height * 4)
+        var rightBytes = [UInt8](repeating: 0, count: width * height * 4)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        context.render(lhs, toBitmap: &leftBytes, rowBytes: width * 4, bounds: extent, format: .RGBA8, colorSpace: colorSpace)
+        context.render(rhs, toBitmap: &rightBytes, rowBytes: width * 4, bounds: extent, format: .RGBA8, colorSpace: colorSpace)
+        let total = zip(leftBytes, rightBytes).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }
+        return Double(total) / Double(leftBytes.count * 255)
     }
 }

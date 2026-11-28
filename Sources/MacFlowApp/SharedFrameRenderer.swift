@@ -1916,8 +1916,8 @@ enum SharedFrameRenderer {
             scale: patternScale
         )
         let isDots = preset == .midnightDots || preset == .architecturalDots
-        let speedX: CGFloat = isDots ? 0.07 : 0.10
-        let speedY: CGFloat = isDots ? 0.04 : 0.065
+        let speedX: CGFloat = isDots ? 0.20 : 0.26
+        let speedY: CGFloat = isDots ? 0.12 : 0.16
         let translation = CGPoint(
             x: (time * tileSize * speedX).truncatingRemainder(dividingBy: tileSize),
             y: (time * tileSize * speedY).truncatingRemainder(dividingBy: tileSize)
@@ -1944,8 +1944,8 @@ enum SharedFrameRenderer {
             name: "CIRadialGradient",
             parameters: [
                 "inputCenter": CIVector(
-                    x: canvasRect.midX + sin(time * 0.4) * canvasRect.width * 0.08,
-                    y: canvasRect.midY + cos(time * 0.4) * canvasRect.height * 0.08
+                    x: canvasRect.midX + sin(time * 0.75 + 0.8) * canvasRect.width * 0.12,
+                    y: canvasRect.midY + cos(time * 0.75 + 0.8) * canvasRect.height * 0.12
                 ),
                 "inputRadius0": max(canvasRect.width, canvasRect.height) * 0.05,
                 "inputRadius1": max(canvasRect.width, canvasRect.height) * 0.70,
@@ -2170,7 +2170,8 @@ enum SharedFrameRenderer {
                 opacity: patternOpacity,
                 time: time
             )
-        case .auroraFluid, .twilightViolet, .amberHorizon, .emeraldMist, .crimsonVelvet, .silverGraphite:
+        case .auroraFluid, .twilightViolet, .amberHorizon, .emeraldMist, .crimsonVelvet, .silverGraphite,
+             .morningSkyMist, .peachBlossom, .lavenderCloud:
             return radialFlowImage(
                 canvasRect: canvasRect,
                 palette: preset.gradientPalette,
@@ -2205,7 +2206,7 @@ enum SharedFrameRenderer {
 
         return palette.halos.enumerated().reduce(base) { image, entry in
             let (index, halo) = entry
-            let offset = Double(index) * 2.18
+            let offset = 0.95 + Double(index) * 2.18
             let center = CIVector(
                 x: canvasRect.midX
                     + cos(time * halo.freqX + offset) * canvasRect.width * 0.36,

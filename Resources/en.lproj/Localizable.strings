@@ -2134,7 +2134,7 @@
 "动态光效" = "Dynamic Glow";
 "开启后纹理缓慢流动并叠加光晕" = "Slowly drifts the pattern with a warm ambient glow";
 "流光动效" = "Flow Motion";
-"开启后渐变光晕随播放缓慢流动" = "Slowly animates gradient halos during playback";
+"开启后渐变光晕在预览与导出中缓慢流动" = "Slowly animates gradient halos in preview and export";
 "纹理调节" = "Pattern Adjustments";
 "流光调节" = "Gradient Adjustments";
 "流光大小" = "Halo Size";
@@ -2152,6 +2152,9 @@
 "翡翠森境" = "Emerald Mist";
 "绯樱流霞" = "Crimson Velvet";
 "月银曜影" = "Silver Graphite";
+"晴空薄荷" = "Morning Mint";
+"暖桃晨露" = "Peach Blossom";
+"薰衣云岚" = "Lavender Cloud";
 "静态" = "Static";
 "导入" = "Import";
 "导入或拖入图片、视频" = "Import or drop image or video";
