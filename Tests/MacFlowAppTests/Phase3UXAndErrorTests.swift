@@ -145,4 +145,149 @@ final class Phase3UXAndErrorTests: XCTestCase {
         XCTAssertGreaterThan(bounded.byteCount, 40_000_000)
         XCTAssertLessThan(bounded.byteCount, 100_000_000)
     }
+
+    func testAreaSelectionStartsBlankWithGhostHintAndAllowsDragInsideOrRecall() throws {
+        _ = NSApplication.shared
+        let window = CaptureAreaSelectionWindow(
+            contentRect: .init(x: -10_000, y: -10_000, width: 1_280, height: 800),
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let view = CaptureAreaSelectionView(frame: .init(x: 0, y: 0, width: 1_280, height: 800))
+        window.contentView = view
+
+        let remembered = NormalizedRect(x: 0.2, y: 0.2, width: 0.6, height: 0.6)
+        var didRestore = false
+        view.onRestoreRememberedSelection = { didRestore = true }
+        view.setRememberedAreaHint(
+            normalizedRectOnThisDisplay: remembered,
+            pixelSize: CGSize(width: 1_536, height: 960)
+        )
+        view.layoutSubtreeIfNeeded()
+
+        XCTAssertFalse(view.hasValidSelection)
+        XCTAssertNil(view.selectionRect)
+        XCTAssertFalse(view.escapeHintCard.isHidden)
+        let restoreButton = try XCTUnwrap(
+            view.escapeHintCard.subviews.compactMap { $0 as? AreaActionButton }.first
+        )
+        XCTAssertFalse(restoreButton.isHidden)
+        XCTAssertTrue((restoreButton.accessibilityLabel() ?? "").contains("恢复上次") ||
+                       (restoreButton.accessibilityLabel() ?? "").contains("Use Last"))
+        XCTAssertTrue((restoreButton.toolTip ?? "").contains("1536×960"))
+
+        // Pressing R while blank recalls the remembered area.
+        let rKey = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, characters: "r", charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15
+        ))
+        view.keyDown(with: rKey)
+        XCTAssertTrue(didRestore)
+
+        // Starting a fresh drag directly INSIDE the remembered ghost box creates a new selection cleanly.
+        let start = NSPoint(x: 400, y: 400)
+        let end = NSPoint(x: 560, y: 520)
+        let down = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: start, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+        ))
+        let dragged = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseDragged, location: end, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 2, clickCount: 1, pressure: 1
+        ))
+        let up = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseUp, location: end, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 3, clickCount: 1, pressure: 1
+        ))
+        view.mouseDown(with: down)
+        view.mouseDragged(with: dragged)
+        view.mouseUp(with: up)
+
+        let drawn = try XCTUnwrap(view.selectionRect)
+        XCTAssertEqual(drawn.width, 160, accuracy: 1)
+        XCTAssertEqual(drawn.height, 120, accuracy: 1)
+        XCTAssertTrue(view.hasValidSelection)
+
+        // Pressing Delete clears the draft back to blank crosshair state.
+        let deleteKey = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: 51
+        ))
+        view.keyDown(with: deleteKey)
+        XCTAssertFalse(view.hasValidSelection)
+        XCTAssertNil(view.selectionRect)
+
+        // Window reuse after retirement must re-enable restoreLastButton and restore clickability.
+        view.prepareForRetirement()
+        XCTAssertFalse(restoreButton.isEnabled)
+        view.resetForReuse(frame: view.bounds)
+        view.onRestoreRememberedSelection = { didRestore = true }
+        view.setRememberedAreaHint(
+            normalizedRectOnThisDisplay: remembered,
+            pixelSize: CGSize(width: 1_536, height: 960)
+        )
+        view.layoutSubtreeIfNeeded()
+        XCTAssertTrue(restoreButton.isEnabled)
+        let restorePointInSelf = restoreButton.convert(
+            CGPoint(x: restoreButton.bounds.midX, y: restoreButton.bounds.midY),
+            to: view
+        )
+        XCTAssertTrue(view.hitTest(restorePointInSelf) === restoreButton)
+    }
+
+    func testSpotlightCancelButtonRoutesClickInWindowOverlay() throws {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: .init(x: -10_000, y: -10_000, width: 1_280, height: 800),
+            styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let overlay = WindowSelectionOverlayView(frame: .init(x: 0, y: 0, width: 1_280, height: 800))
+        window.contentView = overlay
+
+        var didCancel = false
+        var canvasClicked = false
+        overlay.onCancel = { didCancel = true }
+        overlay.onCanvasClick = { _ in canvasClicked = true }
+        overlay.update(
+            cutoutFrame: nil,
+            windowIdentity: nil,
+            appName: nil,
+            windowTitle: nil,
+            windowSize: nil,
+            appIcon: nil,
+            showsControls: false,
+            showsHint: true,
+            selectionLocked: false,
+            recordingHighlight: false
+        )
+        overlay.layoutSubtreeIfNeeded()
+
+        func findCancelButton(in view: NSView) -> CaptureSpotlightCancelButton? {
+            if let button = view as? CaptureSpotlightCancelButton { return button }
+            for child in view.subviews {
+                if let found = findCancelButton(in: child) { return found }
+            }
+            return nil
+        }
+        let cancelButton = try XCTUnwrap(findCancelButton(in: overlay))
+        let cancelPoint = cancelButton.convert(
+            CGPoint(x: cancelButton.bounds.midX, y: cancelButton.bounds.midY),
+            to: overlay
+        )
+        XCTAssertTrue(overlay.hitTest(cancelPoint) === cancelButton)
+        // Left side of the screen remains click-to-canvas rather than cancel.
+        XCTAssertTrue(overlay.hitTest(CGPoint(x: 100, y: 400)) === overlay)
+
+        cancelButton.performClick(nil)
+        XCTAssertTrue(didCancel)
+        XCTAssertFalse(canvasClicked)
+    }
 }
