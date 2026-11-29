@@ -304,4 +304,53 @@ final class Phase3UXAndErrorTests: XCTestCase {
         XCTAssertTrue(didCancel)
         XCTAssertFalse(canvasClicked)
     }
+
+    func testProjectSummaryIgnoresAutomaticZoomWhenDeterminingIsEdited() throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macflow-edited-\(UUID().uuidString).macflowproject", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let createdAt = Date(timeIntervalSince1970: 1_764_380_000)
+        var config = CaptureConfiguration()
+        config.source = .display
+        let autoTitle = RecordingProjectNaming.title(
+            for: config,
+            createdAt: createdAt,
+            template: .sourceAndTime,
+            customPrefix: ""
+        )
+
+        var project = RecorderProject(
+            title: autoTitle,
+            createdAt: createdAt,
+            capture: config,
+            zoomAnimations: [
+                ZoomAnimationClip(startTime: 0, endTime: 1.5, scale: 1.6, origin: .automatic)
+            ]
+        )
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let projectFile = tempRoot.appendingPathComponent("project.json")
+        try encoder.encode(project).write(to: projectFile)
+        XCTAssertFalse(ProjectStore.projectSummary(at: tempRoot).isEdited)
+
+        // 手动新增缩放后应识别为已编辑
+        project.zoomAnimations.append(
+            ZoomAnimationClip(startTime: 2.0, endTime: 3.5, scale: 1.8, origin: .manual)
+        )
+        try encoder.encode(project).write(to: projectFile)
+        XCTAssertTrue(ProjectStore.projectSummary(at: tempRoot).isEdited)
+
+        // 回退仅保留自动缩放后添加马赛克，同样应识别为已编辑
+        project.zoomAnimations = [
+            ZoomAnimationClip(startTime: 0, endTime: 1.5, scale: 1.6, origin: .automatic)
+        ]
+        project.timeline.mosaicClips = [
+            MosaicClip(timing: OverlayTiming(startTime: 0.2, duration: 0.8))
+        ]
+        try encoder.encode(project).write(to: projectFile)
+        XCTAssertTrue(ProjectStore.projectSummary(at: tempRoot).isEdited)
+    }
 }

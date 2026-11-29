@@ -551,6 +551,12 @@ enum RecordingProjectNaming {
                 template: .sourceAndTime,
                 customPrefix: ""
             )
+            || trimmed == self.title(
+                for: configuration,
+                createdAt: createdAt,
+                template: .dateTime,
+                customPrefix: ""
+            )
     }
 
     private static func sourceName(
@@ -1435,11 +1441,16 @@ enum ProjectStore {
             && !rawTitle.hasPrefix("录屏-")
             && !rawTitle.hasPrefix("录制-")
             && !hasAutomaticSourceTitle
+        let hasManualZoomEdits = project.zoomAnimations.contains { $0.origin != .automatic }
+        let hasAudioOverrides = project.timeline.primarySegmentAudioOverrides.values.contains { !$0.isEmpty }
         let isEdited = hasAuthoredTitle
             || project.timeline.sourceSequence != .fullRecording
-            || !project.zoomAnimations.isEmpty
+            || hasManualZoomEdits
             || !project.timeline.screenMotionClips.isEmpty
             || !project.timeline.cameraMotionClips.isEmpty
+            || !project.timeline.mosaicClips.isEmpty
+            || !project.timeline.stickerClips.isEmpty
+            || hasAudioOverrides
         return RecentProjectSummary(
             url: packageURL,
             title: rawTitle.isEmpty ? packageURL.deletingPathExtension().lastPathComponent : rawTitle,
