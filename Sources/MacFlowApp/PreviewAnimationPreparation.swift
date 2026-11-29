@@ -5,6 +5,17 @@ import RecorderCore
 /// plan cache. The paused/export evaluators are deliberately not quantized.
 enum PreviewAnimationCadence {
     static let framesPerSecond = 60
+    static let ambientFramesPerSecond = 30
+
+    static func patternFramesPerSecond(preset: BackgroundPatternPreset, movesInPerspective: Bool) -> Int {
+        guard movesInPerspective else { return ambientFramesPerSecond }
+        switch preset {
+        case .isometricMesh, .lightIsometricMesh:
+            return framesPerSecond
+        default:
+            return ambientFramesPerSecond
+        }
+    }
 
     static func sampleTime(_ time: TimeInterval) -> TimeInterval {
         let safe = time.isFinite ? max(time, 0) : 0

@@ -16,6 +16,10 @@ final class SharedPreviewWindowVisibilityController: NSObject {
     private var retirementWatchdog: Task<Void, Never>?
     private var hasRetiredForSuspension = false
     private var configuredMaximumFPS = 0
+    private var maximumAnimationFPS: Int {
+        if view?.playbackController?.isPlaying == true { return PreviewAnimationCadence.framesPerSecond }
+        return view?.pausedBackgroundFramesPerSecond ?? PreviewAnimationCadence.ambientFramesPerSecond
+    }
 
     func attach(to view: SharedRenderedPreviewNSView) {
         stopObserving()
@@ -73,7 +77,7 @@ final class SharedPreviewWindowVisibilityController: NSObject {
             configureCadence(
                 displayLink,
                 screen: view?.window?.screen,
-                maximumFPS: isPlaying ? PreviewAnimationCadence.framesPerSecond : 30
+                maximumFPS: maximumAnimationFPS
             )
             displayLink.isPaused = isSuspended || (!isPlaying && !isPausedAmbient)
         }
@@ -105,8 +109,7 @@ final class SharedPreviewWindowVisibilityController: NSObject {
             configureCadence(
                 displayLink,
                 screen: view?.window?.screen,
-                maximumFPS: view?.playbackController?.isPlaying == true
-                    ? PreviewAnimationCadence.framesPerSecond : 30,
+                maximumFPS: maximumAnimationFPS,
                 force: true
             )
         }

@@ -23,54 +23,143 @@ private struct HoverPreviewMotionModifier: ViewModifier {
 
 struct PatternMiniatureView: View {
     let preset: BackgroundPatternPreset
-    let isAnimated: Bool
+    let hasDynamicGlow: Bool
+    let isPerspective3D: Bool
+    let movesUp: Bool
     var spotlightColor: HexColor? = nil
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @Environment(\.editorIsActive) private var isEditorActive
     @State private var isAnimating = false
+    @State private var animationStart: TimeInterval?
+    @State private var animationElapsed: TimeInterval = 0
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isAnimated || reducesMotion || !isEditorActive || !isAnimating)) { timeline in
-            let time = (!isAnimated || reducesMotion || !isEditorActive || !isAnimating)
-                ? 0 : timeline.date.timeIntervalSinceReferenceDate
-            let isDots = preset == .midnightDots || preset == .architecturalDots
-            let isOrthogonalGrid = preset == .obsidianGrid || preset == .engineeringWhiteGrid
-            let isLight = preset == .engineeringWhiteGrid
-                || preset == .architecturalDots
-                || preset == .lightIsometricMesh
-            let phaseX = (isAnimated && !isOrthogonalGrid) ? CGFloat((time * (isDots ? 6 : 8)).truncatingRemainder(dividingBy: 14)) : 0
-            let phaseY = (isAnimated && !isOrthogonalGrid) ? CGFloat((time * (isDots ? 4 : 5)).truncatingRemainder(dividingBy: 14)) : 0
-            let glowCenter = UnitPoint(
-                x: 0.5 + 0.22 * cos(time * 0.52 + 0.90),
-                y: 0.5 + 0.22 * sin(time * 0.41 + 0.50)
-            )
-            ZStack {
-                patternSurface(phaseX: phaseX, phaseY: phaseY, highlighted: false)
-                if isAnimated {
-                    RadialGradient(
-                        colors: [miniatureGlowColor.opacity(isLight ? 0.34 : 0.16), Color.clear],
-                        center: glowCenter,
-                        startRadius: 0,
-                        endRadius: 34
-                    )
-                    patternSurface(phaseX: phaseX, phaseY: phaseY, highlighted: true, transparentBackground: true)
-                        .mask(
-                            RadialGradient(
-                                colors: [Color.white, Color.clear],
-                                center: glowCenter,
-                                startRadius: 0,
-                                endRadius: 34
-                            )
-                        )
-                }
-            }
+        let movesInPerspective = isPerspective3D && movesUp
+        let framesPerSecond = PreviewAnimationCadence.patternFramesPerSecond(preset: preset, movesInPerspective: movesInPerspective)
+        let hasAnimation = hasDynamicGlow || movesInPerspective
+        let animates = hasAnimation && !reducesMotion && isEditorActive && isAnimating
+        TimelineView(.animation(minimumInterval: 1.0 / Double(framesPerSecond), paused: !animates)) { timeline in
+            let _ = timeline.date
+            let time = animationElapsed + currentElapsed()
+            miniatureSurface(time: time, movesInPerspective: movesInPerspective)
         }
         .modifier(HoverPreviewMotionModifier(
-            enabled: isAnimated,
+            enabled: hasAnimation,
             isEditorActive: isEditorActive,
             reducesMotion: reducesMotion,
             isAnimating: $isAnimating
         ))
+        .onChange(of: animates) { _, running in
+            if running {
+                animationStart = ProcessInfo.processInfo.systemUptime
+            } else {
+                animationElapsed += currentElapsed()
+                animationStart = nil
+            }
+        }
+        .onChange(of: hasAnimation) { _, enabled in
+            if !enabled {
+                animationElapsed = 0
+                animationStart = nil
+            }
+        }
+    }
+
+    private func currentElapsed() -> TimeInterval {
+        guard let animationStart else { return 0 }
+        return max(ProcessInfo.processInfo.systemUptime - animationStart, 0)
+    }
+
+    private func miniatureSurface(time: Double, movesInPerspective: Bool) -> some View {
+        let isDots = preset == .midnightDots || preset == .architecturalDots
+        let isOrthogonalGrid = preset == .obsidianGrid || preset == .engineeringWhiteGrid
+        let isLight = preset.isLightAppearance
+        let phaseX = (hasDynamicGlow && !isOrthogonalGrid) ? CGFloat((time * (isDots ? 6 : 8)).truncatingRemainder(dividingBy: 14)) : 0
+        let phaseY = (hasDynamicGlow && !isOrthogonalGrid) ? CGFloat((time * (isDots ? 4 : 5)).truncatingRemainder(dividingBy: 14)) : 0
+        let perspectiveTime = movesInPerspective ? time : 0
+        let glowCenter = UnitPoint(
+            x: 0.5 + 0.22 * cos(time * 0.52 + 0.90),
+            y: 0.5 + 0.22 * sin(time * 0.41 + 0.50)
+        )
+        return ZStack {
+            layerSurface(
+                phaseX: phaseX, phaseY: phaseY, perspectiveTime: perspectiveTime,
+                highlighted: false, transparentBackground: false
+            )
+            if hasDynamicGlow {
+                RadialGradient(
+                    colors: [miniatureGlowColor.opacity(isLight ? 0.34 : 0.16), Color.clear],
+                    center: glowCenter,
+                    startRadius: 0,
+                    endRadius: 34
+                )
+                layerSurface(
+                    phaseX: phaseX, phaseY: phaseY, perspectiveTime: perspectiveTime,
+                    highlighted: true, transparentBackground: true
+                )
+                .mask(
+                    RadialGradient(
+                        colors: [Color.white, Color.clear],
+                        center: glowCenter,
+                        startRadius: 0,
+                        endRadius: 34
+                    )
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func layerSurface(
+        phaseX: CGFloat,
+        phaseY: CGFloat,
+        perspectiveTime: Double,
+        highlighted: Bool,
+        transparentBackground: Bool
+    ) -> some View {
+        if isPerspective3D {
+            perspectiveVectorView(
+                time: perspectiveTime,
+                highlighted: highlighted,
+                transparentBackground: transparentBackground
+            )
+        } else {
+            patternSurface(
+                phaseX: phaseX,
+                phaseY: phaseY,
+                highlighted: highlighted,
+                transparentBackground: transparentBackground
+            )
+        }
+    }
+
+    private func perspectiveVectorView(
+        time: Double,
+        highlighted: Bool,
+        transparentBackground: Bool
+    ) -> some View {
+        let colors = patternColors(highlighted: highlighted)
+        let background = transparentBackground ? Color.clear : colors.background
+        let isDots = preset == .midnightDots || preset == .architecturalDots
+        return ZStack {
+            background
+            Canvas { context, size in
+                let shortEdge = min(size.width, size.height)
+                guard shortEdge > 0 else { return }
+                let step = shortEdge * (isDots ? 0.12 : 0.16)
+                let elementScale = shortEdge * (isDots ? 0.28 : 0.72)
+                let paths = PerspectivePatternRenderer.vectorPaths(
+                    preset: preset,
+                    size: size,
+                    step: step,
+                    elementScale: elementScale,
+                    time: time
+                )
+                for path in paths {
+                    context.fill(Path(path), with: .color(colors.foreground))
+                }
+            }
+        }
     }
 
     private var miniatureGlowColor: Color {
@@ -83,6 +172,53 @@ struct PatternMiniatureView: View {
         return Color(red: rgba.r, green: rgba.g, blue: rgba.b).opacity(rgba.alpha)
     }
 
+    private func patternColors(highlighted: Bool) -> (background: Color, foreground: Color) {
+        switch preset {
+        case .obsidianGrid:
+            return (
+                Color(white: 0.06),
+                highlighted
+                    ? customHighlightedColor(defaultColor: Color(red: 0.56, green: 0.68, blue: 0.86))
+                    : Color(white: 0.24)
+            )
+        case .engineeringWhiteGrid:
+            return (
+                Color(white: 0.97),
+                highlighted
+                    ? customHighlightedColor(defaultColor: Color(red: 0.22, green: 0.48, blue: 0.88))
+                    : Color(white: 0.79)
+            )
+        case .midnightDots:
+            return (
+                Color(white: 0.065),
+                highlighted
+                    ? customHighlightedColor(defaultColor: Color(red: 1.00, green: 0.88, blue: 0.62))
+                    : Color(red: 0.76, green: 0.68, blue: 0.54)
+            )
+        case .architecturalDots:
+            return (
+                Color(white: 0.975),
+                highlighted
+                    ? customHighlightedColor(defaultColor: Color(red: 0.34, green: 0.32, blue: 0.78))
+                    : Color(white: 0.58)
+            )
+        case .isometricMesh:
+            return (
+                Color(white: 0.075),
+                highlighted
+                    ? customHighlightedColor(defaultColor: Color(red: 0.82, green: 0.77, blue: 0.70))
+                    : Color(red: 0.31, green: 0.29, blue: 0.26)
+            )
+        case .lightIsometricMesh:
+            return (
+                Color(white: 0.968),
+                highlighted
+                    ? customHighlightedColor(defaultColor: Color(red: 0.16, green: 0.52, blue: 0.60))
+                    : Color(red: 0.76, green: 0.78, blue: 0.81)
+            )
+        }
+    }
+
     @ViewBuilder
     private func patternSurface(
         phaseX: CGFloat,
@@ -90,59 +226,15 @@ struct PatternMiniatureView: View {
         highlighted: Bool,
         transparentBackground: Bool = false
     ) -> some View {
+        let colors = patternColors(highlighted: highlighted)
+        let background = transparentBackground ? Color.clear : colors.background
         switch preset {
-        case .obsidianGrid:
-            orthogonalGridView(
-                background: transparentBackground ? .clear : Color(white: 0.06),
-                stroke: highlighted
-                    ? customHighlightedColor(defaultColor: Color(red: 0.56, green: 0.68, blue: 0.86))
-                    : Color(white: 0.24),
-                phaseX: phaseX,
-                phaseY: phaseY
-            )
-        case .engineeringWhiteGrid:
-            orthogonalGridView(
-                background: transparentBackground ? .clear : Color(white: 0.97),
-                stroke: highlighted
-                    ? customHighlightedColor(defaultColor: Color(red: 0.22, green: 0.48, blue: 0.88))
-                    : Color(white: 0.79),
-                phaseX: phaseX,
-                phaseY: phaseY
-            )
-        case .midnightDots:
-            dotsView(
-                background: transparentBackground ? .clear : Color(white: 0.065),
-                dotColor: highlighted
-                    ? customHighlightedColor(defaultColor: Color(red: 1.00, green: 0.88, blue: 0.62))
-                    : Color(red: 0.76, green: 0.68, blue: 0.54),
-                phaseX: phaseX,
-                phaseY: phaseY
-            )
-        case .architecturalDots:
-            dotsView(
-                background: transparentBackground ? .clear : Color(white: 0.975),
-                dotColor: highlighted
-                    ? customHighlightedColor(defaultColor: Color(red: 0.34, green: 0.32, blue: 0.78))
-                    : Color(white: 0.58),
-                phaseX: phaseX,
-                phaseY: phaseY
-            )
-        case .isometricMesh:
-            isometricMeshView(
-                background: transparentBackground ? .clear : Color(white: 0.075),
-                stroke: highlighted
-                    ? customHighlightedColor(defaultColor: Color(red: 0.82, green: 0.77, blue: 0.70))
-                    : Color(red: 0.31, green: 0.29, blue: 0.26),
-                phaseX: phaseX
-            )
-        case .lightIsometricMesh:
-            isometricMeshView(
-                background: transparentBackground ? .clear : Color(white: 0.968),
-                stroke: highlighted
-                    ? customHighlightedColor(defaultColor: Color(red: 0.16, green: 0.52, blue: 0.60))
-                    : Color(red: 0.76, green: 0.78, blue: 0.81),
-                phaseX: phaseX
-            )
+        case .obsidianGrid, .engineeringWhiteGrid:
+            orthogonalGridView(background: background, stroke: colors.foreground, phaseX: phaseX, phaseY: phaseY)
+        case .midnightDots, .architecturalDots:
+            dotsView(background: background, dotColor: colors.foreground, phaseX: phaseX, phaseY: phaseY)
+        case .isometricMesh, .lightIsometricMesh:
+            isometricMeshView(background: background, stroke: colors.foreground, phaseX: phaseX)
         }
     }
 

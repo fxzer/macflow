@@ -282,6 +282,9 @@
 "切换渐变流光动效" = "Toggle gradient flow motion";
 "切换系统声音" = "Toggle System Audio";
 "切换纹理动态光效" = "Toggle pattern dynamic glow";
+"切换纹理 3D 透视" = "Toggle 3D pattern perspective";
+"切换纹理向上运动" = "Toggle upward pattern motion";
+"切换纹理动态聚光" = "Toggle animated spotlight";
 "切换静止隐藏" = "Toggle Idle Cursor Hiding";
 "切换麦克风" = "Toggle Microphone";
 "创建 Core Audio 私有聚合设备" = "create Core Audio aggregate device";
@@ -331,6 +334,13 @@
 "加入开场元素" = "Include Opening Element";
 "动态" = "Dynamic";
 "动态光效" = "Dynamic Glow";
+"3D 透视" = "3D Perspective";
+"纹理效果" = "Pattern Effects";
+"向上运动" = "Upward Motion";
+"纹理沿透视面持续向上移动" = "Moves the pattern upward along the perspective plane";
+"动态聚光" = "Animated Spotlight";
+"聚光灯在纹理上缓慢扫过" = "Slowly sweeps a spotlight across the pattern";
+"纹理向画布上方收拢，底部更宽" = "Pattern spacing narrows toward the top";
 "动态壁纸" = "Animated Wallpapers";
 "动效" = "Motion";
 "动效节奏" = "Motion Timing";

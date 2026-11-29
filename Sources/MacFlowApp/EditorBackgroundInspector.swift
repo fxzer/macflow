@@ -122,7 +122,9 @@ struct EditorBackgroundInspector: View {
                         ) {
                             PatternMiniatureView(
                                 preset: preset,
-                                isAnimated: editorStore.previewProject.canvas.patternAnimated,
+                                hasDynamicGlow: editorStore.previewProject.canvas.patternAnimated,
+                                isPerspective3D: editorStore.previewProject.canvas.patternPerspective3D,
+                                movesUp: editorStore.previewProject.canvas.patternMovesUp,
                                 spotlightColor: editorStore.previewProject.canvas.patternSpotlightColor
                             )
                         }
@@ -308,7 +310,7 @@ struct EditorBackgroundInspector: View {
                 && abs(canvas.patternOpacity - CanvasStyle.defaultPatternOpacity) < 0.000_1)
         return VStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 8) {
-                backgroundSubgroupHeader("光效设置")
+                backgroundSubgroupHeader(dynamic ? "光效设置" : "纹理效果")
                 if dynamic {
                     backgroundMotionToggleRow(
                         title: "流光动效",
@@ -318,10 +320,25 @@ struct EditorBackgroundInspector: View {
                     )
                 } else {
                     backgroundMotionToggleRow(
-                        title: "动态光效",
-                        subtitle: "开启后纹理缓慢流动并叠加光晕",
+                        title: "3D 透视",
+                        subtitle: "纹理向画布上方收拢，底部更宽",
+                        keyPath: \.patternPerspective3D,
+                        actionName: "切换纹理 3D 透视"
+                    )
+                    if canvas.patternPerspective3D {
+                        backgroundMotionToggleRow(
+                            title: "向上运动",
+                            subtitle: "纹理沿透视面持续向上移动",
+                            keyPath: \.patternMovesUp,
+                            actionName: "切换纹理向上运动"
+                        )
+                    }
+                    backgroundMotionToggleRow(
+                        title: canvas.patternPerspective3D ? "动态聚光" : "动态光效",
+                        subtitle: canvas.patternPerspective3D
+                            ? "聚光灯在纹理上缓慢扫过" : "开启后纹理缓慢流动并叠加光晕",
                         keyPath: \.patternAnimated,
-                        actionName: "切换纹理动态光效"
+                        actionName: canvas.patternPerspective3D ? "切换纹理动态聚光" : "切换纹理动态光效"
                     )
                     if canvas.patternAnimated {
                         PatternSpotlightColorPicker(

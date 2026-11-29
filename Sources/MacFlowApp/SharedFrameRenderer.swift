@@ -39,10 +39,8 @@ struct SharedFrameRenderResources: @unchecked Sendable {
     }
 }
 
-/// Pattern tiles are immutable Core Image recipes shared by preview and export.
-/// Only the affine phase changes during playback, so recreating a CGContext and
-/// CGImage for every display tick would waste the preview frame budget.
-private final class BackgroundPatternTileCache: @unchecked Sendable {
+/// 预览和导出共享的 2D 瓦片及静止 3D 遮罩。
+private final class BackgroundPatternImageCache: @unchecked Sendable {
     private let storage: NSCache<NSString, CIImage> = {
         let cache = NSCache<NSString, CIImage>()
         cache.countLimit = 48
@@ -50,10 +48,10 @@ private final class BackgroundPatternTileCache: @unchecked Sendable {
         return cache
     }()
 
-    func image(for key: NSString, create: () -> CIImage?) -> CIImage? {
+    func image(for key: NSString, bytesPerPixel: Int = 4, create: () -> CIImage?) -> CIImage? {
         if let cached = storage.object(forKey: key) { return cached }
         guard let created = create() else { return nil }
-        let cost = max(Int(created.extent.width * created.extent.height * 4), 1)
+        let cost = max(Int(created.extent.width * created.extent.height) * max(bytesPerPixel, 1), 1)
         storage.setObject(created, forKey: key, cost: cost)
         return created
     }
@@ -86,7 +84,7 @@ private final class ScreenChromeTextCache: @unchecked Sendable {
 /// perspective implementation, while the camera remains an independent top
 /// layer. An axis-aligned quad takes the original 2D path byte-for-byte.
 enum SharedFrameRenderer {
-    private static let backgroundPatternTileCache = BackgroundPatternTileCache()
+    private static let backgroundPatternImageCache = BackgroundPatternImageCache()
     private static let screenChromeTextCache = ScreenChromeTextCache()
 
     nonisolated static func render(
@@ -1912,9 +1910,57 @@ enum SharedFrameRenderer {
         scale patternScale: Double = CanvasStyle.defaultPatternScale,
         opacity patternOpacity: Double = CanvasStyle.defaultPatternOpacity,
         animated: Bool = false,
+        perspective3D: Bool = false,
+        movesUp: Bool = false,
         time: Double = 0,
         spotlightColor: HexColor? = nil
     ) -> CIImage {
+        if perspective3D {
+            let palette = patternPalette(for: preset)
+            let background = CIImage(color: CIColor(cgColor: palette.background.cgColor)).cropped(to: canvasRect)
+            let shortEdge = min(canvasRect.width, canvasRect.height)
+            let defaultSpacing = shortEdge * patternSpacingFraction(for: preset)
+                * PerspectivePatternRenderer.spacingMultiplier(for: preset) * CanvasStyle.defaultPatternScale
+            let scaleRatio = max(patternScale, 0.4) / CanvasStyle.defaultPatternScale
+            guard patternOpacity > 0, let color = palette.stroke ?? palette.dot else { return background }
+            let effectiveScaleRatio = movesUp
+                ? scaleRatio
+                : (scaleRatio * 1_000).rounded() / 1_000
+            let normalizedCanvas = CGRect(origin: .zero, size: canvasRect.size)
+            let makeMask: () -> CIImage? = {
+                PerspectivePatternRenderer.mask(
+                    preset: preset, canvas: normalizedCanvas, defaultSpacing: defaultSpacing,
+                    scaleRatio: effectiveScaleRatio, time: movesUp ? time : 0
+                )
+            }
+            // 只要未开启向上滚动，遮罩几何就与时间无关，静态 3D 与纯聚光均可跨帧复用（含视频导出）。
+            let normalizedMask = if !movesUp {
+                backgroundPatternImageCache.image(
+                    for: "perspective|\(preset.rawValue)|\(Int((canvasRect.width * 2).rounded()))x\(Int((canvasRect.height * 2).rounded()))|\(effectiveScaleRatio)" as NSString,
+                    bytesPerPixel: 1,
+                    create: makeMask
+                )
+            } else {
+                makeMask()
+            }
+            let mask = normalizedMask.map { cached in
+                canvasRect.origin == .zero
+                    ? cached
+                    : cached.transformed(by: CGAffineTransform(translationX: canvasRect.minX, y: canvasRect.minY))
+                        .cropped(to: canvasRect)
+            }
+            guard let mask else { return background }
+            let base = PerspectivePatternRenderer.overlay(mask: mask, color: color.cgColor, opacity: patternOpacity)
+            guard animated else { return base.composited(over: background) }
+            let highlighted = patternPalette(for: preset, highlighted: true, spotlightColor: spotlightColor)
+            let highlight = PerspectivePatternRenderer.overlay(
+                mask: mask, color: (highlighted.stroke ?? highlighted.dot ?? color).cgColor, opacity: patternOpacity
+            )
+            return litPatternImage(
+                preset: preset, canvasRect: canvasRect, opacity: patternOpacity, time: time,
+                baseOverlay: base, highlightOverlay: highlight, spotlightColor: spotlightColor
+            )
+        }
         guard animated else {
             return tiledPatternImage(
                 preset: preset,
@@ -1978,6 +2024,23 @@ enum SharedFrameRenderer {
             highlighted: true,
             spotlightColor: legacyWarmGoldOrbit ? nil : spotlightColor
         )
+        return litPatternImage(
+            preset: preset, canvasRect: canvasRect, opacity: patternOpacity, time: time,
+            baseOverlay: baseOverlay, highlightOverlay: highlightOverlay,
+            legacyWarmGoldOrbit: legacyWarmGoldOrbit, spotlightColor: spotlightColor
+        )
+    }
+
+    private nonisolated static func litPatternImage(
+        preset: BackgroundPatternPreset,
+        canvasRect: CGRect,
+        opacity patternOpacity: Double,
+        time: Double,
+        baseOverlay: CIImage,
+        highlightOverlay: CIImage,
+        legacyWarmGoldOrbit: Bool = false,
+        spotlightColor: HexColor? = nil
+    ) -> CIImage {
         let glowSpec = patternSpotlightSpec(for: preset, spotlightColor: spotlightColor)
         let background = CIImage(color: glowSpec.baseColor).cropped(to: canvasRect)
         let shortEdge = max(min(canvasRect.width, canvasRect.height), 2)
@@ -2070,14 +2133,17 @@ enum SharedFrameRenderer {
         scale patternScale: Double
     ) -> CGFloat {
         let shortEdge = max(min(canvasRect.width, canvasRect.height), 2)
-        let baseFraction: CGFloat = switch preset {
+        return max(shortEdge * patternSpacingFraction(for: preset) * CGFloat(patternScale), 9)
+    }
+
+    private nonisolated static func patternSpacingFraction(for preset: BackgroundPatternPreset) -> CGFloat {
+        switch preset {
         case .obsidianGrid: 0.0425
         case .engineeringWhiteGrid: 0.040
         case .midnightDots: 0.032
         case .architecturalDots: 0.030
         case .isometricMesh, .lightIsometricMesh: 0.050
         }
-        return max(shortEdge * baseFraction * CGFloat(patternScale), 9)
     }
 
     private nonisolated static func tiledPatternImage(
@@ -2110,7 +2176,7 @@ enum SharedFrameRenderer {
         }
         let colorTag = highlighted ? (spotlightColor?.hexString ?? "auto") : "base"
         let key = "\(preset.rawValue)|\(tileSize)|\(opacity)|\(highlighted)|\(colorTag)" as NSString
-        guard let tile = backgroundPatternTileCache.image(for: key, create: {
+        guard let tile = backgroundPatternImageCache.image(for: key, create: {
             makePatternTile(
                 preset: preset,
                 tileSize: tileSize,
@@ -2410,7 +2476,9 @@ enum SharedFrameRenderer {
                 scale: scene.patternScale,
                 opacity: scene.patternOpacity,
                 animated: scene.patternAnimated,
-                time: scene.patternAnimated ? time : 0,
+                perspective3D: scene.patternPerspective3D,
+                movesUp: scene.patternMovesUp,
+                time: scene.isAnimated ? time : 0,
                 spotlightColor: scene.patternSpotlightColor
             )
         case let .dynamicFlow(preset):

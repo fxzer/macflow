@@ -154,6 +154,13 @@ final class SharedRenderedPreviewNSView: NSView {
     private var ambientAnchorHostTime: CFTimeInterval?
     private var ambientAnchorOutputTime: TimeInterval = 0
     private var ambientLastRenderHostTime: CFTimeInterval = 0
+    var pausedBackgroundFramesPerSecond: Int {
+        guard let background = semanticScene?.background, case let .pattern(preset) = background.source
+        else { return PreviewAnimationCadence.ambientFramesPerSecond }
+        return PreviewAnimationCadence.patternFramesPerSecond(
+            preset: preset, movesInPerspective: background.patternPerspective3D && background.patternMovesUp
+        )
+    }
     var shouldAnimateBackgroundWhilePaused: Bool {
         usesPausedFrame
             && NSApp.isActive
@@ -387,9 +394,11 @@ final class SharedRenderedPreviewNSView: NSView {
             windowVisibilityController.updatePlaybackState()
             return
         }
-        guard link.targetTimestamp - ambientLastRenderHostTime >= (1.0 / 30.0) - 0.002 else {
-            return
-        }
+        let usesDisplayCadence = pausedBackgroundFramesPerSecond == PreviewAnimationCadence.framesPerSecond
+        let ambientInterval = 1.0 / Double(PreviewAnimationCadence.ambientFramesPerSecond)
+        // 高速环境动画直接使用已配置的显示节拍，二次计时门槛会在非整倍刷新率上跳过整帧。
+        guard usesDisplayCadence || link.targetTimestamp - ambientLastRenderHostTime >= ambientInterval - 0.002
+        else { return }
         ambientLastRenderHostTime = link.targetTimestamp
         let anchorHost = ambientAnchorHostTime ?? link.targetTimestamp
         ambientAnchorHostTime = anchorHost
@@ -398,7 +407,13 @@ final class SharedRenderedPreviewNSView: NSView {
         scene.time = effectiveTime
         renderPlan = plan
         semanticScene = scene
-        renderCurrentFrame()
+        if usesDisplayCadence {
+            currentDiagnosticFrame = frameDiagnostics?.beginFrame(
+                epoch: presentationEpochID, outputTime: effectiveTime,
+                target: link.targetTimestamp, evaluationMS: 0
+            )
+        }
+        renderCurrentFrame(presentationHostTime: usesDisplayCadence ? link.targetTimestamp : nil)
     }
 
     func update(

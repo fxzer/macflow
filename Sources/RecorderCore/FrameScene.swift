@@ -73,6 +73,8 @@ public struct FrameBackgroundScene: Equatable, Sendable {
     public var patternScale: Double
     public var patternOpacity: Double
     public var patternAnimated: Bool
+    public var patternPerspective3D: Bool
+    public var patternMovesUp: Bool
     public var patternSpotlightColor: HexColor?
     public var gradientScale: Double
     public var gradientOpacity: Double
@@ -84,6 +86,8 @@ public struct FrameBackgroundScene: Equatable, Sendable {
         patternScale: Double = CanvasStyle.defaultPatternScale,
         patternOpacity: Double = CanvasStyle.defaultPatternOpacity,
         patternAnimated: Bool = false,
+        patternPerspective3D: Bool = false,
+        patternMovesUp: Bool = false,
         patternSpotlightColor: HexColor? = nil,
         gradientScale: Double = 1.0,
         gradientOpacity: Double = 1.0,
@@ -94,6 +98,8 @@ public struct FrameBackgroundScene: Equatable, Sendable {
         self.patternScale = max(patternScale, 0.1)
         self.patternOpacity = min(max(patternOpacity, 0), 1)
         self.patternAnimated = patternAnimated
+        self.patternPerspective3D = patternPerspective3D
+        self.patternMovesUp = patternMovesUp
         self.patternSpotlightColor = patternSpotlightColor
         self.gradientScale = max(gradientScale, 0.1)
         self.gradientOpacity = min(max(gradientOpacity, 0), 1)
@@ -102,7 +108,7 @@ public struct FrameBackgroundScene: Equatable, Sendable {
 
     public var isAnimated: Bool {
         switch source {
-        case .pattern: patternAnimated
+        case .pattern: patternAnimated || (patternPerspective3D && patternMovesUp)
         case .dynamicFlow: gradientAnimated
         case .none, .projectImage, .systemImage, .projectVideo, .systemVideo: false
         }
@@ -873,6 +879,8 @@ public enum FrameSceneEvaluator {
                 patternScale: project.canvas.patternScale,
                 patternOpacity: project.canvas.patternOpacity,
                 patternAnimated: project.canvas.patternAnimated,
+                patternPerspective3D: project.canvas.patternPerspective3D,
+                patternMovesUp: project.canvas.patternMovesUp,
                 patternSpotlightColor: project.canvas.patternSpotlightColor,
                 gradientScale: project.canvas.gradientScale,
                 gradientOpacity: project.canvas.gradientOpacity,
