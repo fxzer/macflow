@@ -32,6 +32,8 @@ struct EditorBarSlider: View {
     @State private var liveDragFraction: Double?
     @State private var grabbedInsideBar = false
     @State private var dragSession = EditorDragFrameSession()
+    @State private var isStepInteractionActive = false
+    @State private var stepCommitTask: Task<Void, Never>?
     @State private var draft = ""
     @State private var draftIsValid = true
     @FocusState private var isFocused: Bool
@@ -128,6 +130,7 @@ struct EditorBarSlider: View {
                             }
                         },
                         onDragBegin: { start in
+                            finishStepInteraction()
                             isDragging = true
                             liveDragFraction = fraction
                             lastDragLocationX = start.x
@@ -159,6 +162,7 @@ struct EditorBarSlider: View {
                         onDragEnd: { endDrag() },
                         onSingleClick: { location in
                             guard isEnabled, !isTextEditing else { return }
+                            finishStepInteraction()
                             onBegin()
                             changeValue(to: Double((location.x - inset - minimumBar) / travel))
                             EditorConsoleHUD.shared.release()
@@ -220,6 +224,7 @@ struct EditorBarSlider: View {
         }
         .accessibilityAction(named: Text(appLocalized("输入精确数值"))) { beginEditing() }
         .onDisappear {
+            finishStepInteraction()
             if isTextEditing { finishEditing(commit: false) }
             cancelDrag()
         }
@@ -227,16 +232,33 @@ struct EditorBarSlider: View {
 
     private func step(_ direction: Double, coarse: Bool) {
         guard isEnabled, !isTextEditing else { return }
-        onBegin()
+        if !isStepInteractionActive {
+            isStepInteractionActive = true
+            onBegin()
+        }
         let next = scale.value(min(max(fraction + direction * (coarse ? 0.1 : 0.02), 0), 1), in: range)
         onChange(next)
         EditorConsoleHUD.shared.show(title: title, text: format.text(for: next))
+        stepCommitTask?.cancel()
+        stepCommitTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled else { return }
+            finishStepInteraction()
+        }
+    }
+
+    private func finishStepInteraction() {
+        stepCommitTask?.cancel()
+        stepCommitTask = nil
+        guard isStepInteractionActive else { return }
+        isStepInteractionActive = false
         EditorConsoleHUD.shared.release()
         onEnd()
     }
 
     private func beginEditing() {
         guard isEnabled, !isTextEditing else { return }
+        finishStepInteraction()
         isFocused = false
         draft = edit.draftText
         draftIsValid = true

@@ -12,7 +12,8 @@ final class RecorderStatusPresentation: NSObject, NSMenuItemValidation {
         self.item = item
         self.model = model
         super.init()
-        guard item != nil else { return }
+        guard let item else { return }
+        item.button?.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         Publishers.MergeMany([
             model.$phase.map { _ in () }.eraseToAnyPublisher(),
             model.$isRecordingPaused.map { _ in () }.eraseToAnyPublisher(),
@@ -134,16 +135,27 @@ final class RecorderStatusPresentation: NSObject, NSMenuItemValidation {
             icon = .app
             state = appLocalized("待机")
         }
-        button.image = icon.image
-        button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
-        button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        button.title = title.isEmpty ? "" : " " + title
-        item.length = title.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
-        button.toolTip = "\(AppIdentity.displayName) · \(state) \(title)"
-        button.setAccessibilityLabel(button.toolTip)
-        button.setAccessibilityIdentifier("recorder.status.\(model.phase == .recording ? (model.isRecordingPaused ? "paused" : "recording") : "idle")")
+        let nextImage = icon.image
+        let nextImagePosition: NSControl.ImagePosition = title.isEmpty ? .imageOnly : .imageLeading
+        let nextTitle = title.isEmpty ? "" : " " + title
+        let nextLength: CGFloat = title.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
+        let nextTooltip = "\(AppIdentity.displayName) · \(state) \(title)"
+        let nextIdentifier = "recorder.status.\(model.phase == .recording ? (model.isRecordingPaused ? "paused" : "recording") : "idle")"
+
+        if button.image !== nextImage { button.image = nextImage }
+        if button.imagePosition != nextImagePosition { button.imagePosition = nextImagePosition }
+        if button.title != nextTitle { button.title = nextTitle }
+        if item.length != nextLength { item.length = nextLength }
+        if button.toolTip != nextTooltip {
+            button.toolTip = nextTooltip
+            button.setAccessibilityLabel(nextTooltip)
+        }
+        if button.accessibilityIdentifier() != nextIdentifier {
+            button.setAccessibilityIdentifier(nextIdentifier)
+        }
         for menuItem in item.menu?.items ?? [] where menuItem.target === self {
-            menuItem.isEnabled = validateMenuItem(menuItem)
+            let enabled = validateMenuItem(menuItem)
+            if menuItem.isEnabled != enabled { menuItem.isEnabled = enabled }
         }
     }
 
