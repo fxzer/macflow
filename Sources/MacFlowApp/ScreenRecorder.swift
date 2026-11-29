@@ -753,8 +753,10 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
             return
         }
         guard let captureOutput else { return }
-        await nativeSystemAudioOutput?.setPaused(true)
-        await captureOutput.setPaused(true)
+        let hostTime = CMClockGetTime(CMClockGetHostTimeClock())
+        async let screenPause: Void = captureOutput.setPaused(true, atHostTime: hostTime)
+        await nativeSystemAudioOutput?.setPaused(true, atHostTime: hostTime)
+        await screenPause
         guard runSafety.activeRunID == runID else { return }
         isPaused = true
     }
@@ -787,8 +789,10 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
             return
         }
         guard let captureOutput else { return }
-        await captureOutput.setPaused(false)
-        await nativeSystemAudioOutput?.setPaused(false)
+        let hostTime = CMClockGetTime(CMClockGetHostTimeClock())
+        async let screenPause: Void = captureOutput.setPaused(false, atHostTime: hostTime)
+        await nativeSystemAudioOutput?.setPaused(false, atHostTime: hostTime)
+        await screenPause
         guard runSafety.activeRunID == runID else { return }
         isPaused = false
     }

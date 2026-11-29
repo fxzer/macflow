@@ -499,6 +499,7 @@ final class NativeSystemAudioCaptureOutput: NSObject, SCStreamOutput, @unchecked
     private var hasStartedSession = false
     private var isFinishing = false
     private var isPaused = false
+    private var sharedPauseClock: CapturePauseClock?
     private var isAwaitingResumeSample = false
     private var expectedResumeRawTime: CMTime?
     private var accumulatedPauseDuration: CMTime = .zero
@@ -576,6 +577,7 @@ final class NativeSystemAudioCaptureOutput: NSObject, SCStreamOutput, @unchecked
             return
         }
 
+        guard sharedPauseClock?.accepts(rawTime) != false else { return }
         let rawSeconds = rawTime.seconds
         if let lastDiagnosticRawTime, !skipsNextDiagnosticSampleInterval {
             maximumDiagnosticSampleInterval = max(
@@ -609,11 +611,12 @@ final class NativeSystemAudioCaptureOutput: NSObject, SCStreamOutput, @unchecked
             isAwaitingResumeSample = false
         }
 
-        let firstRawTime = firstRawPresentationTime ?? rawTime
+        let removedDuration = sharedPauseClock?.removedDuration ?? accumulatedPauseDuration
+        let firstRawTime = firstRawPresentationTime ?? (rawTime - removedDuration)
         firstRawPresentationTime = firstRawTime
         guard let adjusted = SampleBufferTimeRetimer.retimed(
             sampleBuffer,
-            subtracting: firstRawTime + accumulatedPauseDuration
+            subtracting: firstRawTime + removedDuration
         ) else {
             otherDrops += 1
             return
@@ -661,12 +664,17 @@ final class NativeSystemAudioCaptureOutput: NSObject, SCStreamOutput, @unchecked
         appendedSampleBufferCount += 1
     }
 
-    func setPaused(_ paused: Bool) async {
+    func setPaused(_ paused: Bool, atHostTime hostTime: CMTime? = nil) async {
         await withCheckedContinuation { continuation in
             writerQueue.async { [self] in
                 guard !isFinishing, isPaused != paused else {
                     continuation.resume()
                     return
+                }
+                if let hostTime {
+                    var clock = sharedPauseClock ?? CapturePauseClock()
+                    clock.setPaused(paused, at: hostTime)
+                    sharedPauseClock = clock
                 }
                 if paused {
                     isPaused = true
@@ -676,7 +684,7 @@ final class NativeSystemAudioCaptureOutput: NSObject, SCStreamOutput, @unchecked
                     }
                 } else {
                     isPaused = false
-                    isAwaitingResumeSample = expectedResumeRawTime != nil
+                    isAwaitingResumeSample = sharedPauseClock == nil && expectedResumeRawTime != nil
                 }
                 continuation.resume()
             }
@@ -761,7 +769,7 @@ final class NativeSystemAudioCaptureOutput: NSObject, SCStreamOutput, @unchecked
             elapsed = max(
                 lastDiagnosticRawTime
                     - firstDiagnosticRawTime
-                    - accumulatedPauseDuration.seconds,
+                    - (sharedPauseClock?.removedDuration ?? accumulatedPauseDuration).seconds,
                 0
             )
         } else {

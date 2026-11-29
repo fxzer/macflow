@@ -178,7 +178,6 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
     private var skipsNextAudioDiagnosticInterval = false
     private var firstReceivedVideoTime: CMTime?
     private var lastReceivedVideoTime: CMTime?
-    private var lastRawVideoTime: CMTime?
     private var lastAudioPresentationTime: CMTime?
     /// First accepted audio sample's format. System audio routing changes
     /// (an app starts/stops playback, sample rate changes) can switch SCK's
@@ -203,9 +202,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
     private var recentFrameIntervals: [TimeInterval] = []
 #endif
     private var isPaused = false
-    private var isAwaitingResumeVideo = false
-    private var pauseStartRawVideoTime: CMTime?
-    private var accumulatedPauseDuration: CMTime = .zero
+    private var pauseClock = CapturePauseClock()
     /// SCK delivers absolute host-time PTS (~9 days of uptime, e.g. 816764s).
     /// AVAssetWriter's fragment writer misbehaves under such huge timestamps
     /// (encoder-side -16341, triggered exactly when SCK's PTS jitters on app
@@ -223,7 +220,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
 
     // Called only when the recording epoch changes, not on every video frame.
     private func publishMarkerTimeOffset() {
-        let offset = sessionStartRawTime.map { ($0 + accumulatedPauseDuration).seconds }
+        let offset = sessionStartRawTime.map { ($0 + pauseClock.removedDuration).seconds }
         markerTimeOffset.withLock { $0 = offset?.isFinite == true ? offset : nil }
     }
     private var terminalError: (any Error)?
@@ -354,25 +351,8 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
             return
         }
         let deliveredWallTimeCandidate = firstFrameWallTime == nil ? receivedAt : nil
-        let rawPresentationTime = sampleBuffer.presentationTimeStamp
-        lastRawVideoTime = rawPresentationTime
-        guard !isPaused else { return }
+        guard pauseClock.accepts(sampleBuffer.presentationTimeStamp) else { return }
 
-        if isAwaitingResumeVideo, let pauseStartRawVideoTime {
-            let expectedNextFrame = CMTime(
-                value: 1,
-                timescale: CMTimeScale(targetFrameRate.rawValue)
-            )
-            let interruption = rawPresentationTime - pauseStartRawVideoTime - expectedNextFrame
-            if interruption.isValid, interruption > .zero {
-                accumulatedPauseDuration = accumulatedPauseDuration + interruption
-            }
-            self.pauseStartRawVideoTime = nil
-            isAwaitingResumeVideo = false
-            publishMarkerTimeOffset()
-        }
-
-        guard !isAwaitingResumeVideo else { return }
         // 首帧归一化 + 暂停补偿合并为单一偏移：所有帧 PTS 从 0 开始，
         // 避免巨大 host-time PTS 触发 AVAssetWriter fragment 写入 bug。
         let sessionStart = sessionStartRawTime ?? sampleBuffer.presentationTimeStamp
@@ -380,7 +360,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
             sessionStartRawTime = sessionStart
             publishMarkerTimeOffset()
         }
-        let totalOffset = accumulatedPauseDuration + sessionStart
+        let totalOffset = pauseClock.removedDuration + sessionStart
         guard let retimedBuffer = SampleBufferTimeRetimer.retimed(
             sampleBuffer,
             subtracting: totalOffset
@@ -495,6 +475,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
         guard !isPaused,
               hasStartedSession,
               let audioInput else { return }
+        guard pauseClock.accepts(sampleBuffer.presentationTimeStamp) else { return }
         receivedAudioSampleBufferCount += 1
         guard CMSampleBufferDataIsReady(sampleBuffer) else {
             audioOtherDrops += 1
@@ -520,25 +501,6 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
         if expectedAudioFormatDescription == nil {
             expectedAudioFormatDescription = sampleFormat
         }
-        if isAwaitingResumeVideo, let pauseStartRawVideoTime {
-            // 视频侧仍停留在暂停前的最后一帧（静止桌面不会产生 complete 帧）。
-            // 用恢复后首个音频样本的 PTS 测量暂停时长，让系统声音在视频帧恢复前
-            // 就能继续写入，而不是被无限期丢弃。pauseStartRawVideoTime 被清 nil 后，
-            // 视频侧首个 complete 帧到达时不会重复累加。
-            let expectedNextFrame = CMTime(
-                value: 1,
-                timescale: CMTimeScale(targetFrameRate.rawValue)
-            )
-            let interruption = sampleBuffer.presentationTimeStamp
-                - pauseStartRawVideoTime
-                - expectedNextFrame
-            if interruption.isValid, interruption > .zero {
-                accumulatedPauseDuration = accumulatedPauseDuration + interruption
-            }
-            self.pauseStartRawVideoTime = nil
-            isAwaitingResumeVideo = false
-            publishMarkerTimeOffset()
-        }
         // 与视频共享同一归一化基准（首帧相对时间，避免巨大 host-time PTS）。
         let rawAudioTime = sampleBuffer.presentationTimeStamp.seconds
         if rawAudioTime.isFinite {
@@ -560,7 +522,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
         guard let sessionStartRawTime,
               let adjustedBuffer = SampleBufferTimeRetimer.retimed(
                   sampleBuffer,
-                  subtracting: accumulatedPauseDuration + sessionStartRawTime
+                  subtracting: pauseClock.removedDuration + sessionStartRawTime
               )
         else {
             droppedAudioSampleCount += 1
@@ -657,7 +619,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
         ))
     }
 
-    func setPaused(_ paused: Bool) async {
+    func setPaused(_ paused: Bool, atHostTime hostTime: CMTime) async {
         let requestedAt = Date()
         await withCheckedContinuation { continuation in
             writerQueue.async { [self] in
@@ -665,17 +627,15 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
                     continuation.resume()
                     return
                 }
+                pauseClock.setPaused(paused, at: hostTime)
+                isPaused = paused
                 if paused {
-                    isPaused = true
                     markerTimeOffset.withLock { $0 = nil }
                     // A deliberate pause is not a system-audio delivery stall.
                     skipsNextAudioDiagnosticInterval = true
-                    pauseStartRawVideoTime = lastRawVideoTime
                     pauseStartWallTime = requestedAt
                 } else {
-                    isPaused = false
-                    isAwaitingResumeVideo = pauseStartRawVideoTime != nil
-                    if !isAwaitingResumeVideo { publishMarkerTimeOffset() }
+                    publishMarkerTimeOffset()
                     if let pauseStartWallTime {
                         accumulatedPausedWallDuration += max(
                             requestedAt.timeIntervalSince(pauseStartWallTime),
@@ -784,7 +744,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
                     elapsed = max(
                         lastDiagnosticAudioPresentationTime
                             - firstAudioPresentationTime
-                            - accumulatedPauseDuration.seconds,
+                            - pauseClock.removedDuration.seconds,
                         0
                     )
                 } else {
