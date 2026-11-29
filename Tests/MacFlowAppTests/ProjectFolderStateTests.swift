@@ -66,4 +66,39 @@ final class ProjectFolderStateTests: XCTestCase {
             XCTAssertNil(UserDefaults(suiteName: "cn.laogou.macflow")?.object(forKey: ProjectStore.projectsFolderDefaultsKey))
         }
     }
+
+    func testProjectAndExportFoldersRejectParentChildOverlapAndAllowSiblings() async throws {
+        let standardDefaults = UserDefaults.standard
+        let previousExport = standardDefaults.string(forKey: AppPreferences.exportDirectoryKey)
+        try await withFolderPreferences { root in
+            defer {
+                if let previousExport {
+                    standardDefaults.set(previousExport, forKey: AppPreferences.exportDirectoryKey)
+                } else {
+                    standardDefaults.removeObject(forKey: AppPreferences.exportDirectoryKey)
+                }
+            }
+
+            let parent = root.appendingPathComponent("MacFlowRoot", isDirectory: true)
+            let childProjects = parent.appendingPathComponent("项目", isDirectory: true)
+            let siblingExports = parent.appendingPathComponent("导出", isDirectory: true)
+            try FileManager.default.createDirectory(at: childProjects, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: siblingExports, withIntermediateDirectories: true)
+
+            try ProjectStore.setSavedProjectsFolder(childProjects)
+            try AppPreferences.setExportDirectory(siblingExports)
+            XCTAssertFalse(AppPreferences.directoriesOverlap(childProjects, siblingExports))
+
+            XCTAssertThrowsError(try ProjectStore.setSavedProjectsFolder(parent)) { error in
+                guard case ProjectFolderError.overlapsExportDirectory = error else {
+                    return XCTFail("Unexpected error: \(error)")
+                }
+            }
+            XCTAssertThrowsError(try AppPreferences.setExportDirectory(childProjects)) { error in
+                guard case AppPreferences.ExportDirectoryError.overlapsProjectDirectory = error else {
+                    return XCTFail("Unexpected error: \(error)")
+                }
+            }
+        }
+    }
 }

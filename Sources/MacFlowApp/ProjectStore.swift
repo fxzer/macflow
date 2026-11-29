@@ -663,6 +663,9 @@ enum ProjectStore {
 
     static func setSavedProjectsFolder(_ url: URL) throws {
         let folder = url.standardizedFileURL
+        if AppPreferences.directoriesOverlap(folder, AppPreferences.exportDirectoryURL) {
+            throw ProjectFolderError.overlapsExportDirectory(AppPreferences.exportDirectoryURL)
+        }
         try FileManager.default.createDirectory(
             at: folder,
             withIntermediateDirectories: true

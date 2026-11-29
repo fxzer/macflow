@@ -6,10 +6,20 @@ extension Notification.Name {
 
 enum ProjectFolderError: LocalizedError {
     case unavailable(URL)
+    case overlapsExportDirectory(URL)
+
     var errorDescription: String? {
         switch self {
         case .unavailable(let url):
-            "保存目录不可用：\(url.path)。请重新连接磁盘或选择项目保存位置。"
+            return String(
+                format: appLocalized("保存目录不可用：%@。请重新连接磁盘或选择项目保存位置。"),
+                url.path
+            )
+        case .overlapsExportDirectory(let exportFolder):
+            return String(
+                format: appLocalized("项目目录不能与导出目录重叠，请选择独立文件夹（当前导出目录：%@）。"),
+                exportFolder.path
+            )
         }
     }
 }

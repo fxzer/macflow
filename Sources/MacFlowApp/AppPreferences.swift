@@ -385,13 +385,43 @@ enum AppPreferences {
         return decoded
     }
 
+    enum ExportDirectoryError: LocalizedError {
+        case overlapsProjectDirectory(URL)
+
+        var errorDescription: String? {
+            switch self {
+            case let .overlapsProjectDirectory(projectFolder):
+                return String(
+                    format: appLocalized("导出目录不能与项目目录重叠，请选择独立文件夹（当前项目目录：%@）。"),
+                    projectFolder.path
+                )
+            }
+        }
+    }
+
+    /// 工程包目录与成品导出目录不能相同或互为父子目录，防止清理工程或浏览成品时混淆。
+    static func directoriesOverlap(_ lhs: URL, _ rhs: URL) -> Bool {
+        let left = lhs.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        let right = rhs.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        guard !left.isEmpty, !right.isEmpty else { return false }
+        let count = min(left.count, right.count)
+        return Array(left.prefix(count)) == Array(right.prefix(count))
+    }
+
     static func setExportDirectory(_ url: URL) throws {
         let folder = url.standardizedFileURL
+        if directoriesOverlap(folder, ProjectStore.savedProjectsFolder) {
+            throw ExportDirectoryError.overlapsProjectDirectory(ProjectStore.savedProjectsFolder)
+        }
         try FileManager.default.createDirectory(
             at: folder,
             withIntermediateDirectories: true
         )
         rememberExportDirectory(folder)
+    }
+
+    static func resetExportDirectory() {
+        UserDefaults.standard.removeObject(forKey: exportDirectoryKey)
     }
 
     static func playExportCompletionSound() {

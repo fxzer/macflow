@@ -24,6 +24,7 @@ struct SettingsGeneralPage: View {
     let fileLocationError: String?
     let chooseProjectsFolder: () -> Void
     let chooseExportFolder: () -> Void
+    let separateOverlappingFolders: () -> Void
     @Binding var soundEnabled: Bool
     let isPlayingSound: Bool
     let playSound: () -> Void
@@ -87,6 +88,7 @@ struct SettingsGeneralPage: View {
                 SettingsFolderRow(
                     kind: .project,
                     title: "项目目录",
+                    subtitle: "工程源文件包，在录制历史中继续剪辑",
                     url: projectsFolder,
                     change: chooseProjectsFolder
                 )
@@ -96,6 +98,7 @@ struct SettingsGeneralPage: View {
                 SettingsFolderRow(
                     kind: .export,
                     title: "导出目录",
+                    subtitle: "导出的 MP4 与音频成品文件",
                     url: exportFolder,
                     change: chooseExportFolder
                 )
@@ -103,6 +106,20 @@ struct SettingsGeneralPage: View {
                 SettingsDivider()
 
                 SettingsRecordingNamingRow()
+            }
+
+            if AppPreferences.directoriesOverlap(projectsFolder, exportFolder) {
+                HStack(spacing: 8) {
+                    Text(appLocalized("当前项目目录与导出目录存在包含关系，建议分开存放以避免混淆。"))
+                        .font(EditorTypography.helper)
+                        .foregroundStyle(SettingsTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 6)
+                    Button(appLocalized("恢复推荐分离目录"), action: separateOverlappingFolders)
+                        .buttonStyle(SettingsPillButtonStyle(compact: true))
+                }
+                .padding(.horizontal, 6)
+                .padding(.top, 6)
             }
 
             if let fileLocationError {
@@ -243,6 +260,7 @@ private struct SettingsRecordingNamingRow: View {
 private struct SettingsFolderRow: View {
     let kind: SettingsFolderArtwork.Kind
     let title: String
+    let subtitle: String
     let url: URL
     let change: () -> Void
     @State private var hovered = false
@@ -267,9 +285,15 @@ private struct SettingsFolderRow: View {
                         .scaleEffect(0.84)
                         .frame(width: 36, height: 30)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(appLocalized(title))
-                            .font(.appUI(size: 13, weight: .semibold))
-                            .foregroundStyle(SettingsTheme.textPrimary)
+                        HStack(spacing: 6) {
+                            Text(appLocalized(title))
+                                .font(.appUI(size: 13, weight: .semibold))
+                                .foregroundStyle(SettingsTheme.textPrimary)
+                            Text(appLocalized(subtitle))
+                                .font(.appUI(size: 11))
+                                .foregroundStyle(SettingsTheme.textSecondary.opacity(0.85))
+                                .lineLimit(1)
+                        }
                         Text(compactPath)
                             .font(.appUI(size: 11.5))
                             .foregroundStyle(SettingsTheme.textSecondary)

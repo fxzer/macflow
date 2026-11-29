@@ -229,6 +229,10 @@ final class ProjectHistoryPanelController {
                 self?.hide(animated: true)
                 NSWorkspace.shared.open(folder)
             },
+            onOpenExportsFolder: { [weak self] in
+                self?.hide(animated: true)
+                RecorderRecentMenuBuilder.openExportDirectoryInFinder()
+            },
             onRecoverInterrupted: { [weak self] in
                 guard let self, let model = self.model else { return }
                 self.hide(animated: true)

@@ -110,6 +110,7 @@ struct ProjectHistoryPanelView: View {
     let onClose: () -> Void
     let onOpenProject: (URL) -> Void
     let onOpenProjectsFolder: () -> Void
+    let onOpenExportsFolder: () -> Void
     let onRecoverInterrupted: () -> Void
     let onStartNewRecording: () -> Void
     let onCommitRename: (ProjectHistoryItem, String) -> Void
@@ -221,6 +222,13 @@ struct ProjectHistoryPanelView: View {
                 symbol: "folder",
                 identifier: "project.history.open-folder",
                 action: onOpenProjectsFolder
+            )
+
+            headerActionButton(
+                title: "成品文件夹",
+                symbol: "folder.badge.gearshape",
+                identifier: "project.history.open-exports",
+                action: onOpenExportsFolder
             )
 
             searchField

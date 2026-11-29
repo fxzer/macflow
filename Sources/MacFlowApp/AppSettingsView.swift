@@ -238,6 +238,7 @@ struct AppSettingsView: View {
                 fileLocationError: fileLocationError,
                 chooseProjectsFolder: chooseProjectsFolder,
                 chooseExportFolder: chooseExportFolder,
+                separateOverlappingFolders: separateOverlappingFolders,
                 soundEnabled: $exportCompletionSoundEnabled,
                 isPlayingSound: isPlayingSoundPreview,
                 playSound: playSampleSound
@@ -378,6 +379,14 @@ struct AppSettingsView: View {
         } catch {
             fileLocationError = String(format: appLocalized("无法设置导出位置：%@"), error.localizedDescription)
         }
+    }
+
+    private func separateOverlappingFolders() {
+        ProjectStore.resetSavedProjectsFolder()
+        AppPreferences.resetExportDirectory()
+        projectsFolder = ProjectStore.savedProjectsFolder
+        exportFolder = AppPreferences.exportDirectoryURL
+        fileLocationError = nil
     }
 
     private func chooseDirectory(title: String, initialURL: URL) -> URL? {
