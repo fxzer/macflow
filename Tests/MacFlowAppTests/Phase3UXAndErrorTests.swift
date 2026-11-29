@@ -223,10 +223,16 @@ final class Phase3UXAndErrorTests: XCTestCase {
         XCTAssertFalse(view.hasValidSelection)
         XCTAssertNil(view.selectionRect)
 
-        // Window reuse after retirement must re-enable restoreLastButton and restore clickability.
+        // Window reuse after retirement must re-enable restoreLastButton and escapeCancelButton.
+        let escapeCancelButton = try XCTUnwrap(
+            view.escapeHintCard.subviews.compactMap { $0 as? AreaEscapeCancelButton }.first
+        )
         view.prepareForRetirement()
         XCTAssertFalse(restoreButton.isEnabled)
+        XCTAssertFalse(escapeCancelButton.isEnabled)
         view.resetForReuse(frame: view.bounds)
+        var didCancel = false
+        view.onComplete = { rect in if rect == nil { didCancel = true } }
         view.onRestoreRememberedSelection = { didRestore = true }
         view.setRememberedAreaHint(
             normalizedRectOnThisDisplay: remembered,
@@ -234,11 +240,19 @@ final class Phase3UXAndErrorTests: XCTestCase {
         )
         view.layoutSubtreeIfNeeded()
         XCTAssertTrue(restoreButton.isEnabled)
+        XCTAssertTrue(escapeCancelButton.isEnabled)
         let restorePointInSelf = restoreButton.convert(
             CGPoint(x: restoreButton.bounds.midX, y: restoreButton.bounds.midY),
             to: view
         )
         XCTAssertTrue(view.hitTest(restorePointInSelf) === restoreButton)
+        let cancelPointInSelf = escapeCancelButton.convert(
+            CGPoint(x: escapeCancelButton.bounds.midX, y: escapeCancelButton.bounds.midY),
+            to: view
+        )
+        XCTAssertTrue(view.hitTest(cancelPointInSelf) === escapeCancelButton)
+        escapeCancelButton.performClick(nil)
+        XCTAssertTrue(didCancel)
     }
 
     func testSpotlightCancelButtonRoutesClickInWindowOverlay() throws {
