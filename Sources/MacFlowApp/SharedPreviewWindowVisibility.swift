@@ -114,6 +114,7 @@ final class SharedPreviewWindowVisibilityController: NSObject {
             resumePreviewPresentationForForegroundWindow(
                 acceptsExplicitForegroundSignal: true
             )
+            updatePlaybackState()
             return
         }
         if notification.name == NSWindow.didExposeNotification {
@@ -160,7 +161,6 @@ final class SharedPreviewWindowVisibilityController: NSObject {
         guard isSuspended,
               let view,
               let window = view.window,
-              NSApp.isActive,
               !NSApp.isHidden,
               window.isVisible,
               !window.isMiniaturized,
@@ -180,7 +180,7 @@ final class SharedPreviewWindowVisibilityController: NSObject {
             hasWindow: window != nil,
             isMiniaturized: window?.isMiniaturized ?? false,
             isVisible: window?.occlusionState.contains(.visible) ?? false,
-            isApplicationActive: NSApp.isActive && !NSApp.isHidden
+            isApplicationHidden: NSApp.isHidden
         )
         guard force || shouldSuspend != isSuspended else {
             updatePlaybackState()

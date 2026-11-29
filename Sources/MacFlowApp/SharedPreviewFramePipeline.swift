@@ -414,13 +414,17 @@ enum PreviewCameraFrameContinuityPolicy {
 }
 
 enum PreviewPresentationVisibilityPolicy {
+    /// Suspend and cover the Metal preview layer only when the window itself
+    /// is hidden, minimized, or completely occluded. When another app takes
+    /// focus while this window remains visible on screen, playback stops but
+    /// the last rendered frame stays crisp and uncovered for reference viewing.
     static func shouldSuspend(
         hasWindow: Bool,
         isMiniaturized: Bool,
         isVisible: Bool,
-        isApplicationActive: Bool = true
+        isApplicationHidden: Bool = false
     ) -> Bool {
-        !hasWindow || isMiniaturized || !isVisible || !isApplicationActive
+        !hasWindow || isMiniaturized || !isVisible || isApplicationHidden
     }
 }
 

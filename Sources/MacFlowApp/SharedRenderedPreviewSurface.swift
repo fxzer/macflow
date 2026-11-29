@@ -156,6 +156,8 @@ final class SharedRenderedPreviewNSView: NSView {
     private var ambientLastRenderHostTime: CFTimeInterval = 0
     var shouldAnimateBackgroundWhilePaused: Bool {
         usesPausedFrame
+            && NSApp.isActive
+            && !NSApp.isHidden
             && playbackController?.isPlaying != true
             && semanticScene?.background.isAnimated == true
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion

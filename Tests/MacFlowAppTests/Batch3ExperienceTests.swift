@@ -146,4 +146,22 @@ final class Batch3ExperienceTests: XCTestCase {
             for term in obsolete { XCTAssertFalse(source.contains(term), "\(file.lastPathComponent): \(term)") }
         }
     }
+
+    func testPreviewVisibilityPolicySuspendsOnlyWhenHiddenMiniaturizedOrOccluded() {
+        XCTAssertFalse(PreviewPresentationVisibilityPolicy.shouldSuspend(
+            hasWindow: true, isMiniaturized: false, isVisible: true, isApplicationHidden: false
+        ))
+        XCTAssertTrue(PreviewPresentationVisibilityPolicy.shouldSuspend(
+            hasWindow: false, isMiniaturized: false, isVisible: true, isApplicationHidden: false
+        ))
+        XCTAssertTrue(PreviewPresentationVisibilityPolicy.shouldSuspend(
+            hasWindow: true, isMiniaturized: true, isVisible: true, isApplicationHidden: false
+        ))
+        XCTAssertTrue(PreviewPresentationVisibilityPolicy.shouldSuspend(
+            hasWindow: true, isMiniaturized: false, isVisible: false, isApplicationHidden: false
+        ))
+        XCTAssertTrue(PreviewPresentationVisibilityPolicy.shouldSuspend(
+            hasWindow: true, isMiniaturized: false, isVisible: true, isApplicationHidden: true
+        ))
+    }
 }
