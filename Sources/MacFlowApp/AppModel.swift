@@ -153,6 +153,7 @@ final class AppModel: ObservableObject {
     @Published var microphoneRecordingURL: URL?
     @Published var pointerEvents: [PointerEventRecord] = []
     @Published var recentProjects: [URL] = []
+    @Published var recentProjectSummaries: [RecentProjectSummary] = []
     @Published var latestRecentProjectSummary: RecentProjectSummary?
     @Published var recoverableProjects: [URL] = []
     @Published var availableCameras: [CaptureDeviceInfo] = []

@@ -1353,41 +1353,16 @@ enum ProjectStore {
         }
     }
 
-    /// The Dock's file-icon section is owned by macOS, independently from the
-    /// app's own project catalog. Rebuild that list from valid project packages
-    /// so deleted paths, old test packages and rename aliases cannot survive as
-    /// stale or duplicate Dock entries. `noteNewRecentDocumentURL` promotes each
-    /// URL to the front, so publish oldest first and the newest one last.
+    /// AppKit's `applicationDockMenu` now owns MacFlow's clean recent-project
+    /// list (3 inline items + "More Projects" submenu without `.macflowproject`
+    /// suffixes). Clear any legacy LaunchServices recent documents so macOS
+    /// does not prepend raw `.macflowproject` rows above the custom Dock menu.
     @MainActor
     @discardableResult
     static func synchronizeSystemRecentProjects(limit: Int = 20) -> Bool {
-        let validProjects = recentProjectURLs(limit: limit)
-        let controller = NSDocumentController.shared
-        // `NSDocumentController` may expose fewer Dock recent-document slots
-        // than MacFlow keeps in its own project history (five on current macOS).
-        // Compare and publish only that visible prefix; otherwise the capped
-        // result is mistaken for a failed rebuild and the fallback republishes
-        // the list in the opposite order, leaving the oldest projects visible.
-        let publishedProjects = Array(validProjects.prefix(controller.maximumRecentDocumentCount))
+        _ = limit
         systemRecentProjectsSynchronizationToken &+= 1
-        let requestedSynchronization = systemRecentProjectsSynchronizationToken
-
-        // `clearRecentDocuments` persists through LaunchServices rather than
-        // completing synchronously. Publishing the newest project in the same
-        // run-loop turn races that clear; field evidence showed exactly the
-        // first URL missing from the resulting sfl4 while the following four
-        // survived. Split clearing and publication into two phases. The token
-        // prevents an older delayed phase from overwriting a newer recency
-        // event.
-        controller.clearRecentDocuments(nil)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            guard systemRecentProjectsSynchronizationToken == requestedSynchronization else {
-                return
-            }
-            for projectURL in publishedProjects.reversed() {
-                controller.noteNewRecentDocumentURL(projectURL)
-            }
-        }
+        NSDocumentController.shared.clearRecentDocuments(nil)
         return true
     }
 

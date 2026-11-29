@@ -46,8 +46,7 @@ final class RecorderStatusMenuController: NSObject, NSMenuDelegate {
     private let onQuit: (NSMenuItem) -> Void
     private var statusItem: NSStatusItem?
     private var statusPresentation: RecorderStatusPresentation?
-    private var cachedRecentSummary: RecentProjectSummary?
-    private weak var openLastMenuItem: NSMenuItem?
+    private var cachedRecentSummaries: [RecentProjectSummary] = []
     private var summaryRefreshGeneration: UInt64 = 0
     private var summaryRefreshTask: Task<Void, Never>?
 
@@ -91,7 +90,7 @@ final class RecorderStatusMenuController: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === statusItem?.menu else { return }
         rebuildMenu(menu)
-        refreshRecentSummaryInBackground()
+        refreshRecentSummariesInBackground()
     }
 
     private func installStatusItem() {
@@ -121,21 +120,23 @@ final class RecorderStatusMenuController: NSObject, NSMenuDelegate {
 
     func rebuildMenu(_ menu: NSMenu) {
         menu.removeAllItems()
-        openLastMenuItem = nil
         let shortcut = Self.menuKeyEquivalent(for: AppPreferences.recordingHotKeyShortcut)
         let addedLiveControls = statusPresentation?.appendRecordingControls(
             to: menu,
             shortcut: shortcut
         ) ?? false
 
-        let recentSummary = resolvedInMemoryRecentSummary()
+        let recentEntries = RecorderRecentMenuBuilder.resolvedEntries(
+            model: model,
+            cachedSummaries: cachedRecentSummaries
+        )
         let phase = model?.phase ?? .setup
         let policy = RecorderStatusMenuPolicy(
             phase: phase,
             hasActiveEditor: WindowCoordinator.activeEditorModel != nil,
             isManualGuideActive: WindowCoordinator.isManualGuideActive,
             showsPermissionGate: model?.showsRequiredPermissionGate == true,
-            hasRecentProject: recentSummary != nil || !(model?.recentProjects.isEmpty ?? true)
+            hasRecentProject: !recentEntries.isEmpty
         )
 
         // 1. 录制主入口与分模式直达（录制/准备阶段顶部已由 statusPresentation 提供，避免重复）
@@ -188,7 +189,7 @@ final class RecorderStatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(microphone)
         menu.addItem(.separator())
 
-        // 3. 录制历史与项目直达
+        // 3. 录制历史、最近项目与成品直达
         let showHistory = makeItem(
             title: appLocalized("显示录制历史…"),
             symbol: "rectangle.stack",
@@ -197,17 +198,13 @@ final class RecorderStatusMenuController: NSObject, NSMenuDelegate {
         )
         menu.addItem(showHistory)
 
-        let openLast = makeItem(
-            title: appLocalized("打开上次录制"),
-            symbol: "clock.arrow.circlepath",
-            action: #selector(openLastProject(_:)),
-            enabled: policy.canOpenLastProject
+        RecorderRecentMenuBuilder.appendRecentSection(
+            to: menu,
+            entries: recentEntries,
+            target: self,
+            openProjectAction: #selector(openRecentProjectFromStatusMenu(_:)),
+            enabled: policy.canOpenProjectHistory
         )
-        if let recentSummary {
-            openLast.toolTip = recentSummary.displayTitle
-        }
-        openLastMenuItem = openLast
-        menu.addItem(openLast)
 
         let openProject = makeItem(
             title: appLocalized("打开项目…"),
@@ -218,6 +215,14 @@ final class RecorderStatusMenuController: NSObject, NSMenuDelegate {
             enabled: policy.canOpenProjectPicker
         )
         menu.addItem(openProject)
+
+        let openExportFolder = makeItem(
+            title: appLocalized("打开成品文件夹"),
+            symbol: "folder.badge.gearshape",
+            action: #selector(openExportFolderFromStatusMenu(_:)),
+            enabled: true
+        )
+        menu.addItem(openExportFolder)
 
         if policy.showsCurrentWindowFocusItem {
             let focusWindow = makeItem(
@@ -314,42 +319,22 @@ final class RecorderStatusMenuController: NSObject, NSMenuDelegate {
         WindowCoordinator.toggleProjectHistory()
     }
 
-    @objc private func openLastProject(_ sender: NSMenuItem) {
-        guard let model else { return }
-        if let targetURL = resolvedInMemoryRecentSummary()?.url ?? model.recentProjects.first {
-            openRecentProjectURL(targetURL, on: model)
-            return
-        }
-        Task { @MainActor [weak self, weak model] in
-            guard let model else { return }
-            let fetched = await Task.detached(priority: .userInitiated) {
-                ProjectStore.recentProjectURLs(limit: 1).first
-            }.value
-            guard let targetURL = fetched ?? model.recentProjects.first else { return }
-            self?.openRecentProjectURL(targetURL, on: model)
-        }
+    @objc private func openRecentProjectFromStatusMenu(_ sender: NSMenuItem) {
+        guard let targetURL = sender.representedObject as? URL else { return }
+        RecorderRecentMenuBuilder.openRecentProject(at: targetURL, on: model)
     }
 
-    private func openRecentProjectURL(_ targetURL: URL, on model: AppModel) {
+    @objc private func openExportFolderFromStatusMenu(_ sender: NSMenuItem) {
         WindowCoordinator.hideProjectHistory(animated: false)
-        WindowCoordinator.prepareExternalProjectPresentation()
-        model.requestOpenProject(at: targetURL)
+        RecorderRecentMenuBuilder.openExportDirectoryInFinder()
     }
 
-    private func resolvedInMemoryRecentSummary() -> RecentProjectSummary? {
-        if let modelSummary = model?.latestRecentProjectSummary {
-            cachedRecentSummary = modelSummary
-            return modelSummary
-        }
-        return cachedRecentSummary
-    }
-
-    private func refreshRecentSummaryInBackground() {
+    private func refreshRecentSummariesInBackground() {
         summaryRefreshGeneration &+= 1
         let generation = summaryRefreshGeneration
         summaryRefreshTask?.cancel()
         let loader = Task.detached(priority: .utility) {
-            ProjectStore.recentProjectSummaries(limit: 1).first
+            ProjectStore.recentProjectSummaries(limit: RecorderRecentMenuBuilder.totalLimit)
         }
         summaryRefreshTask = Task { @MainActor [weak self] in
             guard let self else {
@@ -361,26 +346,20 @@ final class RecorderStatusMenuController: NSObject, NSMenuDelegate {
                     summaryRefreshTask = nil
                 }
             }
-            let summary = await withTaskCancellationHandler {
+            let summaries = await withTaskCancellationHandler {
                 await loader.value
             } onCancel: {
                 loader.cancel()
             }
             guard !Task.isCancelled,
                   summaryRefreshGeneration == generation else { return }
-            cachedRecentSummary = summary
-            model?.latestRecentProjectSummary = summary
-            guard let openLastMenuItem else { return }
-            let phase = model?.phase ?? .setup
-            let policy = RecorderStatusMenuPolicy(
-                phase: phase,
-                hasActiveEditor: WindowCoordinator.activeEditorModel != nil,
-                isManualGuideActive: WindowCoordinator.isManualGuideActive,
-                showsPermissionGate: model?.showsRequiredPermissionGate == true,
-                hasRecentProject: summary != nil || !(model?.recentProjects.isEmpty ?? true)
-            )
-            openLastMenuItem.isEnabled = policy.canOpenLastProject
-            openLastMenuItem.toolTip = summary?.displayTitle
+            let changed = summaries != cachedRecentSummaries
+            cachedRecentSummaries = summaries
+            model?.recentProjectSummaries = summaries
+            model?.latestRecentProjectSummary = summaries.first
+            if changed, let menu = statusItem?.menu {
+                rebuildMenu(menu)
+            }
         }
     }
 

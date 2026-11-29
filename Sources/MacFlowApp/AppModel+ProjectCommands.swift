@@ -395,7 +395,7 @@ extension AppModel {
 
     func closeProject(resumingLiveInputs: Bool = true) {
         guard currentSession == nil else {
-            reportProblem(.blocking(appLocalized("项目保存或关闭屏障尚未完成。")))
+            reportProblem(.blocking(appLocalized("项目正在保存或关闭中，请稍候再试。")))
             return
         }
         cancelPendingRecordingRestart()
@@ -1082,6 +1082,7 @@ extension AppModel {
             guard !Task.isCancelled,
                   projectCatalogRefreshGeneration == generation else { return }
             recentProjects = snapshot.recent
+            recentProjectSummaries = snapshot.recentSummaries
             latestRecentProjectSummary = snapshot.latestSummary
             recoverableProjects = snapshot.recoverable
         }

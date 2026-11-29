@@ -219,26 +219,56 @@ final class MacFlowApplicationDelegate: NSObject,
         statusMenuController = nil
     }
 
-    /// macOS already places NSDocumentController's recent files above this
-    /// custom section and current windows below it. Keep this menu limited to
-    /// app actions; repeating the project list here produced two competing
-    /// recent-project sections in the same Dock menu.
+    /// Dock 右键菜单只保留高频入口：新建/结束录制、打开录制历史、最近 3 个工程
+    /// （超过 3 个收进「更多项目」子菜单，去掉 `.macflowproject` 后缀）、打开成品文件夹与偏好设置；
+    /// 左键点击 Dock 图标本身会唤起窗口，不再放冗余的「显示 MacFlow」。
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu(title: AppIdentity.displayName)
-        menu.addItem(dockActionItem(
-            title: String(
-                format: appLocalized("显示%@"),
-                AppIdentity.displayName
-            ),
-            symbol: "macwindow",
-            action: #selector(showCurrentWindowFromStatusItem(_:))
-        ))
-        menu.addItem(dockActionItem(
-            title: appLocalized("打开项目…"),
-            symbol: "folder",
-            action: #selector(openProjectFromDock(_:))
-        ))
+        menu.autoenablesItems = false
+        let phase = model?.phase ?? .setup
+        let canBrowseProjects = phase == .setup || phase == .editor
+
+        let recordingTitle = appLocalized(
+            phase == .recording
+                ? "结束录制"
+                : phase == .preparing
+                    ? "取消准备录制"
+                    : "新建录制…"
+        )
+        let recordingItem = dockActionItem(
+            title: recordingTitle,
+            symbol: phase == .recording ? "stop.circle" : "record.circle",
+            action: #selector(startOrStopRecordingFromDock(_:))
+        )
+        recordingItem.isEnabled = phase == .setup || phase == .editor || phase == .recording || phase == .preparing
+        menu.addItem(recordingItem)
+
+        let historyItem = dockActionItem(
+            title: appLocalized("打开录制历史…"),
+            symbol: "rectangle.stack",
+            action: #selector(openProjectHistoryFromDock(_:))
+        )
+        historyItem.isEnabled = canBrowseProjects
+        menu.addItem(historyItem)
+
+        let entries = RecorderRecentMenuBuilder.resolvedEntries(model: model)
+        if !entries.isEmpty {
+            menu.addItem(.separator())
+            RecorderRecentMenuBuilder.appendRecentSection(
+                to: menu,
+                entries: entries,
+                target: self,
+                openProjectAction: #selector(openRecentProjectFromDock(_:)),
+                enabled: canBrowseProjects
+            )
+        }
+
         menu.addItem(.separator())
+        menu.addItem(dockActionItem(
+            title: appLocalized("打开成品文件夹"),
+            symbol: "folder",
+            action: #selector(openExportFolderFromDock(_:))
+        ))
         menu.addItem(dockActionItem(
             title: appLocalized("偏好设置…"),
             symbol: "gearshape",
@@ -261,9 +291,23 @@ final class MacFlowApplicationDelegate: NSObject,
         return item
     }
 
-    @objc private func openProjectFromDock(_ sender: NSMenuItem) {
+    @objc private func startOrStopRecordingFromDock(_ sender: NSMenuItem) {
         NSApplication.shared.activate(ignoringOtherApps: true)
-        model?.openProjectPicker()
+        WindowCoordinator.startNewRecordingFromMenu(source: nil)
+    }
+
+    @objc private func openProjectHistoryFromDock(_ sender: NSMenuItem) {
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        WindowCoordinator.toggleProjectHistory()
+    }
+
+    @objc private func openRecentProjectFromDock(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        RecorderRecentMenuBuilder.openRecentProject(at: url, on: model)
+    }
+
+    @objc private func openExportFolderFromDock(_ sender: NSMenuItem) {
+        RecorderRecentMenuBuilder.openExportDirectoryInFinder()
     }
 
     @objc private func showCurrentWindowFromStatusItem(_ sender: NSMenuItem) {

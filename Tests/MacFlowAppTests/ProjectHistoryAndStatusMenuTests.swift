@@ -577,4 +577,41 @@ final class ProjectHistoryAndStatusMenuTests: XCTestCase {
         semaphore.wait()
         XCTAssertEqual(writer.status, .completed)
     }
+
+    @MainActor
+    func testRecentMenuBuilderShowsTopThreeInlineAndMovesOverflowToSubmenu() {
+        let entries = (1...5).map { index in
+            RecentProjectSummary(
+                url: tempRoot.appendingPathComponent("Take-\(index).\(ProjectPackageFormat.fileExtension)", isDirectory: true),
+                title: "录制项目 \(index)",
+                hasAuthoredTitle: true,
+                isEdited: false,
+                modificationDate: nil
+            )
+        }
+        let target = NSObject()
+        let action = #selector(NSObject.description)
+
+        let compactMenu = NSMenu(title: "Compact")
+        RecorderRecentMenuBuilder.appendRecentSection(
+            to: compactMenu,
+            entries: Array(entries.prefix(3)),
+            target: target,
+            openProjectAction: action
+        )
+        XCTAssertEqual(compactMenu.items.filter { $0.representedObject != nil }.map(\.title), ["录制项目 1", "录制项目 2", "录制项目 3"])
+        XCTAssertNil(compactMenu.items.first(where: { $0.title == appLocalized("更多项目") }))
+
+        let overflowMenu = NSMenu(title: "Overflow")
+        RecorderRecentMenuBuilder.appendRecentSection(
+            to: overflowMenu,
+            entries: entries,
+            target: target,
+            openProjectAction: action
+        )
+        XCTAssertEqual(overflowMenu.items.filter { $0.representedObject != nil }.map(\.title), ["录制项目 1", "录制项目 2", "录制项目 3"])
+        let moreItem = overflowMenu.items.first(where: { $0.title == appLocalized("更多项目") })
+        XCTAssertEqual(moreItem?.submenu?.items.map(\.title), ["录制项目 4", "录制项目 5"])
+        XCTAssertFalse(overflowMenu.items.contains { $0.title.contains(ProjectPackageFormat.fileExtension) })
+    }
 }
