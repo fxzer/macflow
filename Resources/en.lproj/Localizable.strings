@@ -2213,3 +2213,5 @@
 "恢复上次 %d×%d（快捷键 R）" = "Use Last %d×%d (Shortcut R)";
 "恢复上次" = "Use Last";
 "点击或按 R 恢复上次录制区域" = "Click or press R to restore the last recorded area";
+"拖动选择" = "Drag to select";
+"回车录制" = "Enter to record";

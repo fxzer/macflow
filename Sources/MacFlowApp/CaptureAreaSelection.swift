@@ -71,7 +71,9 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
         controlCard.alphaValue = 0
         escapeHintCard.isHidden = false
         presetButtons.forEach { $0.isEnabled = true }
-        [applySizeButton, cancelButton, dimensionLinkButton, restoreLastButton].forEach { $0.isEnabled = true }
+        [applySizeButton, cancelButton, dimensionLinkButton, restoreLastButton, escapeCancelButton].forEach {
+            $0.isEnabled = true
+        }
         confirmButton.isEnabled = false
         widthField.isEditable = true
         heightField.isEditable = true
@@ -200,6 +202,10 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
     private let presetSelection = AreaPresetSelectionView()
     let escapeHintCard = NSView()
     private let escapeHintContent = EscapeHintContentView()
+    private lazy var escapeCancelButton = AreaEscapeCancelButton(
+        target: self,
+        action: #selector(cancelSelection(_:))
+    )
     private let escapeHintDivider = NSView()
     private lazy var restoreLastButton: AreaActionButton = {
         let button = AreaActionButton(
@@ -279,9 +285,14 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
         case nil: break
         }
         guard bounds.contains(point) else { return .arrow }
-        if !escapeHintCard.isHidden, !restoreLastButton.isHidden,
-           restoreLastButton.convert(restoreLastButton.bounds, to: self).contains(point) {
-            return .arrow
+        if !escapeHintCard.isHidden {
+            if escapeCancelButton.convert(escapeCancelButton.bounds, to: self).contains(point) {
+                return .arrow
+            }
+            if !restoreLastButton.isHidden,
+               restoreLastButton.convert(restoreLastButton.bounds, to: self).contains(point) {
+                return .arrow
+            }
         }
         switch hitRegion(at: point) {
         case .create: return .crosshair
@@ -488,6 +499,8 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
         confirmButton.setAccessibilityHelp(appLocalized("按 Return 开始录制"))
         presetButtons.forEach { $0.refreshLanguage() }
         [applySizeButton, cancelButton, confirmButton, restoreLastButton].forEach { $0.refreshLanguage() }
+        escapeHintContent.refreshLanguage()
+        escapeCancelButton.refreshLanguage()
         if let rememberedPixelSize {
             let tooltip = rememberedAreaTooltip(for: rememberedPixelSize)
             restoreLastButton.toolTip = tooltip
@@ -506,6 +519,7 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
         escapeHintDivider.wantsLayer = true
         escapeHintDivider.layer?.backgroundColor = captureSelectionInkNSColor.withAlphaComponent(0.12).cgColor
         escapeHintCard.addSubview(escapeHintContent)
+        escapeHintCard.addSubview(escapeCancelButton)
         escapeHintCard.addSubview(escapeHintDivider)
         escapeHintCard.addSubview(restoreLastButton)
         restoreLastButton.isHidden = true
@@ -528,7 +542,7 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
         cursorFeedback.refresh()
         controlCardTransition.stop()
         presetButtons.forEach { $0.isEnabled = false }
-        [applySizeButton, cancelButton, confirmButton, dimensionLinkButton, restoreLastButton].forEach {
+        [applySizeButton, cancelButton, confirmButton, dimensionLinkButton, restoreLastButton, escapeCancelButton].forEach {
             $0.isEnabled = false
         }
         widthField.isEditable = false
@@ -572,6 +586,9 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
         }
         if !escapeHintCard.isHidden, escapeHintCard.frame.contains(point) {
             let hintPoint = escapeHintCard.convert(point, from: self)
+            if !escapeCancelButton.isHidden, escapeCancelButton.frame.contains(hintPoint) {
+                return escapeCancelButton
+            }
             if !restoreLastButton.isHidden, restoreLastButton.frame.contains(hintPoint) {
                 return restoreLastButton
             }
@@ -737,7 +754,10 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
 
         let showsRestore = !ready && rememberedPixelSize != nil && onRestoreRememberedSelection != nil
         escapeHintContent.interfaceScale = scale
+        escapeCancelButton.interfaceScale = scale
         let contentWidth = escapeHintContent.preferredWidth(for: scale)
+        let cancelWidth = escapeCancelButton.preferredWidth(for: scale)
+        let cancelHeight = 28 * scale
         let hintHeight: CGFloat = 44 * scale
         let available = controlsAvailableBounds
 
@@ -752,8 +772,11 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
             let buttonWidth = ceil(buttonLabelSize.width + 26 * scale)
             let buttonHeight = 30 * scale
             let dividerWidth = max(1, scale)
-            let trailingGap = 10 * scale
-            let totalWidth = min(contentWidth + dividerWidth + trailingGap * 2 + buttonWidth, available.width - 16 * scale)
+            let dividerLeftGap = 4 * scale
+            let dividerRightGap = 8 * scale
+            let trailingGap = 8 * scale
+            let fixedTrailing = cancelWidth + dividerLeftGap + dividerWidth + dividerRightGap + buttonWidth + trailingGap
+            let totalWidth = min(contentWidth + fixedTrailing, available.width - 16 * scale)
             let hintFrame = CGRect(
                 x: available.midX - totalWidth / 2,
                 y: available.midY - hintHeight / 2,
@@ -763,16 +786,22 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
             escapeHintCard.frame = hintFrame
             escapeHintCard.layer?.cornerRadius = hintHeight / 2
             escapeHintCard.layer?.cornerCurve = .continuous
-            let clampedContentWidth = max(0, totalWidth - dividerWidth - trailingGap * 2 - buttonWidth)
+            let clampedContentWidth = max(0, totalWidth - fixedTrailing)
             escapeHintContent.frame = CGRect(x: 0, y: 0, width: clampedContentWidth, height: hintHeight)
-            escapeHintDivider.frame = CGRect(
+            escapeCancelButton.frame = CGRect(
                 x: clampedContentWidth,
+                y: floor((hintHeight - cancelHeight) / 2),
+                width: cancelWidth,
+                height: cancelHeight
+            )
+            escapeHintDivider.frame = CGRect(
+                x: escapeCancelButton.frame.maxX + dividerLeftGap,
                 y: floor((hintHeight - 16 * scale) / 2),
                 width: dividerWidth,
                 height: 16 * scale
             )
             restoreLastButton.frame = CGRect(
-                x: clampedContentWidth + dividerWidth + trailingGap,
+                x: escapeHintDivider.frame.maxX + dividerRightGap,
                 y: floor((hintHeight - buttonHeight) / 2),
                 width: buttonWidth,
                 height: buttonHeight
@@ -780,7 +809,8 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
         } else {
             restoreLastButton.isHidden = true
             escapeHintDivider.isHidden = true
-            let totalWidth = min(contentWidth, available.width - 16 * scale)
+            let trailingPad = 11 * scale
+            let totalWidth = min(contentWidth + cancelWidth + trailingPad, available.width - 16 * scale)
             let hintFrame = CGRect(
                 x: available.midX - totalWidth / 2,
                 y: available.midY - hintHeight / 2,
@@ -790,7 +820,14 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
             escapeHintCard.frame = hintFrame
             escapeHintCard.layer?.cornerRadius = hintHeight / 2
             escapeHintCard.layer?.cornerCurve = .continuous
-            escapeHintContent.frame = escapeHintCard.bounds
+            let clampedContentWidth = max(0, totalWidth - cancelWidth - trailingPad)
+            escapeHintContent.frame = CGRect(x: 0, y: 0, width: clampedContentWidth, height: hintHeight)
+            escapeCancelButton.frame = CGRect(
+                x: clampedContentWidth,
+                y: floor((hintHeight - cancelHeight) / 2),
+                width: cancelWidth,
+                height: cancelHeight
+            )
         }
         window?.invalidateCursorRects(for: self)
     }
