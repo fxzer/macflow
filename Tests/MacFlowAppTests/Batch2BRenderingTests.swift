@@ -96,6 +96,9 @@ final class Batch2BRenderingTests: XCTestCase {
         let pointerTrack = ProjectPointerTrack(timelineMap: timelineMap, sourceEvents: events)
         var project = RecorderProject()
         project.cursorStyle.clickEffectStyle = .ripple
+        project.cursorStyle.size = 2
+        let arrowMetrics = try XCTUnwrap(CursorAssetLibrary.resolvedAsset(for: .automatic)?.metrics)
+        XCTAssertEqual(arrowMetrics.scaleReferenceHeight, arrowMetrics.intrinsicSize.height)
         let plan = FrameSceneEvaluator.renderPlan(
             project: project,
             presentationTime: 0.08,
@@ -104,7 +107,7 @@ final class Batch2BRenderingTests: XCTestCase {
             canvasSize: CompositionSize(width: 400, height: 300),
             sourceAspectRatio: 16.0 / 9.0,
             pointerTrack: pointerTrack,
-            cursorMetrics: CursorAssetLibrary.resolvedAsset(for: .automatic)?.metrics,
+            cursorMetrics: arrowMetrics,
             cursorMetricsByAssetID: CursorAssetLibrary.metricsByAssetID
         )
 
@@ -115,7 +118,17 @@ final class Batch2BRenderingTests: XCTestCase {
         XCTAssertNil(view.cursorClickLayer.fillColor, "涟漪点击外环必须是空心描边环")
         XCTAssertGreaterThan(view.cursorClickLayer.lineWidth, 0)
 
-        // 实测渲染到纯白底，确认预览层与导出渲染的光标矩形边角均无灰框污染。
+        // 单独验证阴影。系统光标的字形与涟漪会因环境和采样位置覆盖角点。
+        var cursorOnly = plan.scene
+        cursorOnly.cursor?.isClicking = false
+        cursorOnly.cursor?.clickPhase = nil
+        view.updateCursorOverlay(scene: cursorOnly, separatesCursor: true)
+        let ciContext = CIContext()
+        let spriteExtent = CGRect(x: 0, y: 0, width: 64, height: 64)
+        let sprite = CIImage(color: .black).cropped(to: spriteExtent.insetBy(dx: 22, dy: 22))
+            .composited(over: CIImage(color: .clear).cropped(to: spriteExtent))
+        view.cursorImageLayer.contents = try XCTUnwrap(ciContext.createCGImage(sprite, from: spriteExtent))
+
         let rep = try XCTUnwrap(NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: 400, pixelsHigh: 300,
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -136,15 +149,13 @@ final class Batch2BRenderingTests: XCTestCase {
             XCTAssertGreaterThan(color.blueComponent, 0.94)
         }
 
-        let source = try XCTUnwrap(CursorAssetLibrary.resolvedAsset(for: .automatic)?.renderSource())
         let canvasRect = CGRect(x: 0, y: 0, width: 400, height: 300)
         let exported = SharedFrameCursorRenderer.render(
-            source: source.image,
-            scene: try XCTUnwrap(plan.scene.cursor),
+            source: sprite,
+            scene: try XCTUnwrap(cursorOnly.cursor),
             over: CIImage(color: .white).cropped(to: canvasRect),
             canvasRect: canvasRect
         )
-        let ciContext = CIContext()
         for pt in cornerSamples {
             var pixel = [UInt8](repeating: 0, count: 4)
             ciContext.render(exported, toBitmap: &pixel, rowBytes: 4,

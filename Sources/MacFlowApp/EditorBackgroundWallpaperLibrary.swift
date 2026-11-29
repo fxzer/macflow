@@ -6,26 +6,21 @@ extension EditorBackgroundInspector {
     var backgroundEnabledToggle: some View {
         let isBackgroundEnabled = !editorStore.project.canvas.usesNoBackground
         return Toggle(
-            appLocalized("启用画布背景"),
+            appLocalized("背景"),
             isOn: Binding(
                 get: { !editorStore.project.canvas.usesNoBackground },
                 set: { enabled in
                     var canvas = editorStore.project.canvas
-                    guard canvas.usesNoBackground == enabled else { return }
-                    if enabled {
-                        let fallback = lastStyledBackgroundSource
-                            ?? SystemWallpaperLibrary.currentBackgroundSource()
-                            ?? .safeFallback
-                        canvas.backgroundSource = fallback
-                        performEditorCommand {
-                            try editorStore.replaceCanvas(with: canvas, actionName: "启用画布背景")
-                        }
-                    } else {
-                        lastStyledBackgroundSource = canvas.backgroundSource
-                        canvas.backgroundSource = .none
-                        performEditorCommand {
-                            try editorStore.replaceCanvas(with: canvas, actionName: "关闭画布背景")
-                        }
+                    canvas.setBackgroundEnabled(
+                        enabled,
+                        fallback: SystemWallpaperLibrary.currentBackgroundSource() ?? .safeFallback,
+                        canRestore: { !$0.usesWallpaperMedia || wallpaperURL($0) != nil }
+                    )
+                    performEditorCommand {
+                        try editorStore.replaceCanvas(
+                            with: canvas,
+                            actionName: enabled ? "启用画布背景" : "关闭画布背景"
+                        )
                     }
                 }
             )
@@ -34,10 +29,8 @@ extension EditorBackgroundInspector {
         .toggleStyle(.switch)
         .controlSize(.small)
         .tint(RecorderStyle.switchTint)
-        .help(appLocalized(isBackgroundEnabled
-            ? "关闭后为无背景原画直出（不套背景、边距与样机）"
-            : "开启后恢复画布背景与边距设置"))
-        .accessibilityLabel(appLocalized("启用画布背景"))
+        .help(appLocalized(isBackgroundEnabled ? "关闭背景" : "开启背景"))
+        .accessibilityLabel(appLocalized("背景"))
         .accessibilityValue(appLocalized(isBackgroundEnabled ? "已开启" : "未开启"))
         .accessibilityIdentifier("editor.background.enabled")
     }
@@ -431,9 +424,6 @@ extension EditorBackgroundInspector {
     }
 
     func synchronizeBackgroundNavigation(with source: BackgroundSource) {
-        if !source.isNone {
-            lastStyledBackgroundSource = source
-        }
         switch source {
         case .none:
             selectedSystemAssetID = nil

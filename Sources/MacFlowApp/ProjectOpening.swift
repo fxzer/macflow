@@ -67,17 +67,19 @@ struct ProjectOpenSnapshot: Sendable {
             }
             project.media = media
         }
-        switch project.canvas.backgroundSource {
-        case let .projectImage(relativePath):
-            project.canvas.backgroundSource = .projectImage(
-                relativePath: relocated(relativePath, directories: ["assets"])
-            )
-        case let .projectVideo(relativePath):
-            project.canvas.backgroundSource = .projectVideo(
-                relativePath: relocated(relativePath, directories: ["assets"])
-            )
-        default:
-            break
+        func relocatedBackground(_ source: BackgroundSource) -> BackgroundSource {
+            switch source {
+            case let .projectImage(path):
+                return .projectImage(relativePath: relocated(path, directories: ["assets"]))
+            case let .projectVideo(path):
+                return .projectVideo(relativePath: relocated(path, directories: ["assets"]))
+            default:
+                return source
+            }
+        }
+        project.canvas.backgroundSource = relocatedBackground(project.canvas.backgroundSource)
+        if let previous = project.canvas.backgroundSourceBeforeDisabling {
+            project.canvas.backgroundSourceBeforeDisabling = relocatedBackground(previous)
         }
         for index in project.timeline.stickerClips.indices {
             project.timeline.stickerClips[index].relativePath = relocated(
@@ -127,9 +129,9 @@ struct ProjectOpenSnapshot: Sendable {
             warnings.append(String(format: appLocalized("已在项目包内安全重新定位 %ld 项素材。"), relocatedDeclarations.count))
         }
         if project.media == nil {
-            warnings.append(appLocalized("项目没有主录屏素材引用。"))
+            warnings.append(appLocalized("项目没有录屏素材引用。"))
         } else if recordingURL == nil {
-            warnings.append(appLocalized("项目引用的主录屏素材不存在或路径无效。"))
+            warnings.append(appLocalized("项目引用的录屏素材不存在或路径无效。"))
         }
         if project.media?.camera != nil, cameraRecordingURL == nil {
             warnings.append(appLocalized("项目引用的摄像头素材不存在或路径无效。"))

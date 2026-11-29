@@ -1068,7 +1068,13 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
 
     public var aspectRatio: CanvasAspectRatio
     public var customAspectRatio: CanvasCustomAspectRatio
-    public var backgroundSource: BackgroundSource
+    public var backgroundSource: BackgroundSource {
+        didSet {
+            if !backgroundSource.isNone { backgroundSourceBeforeDisabling = nil }
+        }
+    }
+    /// 背景关闭时，保留可在同一项目内恢复的来源。
+    public var backgroundSourceBeforeDisabling: BackgroundSource?
     public var padding: Double
     public var contentScale: Double
     public var contentPosition: NormalizedPoint
@@ -1175,6 +1181,7 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
         case aspectRatio
         case customAspectRatio
         case backgroundSource
+        case backgroundSourceBeforeDisabling
         case padding
         case contentScale
         case contentPosition
@@ -1217,6 +1224,12 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
             BackgroundSource.self,
             forKey: .backgroundSource
         ) ?? .safeFallback
+        if backgroundSource.isNone,
+           let previous = try container.decodeIfPresent(
+               BackgroundSource.self, forKey: .backgroundSourceBeforeDisabling
+           ), !previous.isNone {
+            backgroundSourceBeforeDisabling = previous
+        }
         padding = try container.decodeIfPresent(Double.self, forKey: .padding) ?? Self.defaultPadding
         contentScale = try container.decodeIfPresent(Double.self, forKey: .contentScale) ?? 1
         contentPosition = try container.decodeIfPresent(NormalizedPoint.self, forKey: .contentPosition)
@@ -1283,6 +1296,9 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
         try container.encode(aspectRatio, forKey: .aspectRatio)
         try container.encode(customAspectRatio, forKey: .customAspectRatio)
         try container.encode(backgroundSource, forKey: .backgroundSource)
+        if usesNoBackground {
+            try container.encodeIfPresent(backgroundSourceBeforeDisabling, forKey: .backgroundSourceBeforeDisabling)
+        }
         try container.encode(padding, forKey: .padding)
         try container.encode(contentScale, forKey: .contentScale)
         try container.encode(contentPosition, forKey: .contentPosition)
@@ -1313,6 +1329,24 @@ public struct CanvasStyle: Codable, Equatable, Sendable {
         try container.encode(gradientScale, forKey: .gradientScale)
         try container.encode(gradientOpacity, forKey: .gradientOpacity)
         try container.encode(gradientAnimated, forKey: .gradientAnimated)
+    }
+
+    public mutating func setBackgroundEnabled(
+        _ enabled: Bool,
+        fallback: @autoclosure () -> BackgroundSource = .safeFallback,
+        canRestore: (BackgroundSource) -> Bool = { _ in true }
+    ) {
+        guard usesNoBackground == enabled else { return }
+        if enabled {
+            if let previous = backgroundSourceBeforeDisabling, !previous.isNone, canRestore(previous) {
+                backgroundSource = previous
+            } else {
+                backgroundSource = fallback()
+            }
+        } else {
+            backgroundSourceBeforeDisabling = backgroundSource
+            backgroundSource = .none
+        }
     }
 
     public var usesNoBackground: Bool {

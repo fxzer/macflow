@@ -127,9 +127,9 @@ extension EditorView {
         case let .contiguous(scope):
             presentExport(scope: scope)
         case .nonContiguous:
-            hostActions.reportError("多选了不相邻的主片段，仅支持导出连续选区")
+            hostActions.reportError("多选了不相邻的片段，仅支持导出连续选区")
         case .empty:
-            hostActions.reportError("请先选择一个或多个主片段，再按 ⌥X 导出选区。")
+            hostActions.reportError("请先选择一个或多个视频片段，再按 ⌥X 导出选区。")
         }
     }
 
@@ -213,6 +213,7 @@ extension EditorView {
             onImportWallpaperURL: hostActions.importWallpaper(from:),
             onListCustomWallpapers: hostActions.listCustomWallpapers,
             onRemoveCustomWallpaper: hostActions.removeCustomWallpaper(relativePath:),
+            wallpaperURL: context.wallpaperURL(for:),
             onError: hostActions.reportError
         )
     }

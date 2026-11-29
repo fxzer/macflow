@@ -48,7 +48,7 @@ final class EditorDragFrameCoalescer: NSObject {
         let update = Update(owner: owner, generation: owner.generation, work: work)
         if pending.updateValue(update, forKey: key) == nil { order.append(key) }
         guard schedulesDisplayFrames, link == nil else { return }
-        guard let screen = NSApp.keyWindow?.screen ?? NSScreen.main else {
+        guard let screen = NSApp?.keyWindow?.screen ?? NSScreen.main else {
             flush(owner: owner)
             return
         }

@@ -13,6 +13,7 @@ struct EditorBackgroundInspector: View {
     var onImportWallpaperURL: (URL) -> BackgroundSource? = { _ in nil }
     var onListCustomWallpapers: () -> [ProjectCustomWallpaperAsset] = { [] }
     var onRemoveCustomWallpaper: (String) throws -> Void = { _ in }
+    var wallpaperURL: (BackgroundSource) -> URL? = { _ in nil }
 
     @Environment(\.consolePalette) private var palette
     @State var selectedBackgroundTab: BackgroundPanelTab = .wallpaper
@@ -23,7 +24,6 @@ struct EditorBackgroundInspector: View {
     @State var selectedSystemVariantByGroup: [String: String] = [:]
     @State var customWallpapers: [ProjectCustomWallpaperAsset] = []
     @State var isWallpaperDropTargeted = false
-    @State var lastStyledBackgroundSource: BackgroundSource?
 
     var body: some View {
             // The frame subnavigation already names this task. In a short
@@ -33,10 +33,7 @@ struct EditorBackgroundInspector: View {
                 showsTitle: !usesCompactLayout || editorStore.previewProject.canvas.usesNoBackground,
                 headerAccessory: AnyView(backgroundEnabledToggle)
             ) {
-                if editorStore.previewProject.canvas.usesNoBackground {
-                    Text(appLocalized("背景已关闭，恢复背景后可调整素材与效果。"))
-                        .font(.appUI(size: 11)).foregroundStyle(.secondary)
-                } else {
+                if !editorStore.previewProject.canvas.usesNoBackground {
                 // 页签切换只浏览候选；真正选择资源或调整颜色时才写入项目。
                 backgroundSourceNavigation
 
@@ -292,7 +289,7 @@ struct EditorBackgroundInspector: View {
         editorCanvasBinding(
             store: editorStore,
             keyPath: dynamic ? \.gradientOpacity : \.patternOpacity,
-            actionName: dynamic ? "调整流光浓度" : "调整纹理不透明度",
+            actionName: dynamic ? "调整流光浓度" : "调整纹理透明度",
             onError: onError
         )
     }
@@ -385,7 +382,7 @@ struct EditorBackgroundInspector: View {
 
                 EditorTransactionalSliderRow(
                     editorStore: editorStore,
-                    title: dynamic ? "流光浓度" : "纹理不透明度",
+                    title: dynamic ? "流光浓度" : "纹理透明度",
                     value: backgroundOpacityBinding(dynamic: dynamic),
                     range: 0.0...1.0,
                     commandScope: .canvas,

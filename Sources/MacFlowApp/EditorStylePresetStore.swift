@@ -32,6 +32,7 @@ struct EditorStylePreset: Codable, Equatable, Identifiable, Sendable {
         self.id = id
         self.name = name
         canvas = project.canvas
+        canvas.backgroundSourceBeforeDisabling = nil
         camera = project.camera
         motion = project.motion
         motion.defaultZoomScale = project.motion.defaultZoomScale ?? zoomCreationScale
@@ -60,6 +61,10 @@ struct EditorStylePreset: Codable, Equatable, Identifiable, Sendable {
         } else if !includesBackground || backgroundAsset != nil
                     || !backgroundIsAvailable(appliedCanvas.backgroundSource) {
             appliedCanvas.backgroundSource = baseline.canvas.backgroundSource
+        }
+        if appliedCanvas.usesNoBackground {
+            appliedCanvas.backgroundSourceBeforeDisabling = baseline.canvas.usesNoBackground
+                ? baseline.canvas.backgroundSourceBeforeDisabling : baseline.canvas.backgroundSource
         }
         result.canvas = appliedCanvas
         result.camera = camera

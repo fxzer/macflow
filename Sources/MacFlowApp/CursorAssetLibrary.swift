@@ -391,6 +391,13 @@ enum CursorAssetLibrary {
         )
     }
 
+    private static let systemArrowReferenceHeight: Double = {
+        let height = NSCursor.arrow.image.size.height
+        if height > 1 { return Double(height) }
+        let fallback = NSImage(systemSymbolName: "cursorarrow", accessibilityDescription: nil)
+        return Double(fallback?.size.height ?? 20)
+    }()
+
     private static func systemAsset(
         id: CursorAssetID,
         displayName: String,
@@ -400,9 +407,11 @@ enum CursorAssetLibrary {
         vectorDirectory: String? = nil
     ) -> ResolvedCursorAsset {
         let cursorImage = cursor.image
-        let image = cursorImage.tiffRepresentation == nil
-            ? NSImage(systemSymbolName: fallbackSymbol, accessibilityDescription: displayName)
-            : cursorImage
+        let hasSystemImage = cursorImage.size.width > 1 && cursorImage.size.height > 1
+            && cursorImage.tiffRepresentation != nil
+        let image = hasSystemImage
+            ? cursorImage
+            : NSImage(systemSymbolName: fallbackSymbol, accessibilityDescription: displayName)
         let width = max(Double(image?.size.width ?? cursorImage.size.width), 1)
         let height = max(Double(image?.size.height ?? cursorImage.size.height), 1)
         return ResolvedCursorAsset(
@@ -416,7 +425,8 @@ enum CursorAssetLibrary {
                 ),
                 intrinsicSize: CursorAssetSize(width: width, height: height),
                 clickColor: clickColor,
-                scaleReferenceHeight: max(Double(NSCursor.arrow.image.size.height), 1)
+                scaleReferenceHeight: id == .automatic || id == .systemArrow
+                    ? height : systemArrowReferenceHeight
             ),
             vectorSource: image.flatMap {
                 vectorSource(
