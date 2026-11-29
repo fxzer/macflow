@@ -19,6 +19,7 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
 
     func clearSelection() {
         stopSizeTransition()
+        clearSizeFeedback()
         selectionRect = nil
         selectionBeforeCreation = nil
         pendingSizeField = nil
@@ -132,15 +133,19 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
         case resize(handle: CaptureAreaResizeHandle, original: CGRect)
     }
 
-    private let controlCard = NSView()
+    let controlCard = NSView()
     private let presetSelection = AreaPresetSelectionView()
-    private let escapeHintCard = NSView()
+    let escapeHintCard = NSView()
     private let escapeHintContent = EscapeHintContentView()
+    let sizeFeedbackCard = NSView()
+    let sizeFeedbackLabel = NSTextField(labelWithString: "")
+    var sizeFeedbackMessage: String?
+    var sizeFeedbackClearWork: DispatchWorkItem?
     private let controlDividers = (0..<3).map { _ in NSView() }
     private let widthCaption = NSTextField(labelWithString: appLocalized("宽"))
     private let heightCaption = NSTextField(labelWithString: appLocalized("高"))
     /// Width and height read as one value inside a single pill.
-    private let sizeWell = NSView()
+    let sizeWell = NSView()
     let widthField = VerticallyCenteredTextField()
     let heightField = VerticallyCenteredTextField()
     private lazy var dimensionLinkButton = AreaDimensionLinkButton(
@@ -224,7 +229,7 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
     private var visibleSelectionRect: CGRect? { presentedSelectionRect ?? selectionRect }
     private var acceptsSelectionInput = true
     private var recordingHighlight = false
-    private let controlCardTransition = CaptureSelectionCardTransition()
+    let controlCardTransition = CaptureSelectionCardTransition()
     private var languageBinding: AppLanguageBinding?
 
     var hasValidSelection: Bool {
@@ -266,12 +271,18 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            for card in [controlCard, escapeHintCard] {
+            for card in [controlCard, escapeHintCard, sizeFeedbackCard] {
                 card.layer?.backgroundColor = captureSelectionSurfaceNSColor.cgColor
-                card.layer?.borderColor = captureSelectionInkNSColor.withAlphaComponent(0.12).cgColor
+                card.layer?.borderColor = card === sizeFeedbackCard
+                    ? NSColor.systemRed.withAlphaComponent(0.55).cgColor
+                    : captureSelectionInkNSColor.withAlphaComponent(0.12).cgColor
                 card.layer?.shadowOpacity = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.36 : 0.16
             }
             sizeWell.layer?.backgroundColor = RecorderStyle.chromeNSColor.withAlphaComponent(0.09).cgColor
+            sizeWell.layer?.borderWidth = sizeFeedbackMessage == nil ? 0 : max(1, controlCardScale * 1.2)
+            sizeWell.layer?.borderColor = sizeFeedbackMessage == nil
+                ? nil : NSColor.systemRed.withAlphaComponent(0.75).cgColor
+            sizeFeedbackLabel.textColor = NSColor(cgColor: captureSelectionInkNSColor.cgColor) ?? .white
             for divider in controlDividers {
                 divider.layer?.backgroundColor = captureSelectionInkNSColor.withAlphaComponent(0.08).cgColor
             }
@@ -291,19 +302,33 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
     private func configureControls() {
         wantsLayer = true
 
-        [controlCard, escapeHintCard].forEach { card in
+        [controlCard, escapeHintCard, sizeFeedbackCard].forEach { card in
             card.appearance = nil
             card.wantsLayer = true
             card.layer?.cornerRadius = 18
             card.layer?.backgroundColor = captureSelectionSurfaceNSColor.cgColor
             card.layer?.borderWidth = 1
-            card.layer?.borderColor = captureSelectionInkNSColor.withAlphaComponent(0.12).cgColor
+            card.layer?.borderColor = card === sizeFeedbackCard
+                ? NSColor.systemRed.withAlphaComponent(0.55).cgColor
+                : captureSelectionInkNSColor.withAlphaComponent(0.12).cgColor
             card.layer?.shadowColor = NSColor.black.cgColor
             card.layer?.shadowOpacity = 0.36
             card.layer?.shadowRadius = 26
             card.layer?.shadowOffset = CGSize(width: 0, height: -12)
             addSubview(card)
         }
+        sizeFeedbackCard.isHidden = true
+        sizeFeedbackCard.alphaValue = 0
+        sizeFeedbackCard.setAccessibilityElement(true)
+        sizeFeedbackCard.setAccessibilityRole(.staticText)
+        sizeFeedbackCard.setAccessibilityIdentifier("capture.area.size-feedback")
+        sizeFeedbackLabel.alignment = .center
+        sizeFeedbackLabel.maximumNumberOfLines = 1
+        sizeFeedbackLabel.lineBreakMode = .byTruncatingTail
+        sizeFeedbackLabel.drawsBackground = false
+        sizeFeedbackLabel.backgroundColor = .clear
+        sizeFeedbackLabel.textColor = captureSelectionInkNSColor
+        sizeFeedbackCard.addSubview(sizeFeedbackLabel)
         sizeWell.wantsLayer = true
         sizeWell.layer?.backgroundColor = RecorderStyle.chromeNSColor.withAlphaComponent(0.09).cgColor
         sizeWell.layer?.cornerCurve = .circular
@@ -397,6 +422,7 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
 
     func prepareForRetirement() {
         stopSizeTransition()
+        clearSizeFeedback()
         acceptsSelectionInput = false
         onComplete = nil
         onSelectionChanged = nil
@@ -428,6 +454,7 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
             prepareForRetirement()
             recordingHighlight = true
             escapeHintCard.isHidden = true
+            sizeFeedbackCard.isHidden = true
             if !controlCard.isHidden {
                 controlCardTransition.show(controlCard, at: controlCard.frame)
                 controlCardTransition.hide(controlCard)
@@ -459,6 +486,7 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
         guard !recordingHighlight else { return }
         layoutControlCard(scale: controlCardScale)
         layoutEscapeHint(scale: interfaceScale)
+        layoutSizeFeedback(scale: controlCardScale)
     }
 
     @objc private func screenParametersDidChange(_ notification: Notification) {
@@ -709,8 +737,10 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
             updateSelectionUI()
             layoutSubtreeIfNeeded()
             NSSound.beep()
+            showSizeFeedback(appLocalized("选区太小，至少需要 24×24"), shakeTarget: nil)
             return
         }
+        clearSizeFeedback()
         updateSelectionUI()
         layoutSubtreeIfNeeded()
         guard bounds.width > 0, bounds.height > 0 else { return }
@@ -861,13 +891,13 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
 
     // Compact only the toolbar; region geometry and drag handles retain their
     // existing screen scale, independent of the toolbar's visual size.
-    private var controlCardScale: CGFloat {
+    var controlCardScale: CGFloat {
         CaptureAreaSelectionLayout.scale(
             in: controlsAvailableBounds, preferred: min(0.85, interfaceScale)
         )
     }
 
-    private var controlsAvailableBounds: CGRect {
+    var controlsAvailableBounds: CGRect {
         guard let window, let screen = window.screen else { return bounds }
         // NSScreen is global bottom-left geometry; convert through the actual
         // window so secondary/negative-origin screens share the same rule.

@@ -127,6 +127,25 @@ final class Batch2AAreaSelectionTests: XCTestCase {
         XCTAssertEqual(view.heightField.stringValue, String(nextHeight))
     }
 
+    func testInvalidSizeInputShowsInlineFeedbackAndClearsWhenValid() throws {
+        let (window, view) = makeArea()
+        defer { window.close() }
+        edit(view.widthField, value: "32", in: view, end: true)
+        XCTAssertNotNil(view.sizeFeedbackMessage)
+        XCTAssertFalse(view.sizeFeedbackCard.isHidden)
+        XCTAssertTrue(view.sizeFeedbackMessage?.contains("64") == true)
+
+        edit(view.widthField, value: "99999", in: view, end: false)
+        view.applyManualSize(view.widthField)
+        XCTAssertNotNil(view.sizeFeedbackMessage)
+        XCTAssertTrue(view.sizeFeedbackMessage?.contains("×") == true)
+
+        let scale = max(window.backingScaleFactor, 1)
+        edit(view.widthField, value: String(Int(320 * scale)), in: view, end: true)
+        XCTAssertNil(view.sizeFeedbackMessage)
+        XCTAssertTrue(view.sizeFeedbackCard.isHidden)
+    }
+
     func testActiveFieldEditorBlurCommitsOnBlankCanvasAndToolbarClick() throws {
         _ = NSApplication.shared
         let window = CaptureAreaSelectionWindow(

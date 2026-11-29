@@ -70,6 +70,7 @@ extension CaptureAreaSelectionView {
 
     func controlTextDidChange(_ notification: Notification) {
         pendingSizeField = notification.object as? NSTextField
+        clearSizeFeedback()
     }
 
     func controlTextDidBeginEditing(_ notification: Notification) {
@@ -125,6 +126,7 @@ extension CaptureAreaSelectionView {
         guard let typedWidth = Int(widthText), let typedHeight = Int(heightText),
               typedWidth >= 64, typedHeight >= 64 else {
             NSSound.beep()
+            showSizeFeedback(appLocalized("尺寸需不少于 64×64 像素"), shakeTarget: sizeWell)
             return false
         }
         var pixelWidth = typedWidth
@@ -145,8 +147,15 @@ extension CaptureAreaSelectionView {
         let size = CGSize(width: CGFloat(pixelWidth) / scale, height: CGFloat(pixelHeight) / scale)
         guard size.width <= bounds.width, size.height <= bounds.height else {
             NSSound.beep()
+            let maxWidth = Int((bounds.width * scale).rounded(.down))
+            let maxHeight = Int((bounds.height * scale).rounded(.down))
+            showSizeFeedback(
+                String(format: appLocalized("超出屏幕，最大 %d×%d"), maxWidth, maxHeight),
+                shakeTarget: sizeWell
+            )
             return false
         }
+        clearSizeFeedback()
         let center = selectionRect.map { CGPoint(x: $0.midX, y: $0.midY) }
             ?? usableSelectionBounds.center
         let origin = CGPoint(
@@ -173,8 +182,10 @@ extension CaptureAreaSelectionView {
               bounds.width > 0,
               bounds.height > 0 else {
             NSSound.beep()
+            showSizeFeedback(appLocalized("选区太小，至少需要 24×24"), shakeTarget: nil)
             return
         }
+        clearSizeFeedback()
         onComplete?(NormalizedRect(
             x: rect.minX / bounds.width,
             y: 1 - rect.maxY / bounds.height,
@@ -290,4 +301,117 @@ extension CaptureAreaSelectionView {
         return result.integral
     }
 
+    func showSizeFeedback(_ message: String, shakeTarget: NSView?) {
+        sizeFeedbackClearWork?.cancel()
+        sizeFeedbackMessage = message
+        sizeFeedbackLabel.stringValue = message
+        sizeFeedbackCard.setAccessibilityValue(message)
+        sizeFeedbackCard.setAccessibilityLabel(message)
+        updateSizeWellErrorBorder(active: true)
+        layoutSizeFeedback(scale: controlCardScale)
+        if sizeFeedbackCard.isHidden {
+            sizeFeedbackCard.isHidden = false
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                sizeFeedbackCard.alphaValue = 1
+            } else {
+                sizeFeedbackCard.alphaValue = 0
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = SpringMotion.Kind.insertion.duration
+                    context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    sizeFeedbackCard.animator().alphaValue = 1
+                }
+            }
+        } else {
+            sizeFeedbackCard.alphaValue = 1
+        }
+        if let shakeTarget, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let shake = CAKeyframeAnimation(keyPath: "transform.translation.x")
+            shake.values = [0, -5, 5, -3.5, 3.5, -1.5, 0]
+            shake.duration = 0.28
+            shake.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            shakeTarget.layer?.add(shake, forKey: "capture.size.shake")
+        }
+        let clearWork = DispatchWorkItem { [weak self] in
+            self?.clearSizeFeedback(animated: true)
+        }
+        sizeFeedbackClearWork = clearWork
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5, execute: clearWork)
+    }
+
+    func clearSizeFeedback(animated: Bool = false) {
+        sizeFeedbackClearWork?.cancel()
+        sizeFeedbackClearWork = nil
+        guard sizeFeedbackMessage != nil || !sizeFeedbackCard.isHidden else { return }
+        sizeFeedbackMessage = nil
+        updateSizeWellErrorBorder(active: false)
+        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = SpringMotion.Kind.removal.duration
+                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                sizeFeedbackCard.animator().alphaValue = 0
+            } completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.sizeFeedbackMessage == nil else { return }
+                    self.sizeFeedbackCard.isHidden = true
+                }
+            }
+        } else {
+            sizeFeedbackCard.alphaValue = 0
+            sizeFeedbackCard.isHidden = true
+        }
+    }
+
+    func layoutSizeFeedback(scale: CGFloat) {
+        guard let message = sizeFeedbackMessage else {
+            sizeFeedbackCard.isHidden = true
+            return
+        }
+        let font = NSFont.systemFont(ofSize: 12 * scale, weight: .medium)
+        sizeFeedbackLabel.font = font
+        sizeFeedbackLabel.stringValue = message
+        let measured = sizeFeedbackLabel.sizeThatFits(NSSize(width: 420 * scale, height: 32 * scale))
+        let available = controlsAvailableBounds
+        let horizontalPad = 14 * scale
+        let cardWidth = min(max(ceil(measured.width) + horizontalPad * 2, 120 * scale), max(available.width - 16 * scale, 120 * scale))
+        let cardHeight = 30 * scale
+
+        let x: CGFloat
+        let y: CGFloat
+        if !controlCard.isHidden {
+            let controlFrame = controlCardTransition.visibleFrame(of: controlCard)
+            let wellInView = convert(sizeWell.frame, from: controlCard)
+            let preferredX = wellInView.midX - cardWidth / 2
+            x = min(max(preferredX, available.minX + 8 * scale), available.maxX - cardWidth - 8 * scale)
+            let aboveY = controlFrame.maxY + 8 * scale
+            if aboveY + cardHeight <= available.maxY - 6 * scale {
+                y = aboveY
+            } else {
+                y = max(available.minY + 6 * scale, controlFrame.minY - cardHeight - 8 * scale)
+            }
+        } else if !escapeHintCard.isHidden {
+            let hintFrame = escapeHintCard.frame
+            x = min(max(hintFrame.midX - cardWidth / 2, available.minX + 8 * scale), available.maxX - cardWidth - 8 * scale)
+            let aboveY = hintFrame.maxY + 8 * scale
+            y = aboveY + cardHeight <= available.maxY - 6 * scale
+                ? aboveY : max(available.minY + 6 * scale, hintFrame.minY - cardHeight - 8 * scale)
+        } else {
+            x = available.midX - cardWidth / 2
+            y = available.midY - cardHeight / 2
+        }
+
+        sizeFeedbackCard.frame = CGRect(x: x, y: y, width: cardWidth, height: cardHeight).integral
+        sizeFeedbackCard.layer?.cornerRadius = cardHeight / 2
+        sizeFeedbackCard.layer?.cornerCurve = .continuous
+        sizeFeedbackLabel.frame = CGRect(
+            x: horizontalPad,
+            y: (cardHeight - measured.height) / 2,
+            width: cardWidth - horizontalPad * 2,
+            height: measured.height
+        ).integral
+    }
+
+    private func updateSizeWellErrorBorder(active: Bool) {
+        sizeWell.layer?.borderWidth = active ? max(1, controlCardScale * 1.2) : 0
+        sizeWell.layer?.borderColor = active ? NSColor.systemRed.withAlphaComponent(0.75).cgColor : nil
+    }
 }
