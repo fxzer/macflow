@@ -858,7 +858,7 @@ struct EditorInspectorView: View {
                 )
                 if canvas.contentScale < 0.999 {
                     HStack(spacing: 6) {
-                        Text(appLocalized("素材缩放 \(EditorSliderValueFormat.multiplier.text(for: canvas.contentScale)) 会额外收缩画面"))
+                        Text(String(format: appLocalized("素材缩放 %@ 会额外收缩画面"), EditorSliderValueFormat.multiplier.text(for: canvas.contentScale)))
                             .font(.appUI(size: 11))
                             .foregroundStyle(.secondary)
                         Spacer(minLength: 4)

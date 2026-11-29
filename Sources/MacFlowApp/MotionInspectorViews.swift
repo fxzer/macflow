@@ -703,7 +703,7 @@ struct MotionTimingControls: View {
                 onTextPreviewValidityChanged: onDurationTextPreviewValidityChanged
             )
             if timing.duration - timing.leadInDuration > 0.01 {
-                Text("过渡完成后保持 \(EditorSliderValueFormat.compact(timing.duration - min(timing.leadInDuration, timing.duration)))s")
+                Text(String(format: appLocalized("过渡完成后保持 %@s"), EditorSliderValueFormat.compact(timing.duration - min(timing.leadInDuration, timing.duration))))
                     .font(.appUI(size: 10))
                     .foregroundStyle(.secondary)
             }

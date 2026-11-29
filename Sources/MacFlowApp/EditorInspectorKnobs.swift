@@ -397,7 +397,7 @@ struct EditorMixerStrip: View {
             EditorTransactionalReadout(
                 editorStore: editorStore, title: "音量", value: volume, range: 0...1,
                 commandScope: commandScope, format: .percent,
-                accessibilityTitle: "\(title)音量", isActive: isDragging,
+                accessibilityTitle: String(format: appLocalized("%@音量"), appLocalized(title)), isActive: isDragging,
                 isTextEditing: $isTextEditing, onError: onError
             )
             .disabled(muted)
@@ -464,7 +464,7 @@ struct EditorMixerStrip: View {
                     let proposed = 1 - (Double(drag.location.y) - capHeight / 2) / Double(travel)
                     volume.wrappedValue = min(max(proposed, 0), 1)
                     EditorConsoleHUD.shared.show(
-                        label: "\(title)音量",
+                        label: String(format: appLocalized("%@音量"), appLocalized(title)),
                         value: EditorSliderValueFormat.percent.text(for: volume.wrappedValue)
                     )
                 }
@@ -474,7 +474,7 @@ struct EditorMixerStrip: View {
                     EditorConsoleHUD.shared.release()
                     updateEditorContinuousInteraction(
                         store: editorStore, isEditing: false, commandScope: commandScope,
-                        actionName: "\(title)音量", onError: onError
+                        actionName: String(format: appLocalized("%@音量"), appLocalized(title)), onError: onError
                     )
                 }
         )
@@ -488,12 +488,12 @@ struct EditorMixerStrip: View {
             volume.wrappedValue = min(max(volume.wrappedValue + (up ? 1 : -1) * (press.modifiers.contains(.shift) ? 0.1 : 0.02), 0), 1)
             updateEditorContinuousInteraction(
                 store: editorStore, isEditing: false, commandScope: commandScope,
-                actionName: "\(title)音量", onError: onError
+                actionName: String(format: appLocalized("%@音量"), appLocalized(title)), onError: onError
             )
             return .handled
         }
         .accessibilityElement()
-        .accessibilityLabel(appLocalized("\(title)音量"))
+        .accessibilityLabel(String(format: appLocalized("%@音量"), appLocalized(title)))
         .accessibilityValue(EditorSliderValueFormat.percent.text(for: volume.wrappedValue))
         .accessibilityAdjustableAction { direction in
             _ = editorStore.beginContinuousInteraction(commandScope: commandScope)
@@ -504,7 +504,7 @@ struct EditorMixerStrip: View {
             }
             updateEditorContinuousInteraction(
                 store: editorStore, isEditing: false, commandScope: commandScope,
-                actionName: "\(title)音量", onError: onError
+                actionName: String(format: appLocalized("%@音量"), appLocalized(title)), onError: onError
             )
         }
     }
