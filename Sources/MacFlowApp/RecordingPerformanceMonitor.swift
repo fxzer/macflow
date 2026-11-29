@@ -71,14 +71,20 @@ final class RecordingPerformanceMonitor: @unchecked Sendable {
     }
 
     private static func cpuCounters() -> CPUCounters? {
-        var taskInfo = proc_taskinfo()
-        let taskSize = Int32(MemoryLayout<proc_taskinfo>.stride)
-        let result = withUnsafeMutablePointer(to: &taskInfo) { pointer in
-            pointer.withMemoryRebound(to: UInt8.self, capacity: Int(taskSize)) {
-                proc_pidinfo(getpid(), PROC_PIDTASKINFO, 0, $0, taskSize)
+        var ts = timespec()
+        guard clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) == 0 else { return nil }
+        let processNanoseconds = UInt64(max(ts.tv_sec, 0)) &* 1_000_000_000 &+ UInt64(max(ts.tv_nsec, 0))
+
+        var vmInfo = task_vm_info_data_t()
+        var vmCount = mach_msg_type_number_t(
+            MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size
+        )
+        let vmResult = withUnsafeMutablePointer(to: &vmInfo) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(vmCount)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &vmCount)
             }
         }
-        guard result == taskSize else { return nil }
+        guard vmResult == KERN_SUCCESS else { return nil }
 
         var cpuLoad = host_cpu_load_info_data_t()
         var count = mach_msg_type_number_t(
@@ -95,8 +101,8 @@ final class RecordingPerformanceMonitor: @unchecked Sendable {
         let idle = UInt64(cpuLoad.cpu_ticks.2)
         let nice = UInt64(cpuLoad.cpu_ticks.3)
         return CPUCounters(
-            processNanoseconds: taskInfo.pti_total_user &+ taskInfo.pti_total_system,
-            residentBytes: taskInfo.pti_resident_size,
+            processNanoseconds: processNanoseconds,
+            residentBytes: vmInfo.phys_footprint,
             systemUsedTicks: user &+ system &+ nice,
             systemTotalTicks: user &+ system &+ idle &+ nice
         )
