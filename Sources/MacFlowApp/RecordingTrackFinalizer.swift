@@ -106,7 +106,7 @@ enum RecordingTrackFinalizerError: LocalizedError, Equatable, Sendable {
 
 @MainActor
 struct RecordingTrackFinalizerOperations {
-    var freezePointer: @MainActor @Sendable (RecordingRunID) -> [PointerEventRecord]
+    var freezePointer: @MainActor @Sendable (RecordingRunID) -> Task<[PointerEventRecord], Never>
     var stopScreen: @MainActor @Sendable (RecordingRunID) async throws -> URL?
     var stopIOSDevice: @MainActor @Sendable (RecordingRunID) async throws -> Void
     var stopCamera: @MainActor @Sendable (RecordingRunID) async throws -> Void
@@ -191,10 +191,11 @@ final class RecordingTrackFinalizer {
         }
 
         // This is the capture boundary: remove the global event monitor and
-        // freeze pointer records before creating a task or reaching any await.
+        // freeze pointer records before reaching any await. Disk I/O can drain
+        // concurrently with the media writers after the input is frozen.
         let frozenPointerEvents = request.startedTracks.contains(.pointer)
             ? operations.freezePointer(request.runID)
-            : []
+            : nil
         let operations = operations
         let task = Task { @MainActor in
             await Self.perform(
@@ -214,7 +215,7 @@ final class RecordingTrackFinalizer {
 
     private static func perform(
         request: RecordingTrackFinalizationRequest,
-        frozenPointerEvents: [PointerEventRecord],
+        frozenPointerEvents: Task<[PointerEventRecord], Never>?,
         operations: RecordingTrackFinalizerOperations
     ) async -> RecordingTrackFinalizationResult {
         async let primary = stopPrimary(request: request, operations: operations)
@@ -233,7 +234,7 @@ final class RecordingTrackFinalizer {
         let values = await (primary, camera, microphone)
         return RecordingTrackFinalizationResult(
             request: request,
-            pointerEvents: frozenPointerEvents,
+            pointerEvents: await frozenPointerEvents?.value ?? [],
             outcomes: [values.0, values.1, values.2].compactMap { $0 }
         )
     }

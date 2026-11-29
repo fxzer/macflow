@@ -164,7 +164,7 @@ final class RecordingLifecycleSafetyTests: XCTestCase {
         model.phase = .recording
         var stops = 0
         model.trackFinalizer = RecordingTrackFinalizer(operations: RecordingTrackFinalizerOperations(
-            freezePointer: { _ in [] },
+            freezePointer: { _ in Task { [] } },
             stopScreen: { _ in
                 stops += 1
                 XCTAssertFalse(Task.isCancelled)
@@ -353,7 +353,7 @@ final class RecordingLifecycleSafetyTests: XCTestCase {
         XCTAssertEqual(accumulated.p99, exact.p99, accuracy: 0.001)
     }
 
-    func testPointerEventBufferChunkedSpoolingPreservesAllRecordsAndCleansTempFile() throws {
+    func testPointerEventBufferChunkedSpoolingPreservesFrozenRecordsAndCleansTempFile() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pointer-spool-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -378,7 +378,12 @@ final class RecordingLifecycleSafetyTests: XCTestCase {
                 )
             )
         }
-        let stopped = buffer.stop()
+        let readFrozenEvents = buffer.freeze()
+        buffer.receive(
+            type: .leftMouseDown, timestamp: 126,
+            quartzLocation: CGPoint(x: 500, y: 600), flags: []
+        )
+        let stopped = await Task.detached { readFrozenEvents() }.value
         XCTAssertEqual(stopped.count, 5_001)
         XCTAssertEqual(stopped.first?.time ?? -1, 0, accuracy: 0.000_001)
         XCTAssertEqual(stopped.last?.time ?? -1, 25.0, accuracy: 0.000_001)
@@ -390,7 +395,7 @@ final class RecordingLifecycleSafetyTests: XCTestCase {
         var resumeStop: CheckedContinuation<URL?, Never>?
         let stopEntered = expectation(description: "进入停止收尾")
         model.trackFinalizer = RecordingTrackFinalizer(operations: RecordingTrackFinalizerOperations(
-            freezePointer: { _ in [] },
+            freezePointer: { _ in Task { [] } },
             stopScreen: { _ in
                 await withCheckedContinuation { continuation in
                     resumeStop = continuation
@@ -424,7 +429,7 @@ final class RecordingLifecycleSafetyTests: XCTestCase {
     func testAbandonRecordingPublishesDiscardNoticeWithoutProgressCapsule() async throws {
         let model = makeModel()
         model.trackFinalizer = RecordingTrackFinalizer(operations: RecordingTrackFinalizerOperations(
-            freezePointer: { _ in [] },
+            freezePointer: { _ in Task { [] } },
             stopScreen: { _ in nil },
             stopIOSDevice: { _ in },
             stopCamera: { _ in },

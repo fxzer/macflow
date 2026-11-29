@@ -224,7 +224,7 @@ final class PointerEventBuffer: @unchecked Sendable {
         lock.unlock()
     }
 
-    func stop() -> [PointerEventRecord] {
+    func freeze() -> @Sendable () -> [PointerEventRecord] {
         lock.lock()
         startedAtUptime = nil
         pausedAtUptime = nil
@@ -246,29 +246,31 @@ final class PointerEventBuffer: @unchecked Sendable {
                     resetSpoolLockedOnQueue(removing: activeSpoolURL)
                 }
             }
-            return isMonotonic ? remaining : remaining.sorted { $0.time < $1.time }
+            return { isMonotonic ? remaining : remaining.sorted { $0.time < $1.time } }
         }
 
-        return spoolQueue.sync {
-            if !remaining.isEmpty {
-                appendSpoolChunkOnQueue(remaining, to: activeSpoolURL)
+        return { [self] in
+            spoolQueue.sync {
+                if !remaining.isEmpty {
+                    appendSpoolChunkOnQueue(remaining, to: activeSpoolURL)
+                }
+                try? spoolFileHandle?.synchronize()
+                try? spoolFileHandle?.close()
+                spoolFileHandle = nil
+                defer {
+                    try? FileManager.default.removeItem(at: activeSpoolURL)
+                    spoolDidFail = false
+                    spoolFallbackRecords = []
+                }
+                var merged: [PointerEventRecord] = []
+                if let decoded = try? ProjectStore.decodePointerEvents(at: activeSpoolURL) {
+                    merged = decoded
+                }
+                if !spoolFallbackRecords.isEmpty {
+                    merged.append(contentsOf: spoolFallbackRecords)
+                }
+                return isMonotonic ? merged : merged.sorted { $0.time < $1.time }
             }
-            try? spoolFileHandle?.synchronize()
-            try? spoolFileHandle?.close()
-            spoolFileHandle = nil
-            defer {
-                try? FileManager.default.removeItem(at: activeSpoolURL)
-                spoolDidFail = false
-                spoolFallbackRecords = []
-            }
-            var merged: [PointerEventRecord] = []
-            if let decoded = try? ProjectStore.decodePointerEvents(at: activeSpoolURL) {
-                merged = decoded
-            }
-            if !spoolFallbackRecords.isEmpty {
-                merged.append(contentsOf: spoolFallbackRecords)
-            }
-            return isMonotonic ? merged : merged.sorted { $0.time < $1.time }
         }
     }
 
@@ -603,7 +605,8 @@ final class PointerEventRecorder {
         frameSource: PointerCaptureFrameSource,
         spoolURL: URL? = nil
     ) async -> PointerRecordingStart? {
-        _ = stop()
+        _ = await stop().value
+        guard !Task.isCancelled else { return nil }
         guard let initialFrame = frameSource.currentFrame() else { return nil }
         self.frameSource = frameSource
         // REC-002/CUR-001: record the exact pointer epoch in the same Core Media
@@ -631,14 +634,14 @@ final class PointerEventRecorder {
         installCursorShapeTimer()
         if !(await installEventTap()) { installMonitorFallback() }
         guard !Task.isCancelled else {
-            _ = stop()
+            _ = await stop().value
             return nil
         }
         return PointerRecordingStart(wallTime: wallTime, hostTime: hostTime)
     }
 
     @discardableResult
-    func stop() -> [PointerEventRecord] {
+    func stop() -> Task<[PointerEventRecord], Never> {
         frameRefreshTimer?.invalidate()
         frameRefreshTimer = nil
         cursorShapeTimer?.invalidate()
@@ -659,7 +662,8 @@ final class PointerEventRecorder {
         }
         previousMouseCoalescingEnabled = nil
         frameSource = nil
-        return buffer.stop()
+        let readFrozenEvents = buffer.freeze()
+        return Task.detached(priority: .userInitiated) { readFrozenEvents() }
     }
 
     func pause() {
