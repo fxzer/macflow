@@ -169,10 +169,19 @@ final class Phase3UXAndErrorTests: XCTestCase {
         XCTAssertFalse(view.hasValidSelection)
         XCTAssertNil(view.selectionRect)
         XCTAssertFalse(view.escapeHintCard.isHidden)
+        let pillButtons = view.escapeHintCard.subviews.compactMap { $0 as? AreaHintPillButton }
         let restoreButton = try XCTUnwrap(
-            view.escapeHintCard.subviews.compactMap { $0 as? AreaActionButton }.first
+            pillButtons.first { $0.accessibilityIdentifier() == "capture.area.restore-last" }
+        )
+        let escapeCancelButton = try XCTUnwrap(
+            pillButtons.first { $0.accessibilityIdentifier() == "capture.area.escape-cancel" }
         )
         XCTAssertFalse(restoreButton.isHidden)
+        XCTAssertEqual(restoreButton.frame.height, escapeCancelButton.frame.height, accuracy: 0.5)
+        XCTAssertEqual(restoreButton.frame.height, CaptureSelectionStyle.hintActionHeight, accuracy: 0.5)
+        XCTAssertEqual(view.escapeHintCard.frame.height, CaptureSelectionStyle.hintCapsuleHeight, accuracy: 0.5)
+        XCTAssertEqual(view.escapeHintCard.frame.minY, CaptureSelectionStyle.hintBottomPadding, accuracy: 2)
+        XCTAssertLessThan(restoreButton.frame.maxX, escapeCancelButton.frame.minX)
         XCTAssertTrue((restoreButton.accessibilityLabel() ?? "").contains("恢复上次") ||
                        (restoreButton.accessibilityLabel() ?? "").contains("Use Last"))
         XCTAssertTrue((restoreButton.toolTip ?? "").contains("1536×960"))
@@ -224,9 +233,6 @@ final class Phase3UXAndErrorTests: XCTestCase {
         XCTAssertNil(view.selectionRect)
 
         // Window reuse after retirement must re-enable restoreLastButton and escapeCancelButton.
-        let escapeCancelButton = try XCTUnwrap(
-            view.escapeHintCard.subviews.compactMap { $0 as? AreaEscapeCancelButton }.first
-        )
         view.prepareForRetirement()
         XCTAssertFalse(restoreButton.isEnabled)
         XCTAssertFalse(escapeCancelButton.isEnabled)
