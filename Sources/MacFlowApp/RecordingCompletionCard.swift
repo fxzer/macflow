@@ -65,7 +65,7 @@ struct RecordingCompletionCard: View {
 
     private var displayedError: String? {
         let messages = [
-            model.errorMessage,
+            model.lastProblem?.message,
             model.completedRecordingExportError,
             exporter.errorMessage,
         ]
@@ -359,6 +359,7 @@ struct RecordingCompletionCard: View {
             .buttonStyle(.plain)
             .disabled(isBusy)
             .onHover { titleHovered = $0 }
+            .animation(SpringMotion.hover, value: titleHovered)
             .help(appLocalized("点击重命名"))
             .accessibilityLabel(appLocalized("点击重命名"))
             .accessibilityValue(model.project.title)

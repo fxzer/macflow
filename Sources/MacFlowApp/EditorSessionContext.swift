@@ -98,7 +98,7 @@ struct EditorWallpaperResolver: Sendable {
 @MainActor
 final class EditorHostActions: ObservableObject {
     @Published private(set) var persistenceStatus: ProjectPersistenceStatus
-    @Published private(set) var errorMessage: String?
+    @Published private(set) var lastProblem: AppProblem?
     @Published private(set) var errorRevision: UInt64 = 0
 
     private let openProjectAction: () -> Void
@@ -110,7 +110,7 @@ final class EditorHostActions: ObservableObject {
     private let importOverlayImageAction: () -> String?
     private let importOverlayImageFromURLAction: (URL) -> String?
     private let pasteOverlayImageAction: () -> String?
-    private let setErrorAction: (String?) -> Void
+    private let setProblemAction: (AppProblem?) -> Void
     private let saveProjectAction: () -> Void
     private let revealProjectAction: () -> Void
     private let exportSourceMediaAction: () -> Void
@@ -121,9 +121,9 @@ final class EditorHostActions: ObservableObject {
 
     init(
         persistenceStatus: ProjectPersistenceStatus,
-        errorMessage: String?,
+        lastProblem: AppProblem?,
         persistenceStatusUpdates: AnyPublisher<ProjectPersistenceStatus, Never>,
-        errorMessageUpdates: AnyPublisher<String?, Never>,
+        problemUpdates: AnyPublisher<AppProblem?, Never>,
         openProject: @escaping () -> Void,
         deleteProject: @escaping () -> Void,
         chooseWallpaper: @escaping () -> BackgroundSource?,
@@ -133,7 +133,7 @@ final class EditorHostActions: ObservableObject {
         importOverlayImage: @escaping () -> String? = { nil },
         importOverlayImageFromURL: @escaping (URL) -> String? = { _ in nil },
         pasteOverlayImage: @escaping () -> String? = { nil },
-        setError: @escaping (String?) -> Void,
+        setProblem: @escaping (AppProblem?) -> Void,
         saveProject: @escaping () -> Void = {},
         revealProject: @escaping () -> Void = {},
         exportSourceMedia: @escaping () -> Void = {},
@@ -142,7 +142,7 @@ final class EditorHostActions: ObservableObject {
         renameProject: @escaping (String) -> URL? = { _ in nil }
     ) {
         self.persistenceStatus = persistenceStatus
-        self.errorMessage = errorMessage
+        self.lastProblem = lastProblem
         openProjectAction = openProject
         deleteProjectAction = deleteProject
         chooseWallpaperAction = chooseWallpaper
@@ -152,7 +152,7 @@ final class EditorHostActions: ObservableObject {
         importOverlayImageAction = importOverlayImage
         importOverlayImageFromURLAction = importOverlayImageFromURL
         pasteOverlayImageAction = pasteOverlayImage
-        setErrorAction = setError
+        setProblemAction = setProblem
         saveProjectAction = saveProject
         revealProjectAction = revealProject
         exportSourceMediaAction = exportSourceMedia
@@ -167,12 +167,12 @@ final class EditorHostActions: ObservableObject {
                 self?.persistenceStatus = status
             }
             .store(in: &subscriptions)
-        errorMessageUpdates
-            .sink { [weak self] message in
+        problemUpdates
+            .sink { [weak self] problem in
                 guard let self else { return }
                 // A repeated failure is a new notice and gets its full reading
                 // time; an older card's timer must not clear the new one.
-                if self.errorMessage != message { self.errorMessage = message }
+                if self.lastProblem != problem { self.lastProblem = problem }
                 self.errorRevision &+= 1
             }
             .store(in: &subscriptions)
@@ -214,12 +214,20 @@ final class EditorHostActions: ObservableObject {
         pasteOverlayImageAction()
     }
 
+    func reportProblem(_ problem: AppProblem?) {
+        setProblemAction(problem)
+    }
+
     func reportError(_ message: String) {
-        setErrorAction(message)
+        setProblemAction(.info(message))
+    }
+
+    func reportError(_ error: any Error) {
+        setProblemAction(AppProblem.from(error, defaultSeverity: .info))
     }
 
     func clearError() {
-        setErrorAction(nil)
+        setProblemAction(nil)
     }
 
     func saveProjectImmediately() {
@@ -384,9 +392,9 @@ extension EditorSessionContext {
             .eraseToAnyPublisher()
         let hostActions = EditorHostActions(
             persistenceStatus: initialPersistenceStatus,
-            errorMessage: model.errorMessage,
+            lastProblem: model.lastProblem,
             persistenceStatusUpdates: persistenceStatusUpdates,
-            errorMessageUpdates: model.$errorMessage
+            problemUpdates: model.$lastProblem
                 .filter { [weak model] _ in model?.editorSessionID == id.rawValue }
                 .removeDuplicates()
                 .eraseToAnyPublisher(),
@@ -426,9 +434,9 @@ extension EditorSessionContext {
                 guard model?.editorSessionID == id.rawValue else { return nil }
                 return model?.importOverlayImageFromPasteboard()?.relativePath
             },
-            setError: { [weak model] message in
+            setProblem: { [weak model] problem in
                 guard model?.editorSessionID == id.rawValue else { return }
-                model?.errorMessage = message
+                model?.reportProblem(problem)
             },
             saveProject: { [weak model] in
                 guard model?.editorSessionID == id.rawValue else { return }
@@ -461,7 +469,7 @@ extension EditorSessionContext {
                     }
                     return newURL
                 } catch {
-                    model?.errorMessage = "重命名项目包失败：\(error.localizedDescription)"
+                    model?.reportProblem(AppProblem.from(error, prefixFormat: "重命名项目包失败：%@", defaultSeverity: .info))
                     return nil
                 }
             }

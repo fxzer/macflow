@@ -41,10 +41,10 @@ struct RecordingBar: View {
                 : RecorderAccessibilityID.phaseRecording
         )
         .appDialog(isPresented: Binding(
-            get: { model.errorMessage != nil },
-            set: { if !$0 { model.errorMessage = nil } }
+            get: { model.lastProblem.map { $0.severity != .info } ?? false },
+            set: { if !$0 { model.clearProblem() } }
         )) {
-            AppDialog(title: "录制提示", message: model.errorMessage ?? "未知错误",
+            AppDialog(title: "录制提示", message: model.lastProblem?.message ?? appLocalized("未知错误"),
                       symbol: "exclamationmark.circle",
                       actions: [.init(id: "acknowledge", title: "知道了", role: .primary)])
         }
@@ -410,7 +410,7 @@ private struct RecordingStopSpinner: View {
                     .stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                     .frame(width: 12.5, height: 12.5)
                     .rotationEffect(.degrees(spinPhase ? 360 : 0))
-                    .animation(.linear(duration: 0.72).repeatForever(autoreverses: false), value: spinPhase)
+                    .animation(.linear(duration: SpringMotion.indicatorSpinDuration).repeatForever(autoreverses: false), value: spinPhase)
                     .onAppear { spinPhase = true }
                     .onDisappear { spinPhase = false }
             }
@@ -445,7 +445,7 @@ private struct RecordingIndicator: View {
                         )
                         .frame(width: 8, height: 8)
                         .rotationEffect(.degrees(spinPhase ? 360 : 0))
-                        .animation(.linear(duration: 0.75).repeatForever(autoreverses: false), value: spinPhase)
+                        .animation(.linear(duration: SpringMotion.indicatorSpinDuration).repeatForever(autoreverses: false), value: spinPhase)
                         .onAppear { spinPhase = true }
                         .onDisappear { spinPhase = false }
                 }
@@ -457,7 +457,7 @@ private struct RecordingIndicator: View {
                     .frame(width: 8, height: 8)
                     .opacity(settledOpacity)
                     .animation(
-                        breathes ? .easeInOut(duration: 0.9).repeatForever(autoreverses: true) : SpringMotion.crossfade,
+                        breathes ? .easeInOut(duration: SpringMotion.indicatorBreathDuration).repeatForever(autoreverses: true) : SpringMotion.crossfade,
                         value: dimmed
                     )
                     .onAppear { dimmed = breathes }

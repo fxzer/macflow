@@ -26,7 +26,7 @@ final class ProjectFolderStateTests: XCTestCase {
             try FileManager.default.removeItem(at: folder)
             XCTAssertEqual(ProjectStore.savedProjectsFolder.standardizedFileURL.path, folder.standardizedFileURL.path)
             XCTAssertThrowsError(try ProjectStore.validateSavedProjectsFolder()) { error in
-                XCTAssertEqual(RecorderSetupErrorRecovery.forMessage(error.localizedDescription), .projectFolder)
+                XCTAssertEqual(AppProblem.from(error).recovery, .projectFolder)
             }
             XCTAssertThrowsError(try ProjectStore.automaticSaveDestination(for: RecorderProject(),
                 session: RecordingSession(packageURL: root.appendingPathComponent("Working.macflowproject"))))

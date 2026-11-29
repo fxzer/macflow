@@ -46,7 +46,7 @@ extension AppModel {
             } catch {
                 guard !Task.isCancelled, self.recordingRuns.isCurrent(run.id) else { return }
                 self.captureSetup.replaceConfiguration(previous)
-                self.errorMessage = String(format: appLocalized("无法更新录制画面：%@"), appErrorDescription(error))
+                self.reportProblem(AppProblem.from(error, prefixFormat: "无法更新录制画面：%@", defaultSeverity: .info))
             }
         }
     }
@@ -285,7 +285,7 @@ extension AppModel {
             while phase == .setup && configuration == expectedConfiguration &&
                   pendingRecordingRestartGeneration == generation && !cameraReadiness.permitsRecording {
                 guard !Task.isCancelled, ContinuousClock.now < deadline else {
-                    errorMessage = "摄像头尚未就绪，已暂停重新录制，请确认画面后再开始。"
+                    reportProblem(.info(appLocalized("摄像头尚未就绪，已暂停重新录制，请确认画面后再开始。")))
                     return false
                 }
                 do { try await Task.sleep(for: .milliseconds(80)) }
@@ -312,7 +312,7 @@ extension AppModel {
         }
         if exporter.isExporting || isMediaExchangeRunning {
             pendingPostCloseAction = nil
-            errorMessage = "请先完成当前项目的打开、保存或导出操作。"
+            reportProblem(.info(appLocalized("请先完成当前项目的打开、保存或导出操作。")))
             return
         }
         pendingPostCloseAction = completion
@@ -388,14 +388,14 @@ extension AppModel {
             do {
                 _ = try await workspace.flush(snapshot)
             } catch {
-                errorMessage = String(format: appLocalized("保存项目失败：%@"), appErrorDescription(error))
+                reportProblem(AppProblem.from(error, prefixFormat: "保存项目失败：%@"))
             }
         }
     }
 
     func closeProject(resumingLiveInputs: Bool = true) {
         guard currentSession == nil else {
-            errorMessage = "项目保存或关闭屏障尚未完成。"
+            reportProblem(.blocking(appLocalized("项目保存或关闭屏障尚未完成。")))
             return
         }
         cancelPendingRecordingRestart()
@@ -555,7 +555,7 @@ extension AppModel {
 
     func chooseWallpaperAsset() -> BackgroundSource? {
         guard let currentSession else {
-            errorMessage = "请先完成一次真实录制，再把壁纸保存进项目。"
+            reportProblem(.info(appLocalized("请先完成一次真实录制，再把壁纸保存进项目。")))
             return nil
         }
         let panel = NSOpenPanel()
@@ -571,25 +571,25 @@ extension AppModel {
         do {
             return try importBackgroundAsset(from: sourceURL, session: currentSession)
         } catch {
-            errorMessage = appErrorDescription(error)
+            reportProblem(AppProblem.from(error, defaultSeverity: purpose == .editing ? .info : .blocking))
             return nil
         }
     }
 
     func importWallpaperAsset(from sourceURL: URL) -> BackgroundSource? {
         guard let currentSession else {
-            errorMessage = "请先完成一次真实录制，再把壁纸保存进项目。"
+            reportProblem(.info(appLocalized("请先完成一次真实录制，再把壁纸保存进项目。")))
             return nil
         }
         guard let type = UTType(filenameExtension: sourceURL.pathExtension),
               Self.supportedWallpaperTypes.contains(where: { type.conforms(to: $0) }) else {
-            errorMessage = appLocalized("不支持该文件格式，请选择 PNG、JPG、HEIC、TIFF、MP4 或 MOV。")
+            reportProblem(.info(appLocalized("不支持该文件格式，请选择 PNG、JPG、HEIC、TIFF、MP4 或 MOV。")))
             return nil
         }
         do {
             return try importBackgroundAsset(from: sourceURL, session: currentSession)
         } catch {
-            errorMessage = appErrorDescription(error)
+            reportProblem(AppProblem.from(error, defaultSeverity: purpose == .editing ? .info : .blocking))
             return nil
         }
     }
@@ -615,7 +615,7 @@ extension AppModel {
 
     func chooseOverlayImageAsset() -> (relativePath: String, url: URL)? {
         guard let currentSession else {
-            errorMessage = "请先打开一个可编辑项目。"
+            reportProblem(.info(appLocalized("请先打开一个可编辑项目。")))
             return nil
         }
         let panel = NSOpenPanel()
@@ -631,14 +631,14 @@ extension AppModel {
                 session: currentSession
             )
         } catch {
-            errorMessage = appErrorDescription(error)
+            reportProblem(AppProblem.from(error, defaultSeverity: purpose == .editing ? .info : .blocking))
             return nil
         }
     }
 
     func importOverlayImageAsset(from sourceURL: URL) -> String? {
         guard let currentSession else {
-            errorMessage = "请先打开一个可编辑项目。"
+            reportProblem(.info(appLocalized("请先打开一个可编辑项目。")))
             return nil
         }
         do {
@@ -647,7 +647,7 @@ extension AppModel {
                 session: currentSession
             ).relativePath
         } catch {
-            errorMessage = appErrorDescription(error)
+            reportProblem(AppProblem.from(error, defaultSeverity: purpose == .editing ? .info : .blocking))
             return nil
         }
     }
@@ -663,7 +663,7 @@ extension AppModel {
                     session: currentSession
                 )
             } catch {
-                errorMessage = appErrorDescription(error)
+                reportProblem(AppProblem.from(error, defaultSeverity: purpose == .editing ? .info : .blocking))
                 return nil
             }
         }
@@ -680,7 +680,7 @@ extension AppModel {
                 session: currentSession
             )
         } catch {
-            errorMessage = appErrorDescription(error)
+            reportProblem(AppProblem.from(error, defaultSeverity: purpose == .editing ? .info : .blocking))
             return nil
         }
     }
@@ -689,7 +689,7 @@ extension AppModel {
     /// 壁纸与屏保只保留本机引用，不把系统素材静默复制成项目资产。
     func importCurrentDesktopWallpaper() -> BackgroundSource? {
         guard let currentSession else {
-            errorMessage = "请先完成一次真实录制，再把壁纸保存进项目。"
+            reportProblem(.info(appLocalized("请先完成一次真实录制，再把壁纸保存进项目。")))
             return nil
         }
         guard let screen = NSScreen.screens.first,
@@ -697,11 +697,11 @@ extension AppModel {
               let sourceURL = SystemWallpaperLibrary.resolvedMediaURL(
                   forDesktopImageURL: desktopURL
               ) else {
-            errorMessage = "无法读取当前桌面壁纸。"
+            reportProblem(.info(appLocalized("无法读取当前桌面壁纸。")))
             return nil
         }
         guard FileManager.default.isReadableFile(atPath: sourceURL.path) else {
-            errorMessage = "当前桌面资源不可读取。"
+            reportProblem(.info(appLocalized("当前桌面资源不可读取。")))
             return nil
         }
         if SystemWallpaperLibrary.isAppleManagedMediaURL(sourceURL) {
@@ -712,7 +712,7 @@ extension AppModel {
         do {
             return try importBackgroundAsset(from: sourceURL, session: currentSession)
         } catch {
-            errorMessage = appErrorDescription(error)
+            reportProblem(AppProblem.from(error, defaultSeverity: purpose == .editing ? .info : .blocking))
             return nil
         }
     }
@@ -770,7 +770,7 @@ extension AppModel {
                 }.value
                 FinderReveal.select(folder)
             } catch {
-                errorMessage = String(format: appLocalized("导出项目源文件失败：%@"), appErrorDescription(error))
+                reportProblem(AppProblem.from(error, prefixFormat: "导出项目源文件失败：%@", defaultSeverity: .info))
             }
         }
     }
@@ -823,7 +823,7 @@ extension AppModel {
                 editorContextRevision &+= 1
                 _ = try await workspace.flush(replacement)
             } catch {
-                errorMessage = String(format: appLocalized("替换摄像头文件失败：%@"), appErrorDescription(error))
+                reportProblem(AppProblem.from(error, prefixFormat: "替换摄像头文件失败：%@", defaultSeverity: .info))
             }
         }
     }
@@ -850,7 +850,7 @@ extension AppModel {
         do {
             _ = try ProjectFolderSelection.choose()
         } catch {
-            errorMessage = String(format: appLocalized("无法设置项目保存位置：%@"), appErrorDescription(error))
+            reportProblem(AppProblem.from(error, prefixFormat: "无法设置项目保存位置：%@"))
         }
     }
 
@@ -900,12 +900,12 @@ extension AppModel {
 
     func requestOpenProject(at packageURL: URL) {
         guard ProjectPackageFormat.recognizes(packageURL) else {
-            errorMessage = appLocalized("只能打开 MacFlow 项目。")
+            reportProblem(.blocking(appLocalized("只能打开 MacFlow 项目。")))
             return
         }
         if WindowCoordinator.routeProjectOpen(at: packageURL, from: self) { return }
         if purpose == .editing, exporter.isExporting || isMediaExchangeRunning {
-            errorMessage = "请先完成当前项目的打开、保存或导出操作。"
+            reportProblem(.info(appLocalized("请先完成当前项目的打开、保存或导出操作。")))
             return
         }
         switch phase {
@@ -922,7 +922,7 @@ extension AppModel {
             // take while its completion decision is still pending.
             WindowCoordinator.bringCurrentWindowFront()
         case .preparing, .recording, .finishing:
-            errorMessage = "录制准备、录制或写入期间不能打开其他项目。请先结束当前操作。"
+            reportProblem(.info(appLocalized("录制准备、录制或写入期间不能打开其他项目。请先结束当前操作。")))
         }
     }
 
@@ -982,7 +982,7 @@ extension AppModel {
                     }
                 } catch {
                     guard !Task.isCancelled else { return }
-                    errorMessage = String(format: appLocalized("打开新项目前无法安全保存当前项目：%@"), appErrorDescription(error))
+                    reportProblem(AppProblem.from(error, prefixFormat: "打开新项目前无法安全保存当前项目：%@"))
                     recorderTransitionStage = .idle
                     phase = .editor
                     return
@@ -1010,7 +1010,7 @@ extension AppModel {
                 projectOpenLogger.error(
                     "project open failed url=\(packageURL.path, privacy: .private) error=\(String(reflecting: error), privacy: .public)"
                 )
-                errorMessage = appErrorDescription(error)
+                reportProblem(AppProblem.from(error))
                 resumeLiveInputIndicatorsForSetup()
                 recorderTransitionStage = .idle
                 phase = .setup
@@ -1037,9 +1037,11 @@ extension AppModel {
         cameraRecordingURL = loaded.cameraRecordingURL
         microphoneRecordingURL = loaded.microphoneRecordingURL
         pointerEvents = loaded.pointerEvents
-        errorMessage = loaded.warnings.isEmpty
-            ? nil
-            : "项目已打开，但\(loaded.warnings.joined(separator: " "))"
+        if loaded.warnings.isEmpty {
+            clearProblem()
+        } else {
+            reportProblem(.projectOpenedWithWarnings(loaded.warnings))
+        }
         exporter.resetResultForNewEditorSession()
         editorSessionID = UUID()
         phase = .editor
@@ -1127,9 +1129,8 @@ extension AppModel {
             WindowCoordinator.endCaptureSourceSelection(restoringRecorder: false)
         }
         if hasRequiredRecordingPermissions,
-           let message = errorMessage,
-           RecorderSetupErrorRecovery.isPermissionMessage(message) {
-            errorMessage = nil
+           lastProblem?.isPermissionRelated == true {
+            clearProblem()
         }
     }
 
@@ -1184,7 +1185,7 @@ extension AppModel {
         _ permission: RequiredRecordingPermissionKind
     ) {
         guard phase == .setup else { return }
-        errorMessage = nil
+        clearProblem()
         captureSetup.stopPresentation()
         WindowCoordinator.endCaptureSourceSelection(restoringRecorder: false)
         // This button has one job: open the exact settings page. Calling the
@@ -1301,7 +1302,7 @@ extension AppModel {
         cameraRuntimeFormat = nil
         refreshAvailableCameraResolutions(deviceUniqueID: device?.id)
         saveCameraPreference(device)
-        if clearingError { errorMessage = nil }
+        if clearingError { clearProblem() }
         if let device {
             startCameraPreview(device, operation: operation)
         } else {
@@ -1324,7 +1325,7 @@ extension AppModel {
         cameraPreviewTask = nil
         captureSetup.setCameraCaptureResolution(resolution)
         cameraRuntimeFormat = nil
-        errorMessage = nil
+        clearProblem()
         startCameraPreview(device, operation: operation)
     }
 
@@ -1339,7 +1340,7 @@ extension AppModel {
         microphoneInputLevel.update(0)
         captureSetup.setMicrophone(device)
         saveMicrophonePreference(device)
-        if clearingError { errorMessage = nil }
+        if clearingError { clearProblem() }
         if let device {
             startMicrophoneMeter(device, operation: operation)
         } else {

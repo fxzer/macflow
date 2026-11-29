@@ -33,7 +33,7 @@ private struct EditorCopiedClip: Codable {
     let stickerSourceURL: URL?
 }
 
-private enum EditorClipPasteError: LocalizedError {
+enum EditorClipPasteError: LocalizedError {
     case insufficientSpace, occupiedLane, unavailableImage, unavailableCamera, changedDuringImport
     var errorDescription: String? {
         switch self {
@@ -357,13 +357,13 @@ extension EditorTimelineView {
     func copyTimelineClip(_ selection: EditorSelection?) {
         guard !editorStore.cropPresentation.isActive else { return }
         do { try EditorClipClipboard.shared.copy(from: editorStore, selection: selection, context: context) }
-        catch { onError(error.localizedDescription) }
+        catch { reportTransferError(error) }
     }
 
     func pasteTimelineAttributes(_ selection: EditorSelection?) {
         guard !editorStore.cropPresentation.isActive else { return }
         do { try EditorClipClipboard.shared.pasteAttributes(into: editorStore, selection: selection) }
-        catch { onError(error.localizedDescription) }
+        catch { reportTransferError(error) }
     }
 
     func pasteTimelineClip(at time: TimeInterval) {
@@ -387,7 +387,15 @@ extension EditorTimelineView {
                 playbackController.seek(to: pasted.startTime, pausing: true)
                 scrollTimelineToEndpointIfNeeded(pasted.startTime)
             } catch is CancellationError { }
-            catch { onError(error.localizedDescription) }
+            catch { reportTransferError(error) }
+        }
+    }
+
+    private func reportTransferError(_ error: any Error) {
+        if let onProblem {
+            onProblem(AppProblem.from(error, defaultSeverity: .info))
+        } else {
+            onError(error.localizedDescription)
         }
     }
 

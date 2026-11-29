@@ -3,25 +3,66 @@ import Combine
 import QuartzCore
 import SwiftUI
 
+struct RecorderTransientNoticeAction: Equatable, @unchecked Sendable {
+    let id: UUID
+    let title: String
+    let handler: @MainActor () -> Void
+
+    init(
+        id: UUID = UUID(),
+        title: String,
+        handler: @escaping @MainActor () -> Void
+    ) {
+        self.id = id
+        self.title = title
+        self.handler = handler
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.title == rhs.title
+    }
+}
+
 struct RecorderTransientNotice: Equatable, Sendable {
     let id: UUID
     let symbol: String
     let title: String
+    let allowsRecordingPhase: Bool
+    let action: RecorderTransientNoticeAction?
 
     init(
         id: UUID = UUID(),
         symbol: String = "checkmark.circle.fill",
-        title: String
+        title: String,
+        allowsRecordingPhase: Bool = false,
+        action: RecorderTransientNoticeAction? = nil
     ) {
         self.id = id
         self.symbol = symbol
         self.title = title
+        self.allowsRecordingPhase = allowsRecordingPhase
+        self.action = action
     }
 
     static var recordingDiscarded: Self {
         Self(
             symbol: "checkmark.circle.fill",
             title: appLocalized("已丢弃录制 · 可在废纸篓找回")
+        )
+    }
+
+    static func recordingDiscarded(undo: @escaping @MainActor () -> Void) -> Self {
+        Self(
+            symbol: "checkmark.circle.fill",
+            title: appLocalized("已丢弃录制 · 可在废纸篓找回"),
+            action: RecorderTransientNoticeAction(title: appLocalized("撤销"), handler: undo)
+        )
+    }
+
+    static var recordingRestored: Self {
+        Self(
+            symbol: "checkmark.circle.fill",
+            title: appLocalized("已恢复至录制历史")
         )
     }
 }
@@ -32,6 +73,7 @@ enum RecorderTransientNoticePlacement {
     static let preferredHeight: CGFloat = 34
     static let liftOffset: CGFloat = 6
     static let defaultDisplayDuration: TimeInterval = 1.5
+    static let undoableDisplayDuration: TimeInterval = 5.5
 
     /// 计算轻提示透明画布窗口位置：默认紧贴主控制条上方 10pt，顶部放不下时翻到下方 10pt，横向保持在可视屏内。
     static func frame(
@@ -66,9 +108,10 @@ enum RecorderTransientNoticePlacement {
 
 private struct RecorderTransientNoticeView: View {
     let notice: RecorderTransientNotice
+    let onAction: () -> Void
 
     var body: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
             Image(systemName: notice.symbol)
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(RecorderStyle.switchTint)
@@ -77,15 +120,32 @@ private struct RecorderTransientNoticeView: View {
                 .font(.appUI(size: 12.5, weight: .medium))
                 .foregroundStyle(RecorderStyle.ink)
                 .fixedSize()
+            if let action = notice.action {
+                Button(action.title) {
+                    onAction()
+                }
+                .buttonStyle(.plain)
+                .font(.appUI(size: 11.5, weight: .semibold))
+                .foregroundStyle(RecorderStyle.ink)
+                .padding(.horizontal, 9)
+                .frame(height: 22)
+                .background(RecorderStyle.well, in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(RecorderStyle.line, lineWidth: 0.5)
+                }
+                .contentShape(Capsule())
+                .accessibilityIdentifier("recorder.transient-notice.action")
+            }
         }
-        .padding(.horizontal, 13)
+        .padding(.leading, 13)
+        .padding(.trailing, notice.action == nil ? 13 : 8)
         .frame(height: RecorderTransientNoticePlacement.preferredHeight)
         .modifier(RecorderSurface(
             radius: RecorderTransientNoticePlacement.preferredHeight / 2,
             castsShadow: true
         ))
         .padding(RecorderTransientNoticePlacement.shadowInset)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(notice.title)
         .accessibilityIdentifier("recorder.transient-notice")
         .appControlFocusAppearance()
@@ -110,13 +170,22 @@ final class RecorderNoticeWindowController {
         _ notice: RecorderTransientNotice,
         relativeTo anchorPanel: NSWindow,
         model: AppModel,
-        duration: TimeInterval = RecorderTransientNoticePlacement.defaultDisplayDuration
+        duration: TimeInterval? = nil
     ) {
+        let resolvedDuration = duration ?? (
+            notice.action != nil
+                ? RecorderTransientNoticePlacement.undoableDisplayDuration
+                : RecorderTransientNoticePlacement.defaultDisplayDuration
+        )
         dismiss(animated: false)
         presentationToken &+= 1
         let token = presentationToken
 
-        installInterruptionObservers(anchorPanel: anchorPanel, model: model)
+        installInterruptionObservers(
+            anchorPanel: anchorPanel,
+            model: model,
+            allowsRecordingPhase: notice.allowsRecordingPhase
+        )
 
         lifecycleTask = Task { @MainActor [weak self, weak anchorPanel, weak model] in
             // 留出 100ms 让从录制条切回主设置台的首帧布局落稳，避免刚浮出就随面板夹紧微移。
@@ -126,7 +195,11 @@ final class RecorderNoticeWindowController {
                   self.presentationToken == token,
                   let anchorPanel,
                   let model,
-                  Self.canPresent(anchorPanel: anchorPanel, model: model) else {
+                  Self.canPresent(
+                    anchorPanel: anchorPanel,
+                    model: model,
+                    allowsRecordingPhase: notice.allowsRecordingPhase
+                  ) else {
                 self?.clearObservers()
                 return
             }
@@ -134,7 +207,7 @@ final class RecorderNoticeWindowController {
             self.presentPanel(notice, anchorPanel: anchorPanel, token: token)
 
             do {
-                try await Task.sleep(for: .seconds(duration))
+                try await Task.sleep(for: .seconds(resolvedDuration))
             } catch {
                 return
             }
@@ -174,7 +247,11 @@ final class RecorderNoticeWindowController {
         anchorPanel: NSWindow,
         token: UInt64
     ) {
-        let root = RecorderTransientNoticeView(notice: notice)
+        let root = RecorderTransientNoticeView(notice: notice) { [weak self] in
+            guard let self, self.presentationToken == token else { return }
+            self.dismiss(animated: true)
+            notice.action?.handler()
+        }
         let host: NSHostingView<RecorderTransientNoticeView>
         let noticePanel: RecorderNoticePanel
         if let existingPanel = panel, let existingHost = hostingView {
@@ -196,14 +273,15 @@ final class RecorderNoticeWindowController {
             noticePanel.backgroundColor = .clear
             noticePanel.hasShadow = false
             noticePanel.animationBehavior = .none
-            noticePanel.ignoresMouseEvents = true
             noticePanel.hidesOnDeactivate = false
             noticePanel.isReleasedWhenClosed = false
+            noticePanel.sharingType = .none
             noticePanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
             noticePanel.contentView = host
             self.panel = noticePanel
             self.hostingView = host
         }
+        noticePanel.ignoresMouseEvents = notice.action == nil
 
         host.layoutSubtreeIfNeeded()
         let fitted = host.fittingSize
@@ -211,10 +289,10 @@ final class RecorderNoticeWindowController {
             width: max(1, ceil(fitted.width - RecorderTransientNoticePlacement.shadowInset * 2)),
             height: RecorderTransientNoticePlacement.preferredHeight
         )
-        let setupCapsule = (anchorPanel as? RecorderPanel)?.islandScreenFrame
+        let islandFrame = (anchorPanel as? RecorderPanel)?.islandScreenFrame
         let anchorCapsuleRect: CGRect
-        if let setupCapsule, !setupCapsule.isEmpty, setupCapsule.height >= RecorderPanelPolicy.setupSize.height - 4 {
-            anchorCapsuleRect = setupCapsule
+        if let islandFrame, !islandFrame.isEmpty {
+            anchorCapsuleRect = islandFrame
         } else {
             anchorCapsuleRect = RecorderPanelPolicy.frame(
                 centeredOn: anchorPanel.frame,
@@ -269,7 +347,11 @@ final class RecorderNoticeWindowController {
         }
     }
 
-    private func installInterruptionObservers(anchorPanel: NSWindow, model: AppModel) {
+    private func installInterruptionObservers(
+        anchorPanel: NSWindow,
+        model: AppModel,
+        allowsRecordingPhase: Bool
+    ) {
         clearObservers()
         let dismissOnInterrupt: () -> Void = { [weak self] in
             self?.dismiss(animated: true)
@@ -279,7 +361,8 @@ final class RecorderNoticeWindowController {
             .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { phase in
-                if phase != .setup { dismissOnInterrupt() }
+                let allowed = phase == .setup || (allowsRecordingPhase && phase == .recording)
+                if !allowed { dismissOnInterrupt() }
             }
             .store(in: &modelSubscriptions)
 
@@ -343,8 +426,13 @@ final class RecorderNoticeWindowController {
         observers.removeAll()
     }
 
-    private static func canPresent(anchorPanel: NSWindow, model: AppModel) -> Bool {
-        model.phase == .setup
+    private static func canPresent(
+        anchorPanel: NSWindow,
+        model: AppModel,
+        allowsRecordingPhase: Bool
+    ) -> Bool {
+        let phaseAllowed = model.phase == .setup || (allowsRecordingPhase && model.phase == .recording)
+        return phaseAllowed
             && !model.isQuickRecordingPending
             && !model.showsRequiredPermissionGate
             && model.activeCaptureSelectionSource == nil

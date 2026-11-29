@@ -815,6 +815,7 @@ struct EditorTimelineView: View {
     @Binding var visibleTracks: EditorTimelineTrackVisibility
     @Binding var selectedPrimarySegmentIDs: Set<UUID>
     let onError: (String) -> Void
+    let onProblem: ((AppProblem) -> Void)?
 
     @State private var lastHeightReportLayout: EditorWorkspaceLayout?
     @State var derivedPresentationCache: EditorTimelineDerivedPresentationCache
@@ -896,6 +897,7 @@ struct EditorTimelineView: View {
         visibleTracks: Binding<EditorTimelineTrackVisibility>,
         selectedPrimarySegmentIDs: Binding<Set<UUID>>,
         onError: @escaping (String) -> Void,
+        onProblem: ((AppProblem) -> Void)? = nil,
         onPreferredHeightChange: @escaping (CGFloat, Bool) -> Void = { _, _ in }
     ) {
         self.context = context
@@ -912,6 +914,7 @@ struct EditorTimelineView: View {
         _visibleTracks = visibleTracks
         _selectedPrimarySegmentIDs = selectedPrimarySegmentIDs
         self.onError = onError
+        self.onProblem = onProblem
         _timelineZoom = State(
             initialValue: AppPreferences.timelineZoom(for: editorStore.project)
         )

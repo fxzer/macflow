@@ -20,6 +20,7 @@ extension EditorView {
             visibleTracks: timelineTrackVisibilityBinding,
             selectedPrimarySegmentIDs: $selectedPrimarySegmentIDs,
             onError: hostActions.reportError,
+            onProblem: { hostActions.reportProblem($0) },
             onPreferredHeightChange: updatePreferredTimelineHeight
         )
         .background(EditorKeyboardRegion(context: .timeline))

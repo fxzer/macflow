@@ -26,7 +26,7 @@ extension AppModel {
         if phase == .preparing {
             cancelRecordingPreparation()
             await preparationTask?.value
-            guard phase != .preparing, errorMessage == nil else { return false }
+            guard phase != .preparing, lastProblem == nil else { return false }
         }
         if phase == .recording {
             let response = await AppDialogPresenter.response(to: AppDialog(
@@ -67,7 +67,7 @@ extension AppModel {
             await cancelCompletedRecordingExportAndWait()
             guard !isExportingCompletedRecording else { return false }
         }
-        if phase == .recordingComplete, let warning = errorMessage, !warning.isEmpty {
+        if phase == .recordingComplete, let warning = lastProblem?.message, !warning.isEmpty {
             let response = await AppDialogPresenter.response(to: AppDialog(
                 title: "录制保存提示", message: warning, symbol: "exclamationmark.triangle",
                 actions: [

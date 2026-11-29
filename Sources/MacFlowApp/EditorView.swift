@@ -178,9 +178,9 @@ struct EditorView: View {
         }
         .overlay(alignment: .topTrailing) {
             VStack(spacing: 0) {
-                if let message = hostActions.errorMessage {
+                if let problem = hostActions.lastProblem {
                     let revision = hostActions.errorRevision
-                    EditorTransientNotice(message: message) {
+                    EditorTransientNotice(problem: problem) {
                         guard hostActions.errorRevision == revision else { return }
                         hostActions.clearError()
                     }
@@ -196,7 +196,7 @@ struct EditorView: View {
             .padding(.top, EditorChromeMetrics.titleBarHeight + 12)
             .padding(.trailing, 12)
             .animation(SpringMotion.layout, value: hostActions.errorRevision)
-            .animation(SpringMotion.layout, value: hostActions.errorMessage)
+            .animation(SpringMotion.layout, value: hostActions.lastProblem)
             .zIndex(20)
         }
         .sheet(isPresented: $showsExportSheet) {

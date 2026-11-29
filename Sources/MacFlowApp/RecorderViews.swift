@@ -143,22 +143,22 @@ struct SetupView: View {
         .accessibilityIdentifier(RecorderAccessibilityID.phaseSetup)
         .onAppear {
             do { try ProjectStore.validateSavedProjectsFolder() }
-            catch { model.errorMessage = error.localizedDescription }
+            catch { model.reportProblem(AppProblem.from(error)) }
             model.refreshRecentProjects()
             model.refreshCaptureReadiness()
             model.refreshCaptureDevicesInBackground()
         }
         .appDialog(isPresented: Binding(
-            get: { model.errorMessage != nil },
-            set: { if !$0 { model.errorMessage = nil } }
+            get: { model.lastProblem.map { $0.severity != .info } ?? false },
+            set: { if !$0 { model.clearProblem() } }
         )) { setupErrorDialog }
     }
 
     private var setupErrorDialog: AppDialog {
-        let message = model.errorMessage ?? "未知错误"
-        let recovery = RecorderSetupErrorRecovery.forMessage(message)
+        let problem = model.lastProblem ?? .blocking(appLocalized("未知错误"))
         let actions: [AppDialog.Action]
-        if recovery == .projectFolder {
+        switch problem.recovery {
+        case .projectFolder:
             actions = [
                 .init(id: "cancel", title: "取消", role: .cancel),
                 .init(id: "default", title: "使用默认位置") { _ in
@@ -166,21 +166,25 @@ struct SetupView: View {
                 },
                 .init(id: "choose", title: "重新选择文件夹…", role: .primary) { _ in model.chooseProjectsFolder() }
             ]
-        } else if recovery == .camera {
+        case .camera:
             actions = [
                 .init(id: "cancel", title: "暂不使用摄像头", role: .cancel) { _ in model.selectCamera(nil) },
                 .init(id: "settings", title: "打开系统设置", role: .primary) { _ in model.openCameraPrivacySettings() }
             ]
-        } else if recovery == .microphone {
+        case .microphone:
             actions = [
                 .init(id: "cancel", title: "暂不使用麦克风", role: .cancel) { _ in model.selectMicrophone(nil) },
                 .init(id: "settings", title: "打开系统设置", role: .primary) { _ in model.openMicrophonePrivacySettings() }
             ]
-        } else {
+        case .screenRecording:
+            actions = [
+                .init(id: "cancel", title: "取消", role: .cancel),
+                .init(id: "settings", title: "打开系统设置", role: .primary) { _ in model.openScreenRecordingSettings() }
+            ]
+        case .none:
             actions = [.init(id: "acknowledge", title: "知道了", role: .primary)]
         }
-        return AppDialog(title: "操作未完成", message: message, symbol: "exclamationmark.circle", actions: actions)
-
+        return AppDialog(title: "操作未完成", message: problem.message, symbol: "exclamationmark.circle", actions: actions)
     }
 
 }

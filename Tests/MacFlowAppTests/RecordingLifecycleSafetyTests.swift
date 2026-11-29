@@ -270,7 +270,7 @@ final class RecordingLifecycleSafetyTests: XCTestCase {
         model.recordingRuns.markStarted(.screen, for: run.id)
         model.phase = .recording
         let failed = expectation(description: "暂停错误可见")
-        let subscription = model.$errorMessage.sink { if $0 != nil { failed.fulfill() } }
+        let subscription = model.$lastProblem.sink { if $0 != nil { failed.fulfill() } }
         // 记录器未启动时拒绝暂停，上层必须显示错误，不能把界面改成已暂停。
         model.toggleRecordingPause()
         await fulfillment(of: [failed], timeout: 2)

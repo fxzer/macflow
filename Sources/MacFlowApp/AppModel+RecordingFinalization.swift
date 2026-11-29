@@ -286,12 +286,24 @@ extension AppModel {
                         at: 0
                     )
                 }
-                errorMessage = finalizationErrors.isEmpty
-                    ? nil : finalizationErrors.joined(separator: appLocalized("；"))
+                if finalizationErrors.isEmpty {
+                    clearProblem()
+                } else {
+                    reportProblem(.blocking(
+                        finalizationErrors.joined(separator: appLocalized("；")),
+                        kind: .recordingFinalizationWarning
+                    ))
+                }
             } else if !finalizationErrors.isEmpty {
-                errorMessage = finalizationErrors.joined(separator: appLocalized("；"))
+                reportProblem(.fatal(
+                    finalizationErrors.joined(separator: appLocalized("；")),
+                    kind: .recordingFinalizationWarning
+                ))
             } else {
-                errorMessage = "录制文件没有可播放的视频轨道，已保留临时项目供恢复。"
+                reportProblem(.fatal(
+                    appLocalized("录制文件没有可播放的视频轨道，已保留临时项目供恢复。"),
+                    kind: .recordingFinalizationWarning
+                ))
             }
             guard recordingRuns.end(run.id) != nil else { return }
             finishingProgressDelayTask?.cancel()
@@ -342,7 +354,7 @@ extension AppModel {
                     await recorder.resume(runID: run.id)
                     guard recordingRuns.isCurrent(run.id) else { return }
                     guard !recorder.isPaused else {
-                        errorMessage = recorder.lastStopWarning ?? "继续录制失败，录制仍处于暂停状态，请重试或结束录制。"
+                        reportProblem(.blocking(recorder.lastStopWarning ?? appLocalized("继续录制失败，录制仍处于暂停状态，请重试或结束录制。")))
                         return
                     }
                 }
@@ -358,7 +370,7 @@ extension AppModel {
                     await recorder.pause(runID: run.id)
                     guard recordingRuns.isCurrent(run.id) else { return }
                     guard recorder.isPaused else {
-                        errorMessage = recorder.lastStopWarning ?? "暂停录制失败，录制仍在继续，请重试或结束录制。"
+                        reportProblem(.blocking(recorder.lastStopWarning ?? appLocalized("暂停录制失败，录制仍在继续，请重试或结束录制。")))
                         return
                     }
                 }

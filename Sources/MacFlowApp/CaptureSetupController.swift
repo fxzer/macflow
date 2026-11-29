@@ -239,7 +239,7 @@ final class CaptureSetupController: ObservableObject {
     @Published private(set) var readiness: CaptureReadiness
 
     var onStartRequested: (() -> Void)?
-    var onError: ((String?) -> Void)?
+    var onProblem: ((AppProblem?) -> Void)?
     var onSelectionPresentationStarted: ((CaptureSource) -> Void)?
     var onSelectionPresentationEnded: (() -> Void)?
     var onFocusRestorationRequested: (() -> Void)?
@@ -332,7 +332,7 @@ final class CaptureSetupController: ObservableObject {
         }
         clearTarget(for: source, in: &updated)
         publishConfiguration(updated)
-        onError?(nil)
+        onProblem?(nil)
 
         switch source {
         case .display:
@@ -670,7 +670,7 @@ final class CaptureSetupController: ObservableObject {
             var updated = configuration
             clearTarget(for: .window, in: &updated)
             publishConfiguration(updated)
-            onError?(nil)
+            onProblem?(nil)
         }
         presenter.onWindowStart = { [weak self] window, token in
             guard let self, confirmWindow(window, token: token) else { return }
@@ -702,9 +702,9 @@ final class CaptureSetupController: ObservableObject {
             cancel(token: token)
         case let .displayUnavailable(requestedID):
             let message = requestedID == nil
-                ? "没有找到可用于区域录制的显示器。"
-                : "用于区域录制的显示器已断开，请重新选择。"
-            cancel(token: token, errorMessage: message)
+                ? appLocalized("没有找到可用于区域录制的显示器。")
+                : appLocalized("用于区域录制的显示器已断开，请重新选择。")
+            cancel(token: token, problem: .info(message))
         case let .selected(result):
             let target = CaptureSelectionTarget.area(
                 displayID: result.display.id,
@@ -762,7 +762,7 @@ final class CaptureSetupController: ObservableObject {
         if target.source == .display || target.source == .area {
             refreshReadiness()
         }
-        onError?(nil)
+        onProblem?(nil)
         return true
     }
 
@@ -780,7 +780,7 @@ final class CaptureSetupController: ObservableObject {
 
     private func cancel(
         token: CaptureSelectionToken,
-        errorMessage: String? = nil
+        problem: AppProblem? = nil
     ) {
         guard let source = selection.state.session?.source,
               selection.cancel(token: token) else { return }
@@ -807,7 +807,7 @@ final class CaptureSetupController: ObservableObject {
             _ = selection.confirm(baselineTarget, token: restoredSession.token)
         }
         refreshReadiness()
-        onError?(errorMessage)
+        onProblem?(problem)
         restoreFocus(allowingSelectedSource: baselineTarget != nil)
     }
 
@@ -824,9 +824,13 @@ final class CaptureSetupController: ObservableObject {
             } catch {
                 guard selection.isCurrent(token), selectedSource == .window else { return }
                 if !providers.hasScreenRecordingPermission() {
-                    onError?("需要屏幕录制权限才能读取窗口列表。授权后请重新启动应用。")
+                    onProblem?(AppProblem.blocking(
+                        appLocalized("需要屏幕录制权限才能读取窗口列表。授权后请重新启动应用。"),
+                        kind: .screenRecordingPermissionDenied,
+                        recovery: .screenRecording
+                    ))
                 } else {
-                    onError?("读取窗口列表失败：\(error.localizedDescription)")
+                    onProblem?(AppProblem.from(error, prefixFormat: "读取窗口列表失败：%@"))
                 }
             }
             if windowsRefreshToken == token {

@@ -159,7 +159,7 @@ final class AppModel: ObservableObject {
     @Published var availableMicrophones: [CaptureDeviceInfo] = []
     @Published var availableCameraResolutions: [CameraCaptureResolution] = []
     @Published var cameraRuntimeFormat: CameraRuntimeFormat?
-    @Published var errorMessage: String?
+    @Published var lastProblem: AppProblem?
     /// Completion decisions own the current project until their persistence
     /// barrier finishes. Keep the completion card present and disable repeat
     /// actions instead of briefly opening an editor or another recording.
@@ -299,6 +299,25 @@ final class AppModel: ObservableObject {
         return pendingTransientRecorderNotice
     }
 
+    func reportProblem(_ problem: AppProblem?) {
+        guard let problem else {
+            lastProblem = nil
+            return
+        }
+        if purpose == .recording,
+           problem.severity == .info,
+           phase == .setup || phase == .recording {
+            lastProblem = nil
+            pendingTransientRecorderNotice = problem.asRecorderTransientNotice()
+            return
+        }
+        lastProblem = problem
+    }
+
+    func clearProblem() {
+        lastProblem = nil
+    }
+
     convenience init() {
         self.init(
             workspace: ProjectWorkspace(),
@@ -336,7 +355,7 @@ final class AppModel: ObservableObject {
             }
             .store(in: &workspaceSubscriptions)
         workspace.onFailure = { [weak self] message in
-            self?.errorMessage = message
+            self?.reportProblem(.blocking(message))
         }
         // A saved-project editor owns persistence and file playback only. It
         // must never install a second set of live-input/device callbacks.
@@ -370,7 +389,7 @@ final class AppModel: ObservableObject {
             cameraPreviewFrameSink.enqueue(sampleBuffer)
             configurationFrameSink.enqueue(sampleBuffer)
         }
-        self.captureSetup.onError = { [weak self] message in self?.errorMessage = message }
+        self.captureSetup.onProblem = { [weak self] problem in self?.reportProblem(problem) }
         self.captureSetup.onStartRequested = { [weak self] in self?.startConfirmedRecordingCountdown() }
         self.captureSetup.onSelectionPresentationStarted = { source in
             WindowCoordinator.beginCaptureSourceSelection(source: source)

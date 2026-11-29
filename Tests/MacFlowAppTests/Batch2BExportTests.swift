@@ -98,13 +98,13 @@ final class Batch2BExportTests: XCTestCase {
             mediaGeneration: prepared.generation, project: project, preparedMedia: prepared,
             wallpaperURL: nil, outputURL: output, outputRange: range)
         let exporter = VideoExporter()
-        var quitNotice: String?
-        let errorUpdates = PassthroughSubject<String?, Never>()
-        let actions = EditorHostActions(persistenceStatus: .clean, errorMessage: nil,
+        var quitNotice: AppProblem?
+        let problemUpdates = PassthroughSubject<AppProblem?, Never>()
+        let actions = EditorHostActions(persistenceStatus: .clean, lastProblem: nil,
             persistenceStatusUpdates: Empty().eraseToAnyPublisher(),
-            errorMessageUpdates: errorUpdates.eraseToAnyPublisher(),
+            problemUpdates: problemUpdates.eraseToAnyPublisher(),
             openProject: {}, deleteProject: {}, chooseWallpaper: { nil },
-            setError: { quitNotice = $0; errorUpdates.send($0) })
+            setProblem: { quitNotice = $0; problemUpdates.send($0) })
         let context = EditorSessionContext(id: store.sessionID, document: document,
             media: EditorSessionMediaInputs(sourceURL: source, cameraURL: nil, microphoneURL: nil, pointerEvents: []),
             exporter: exporter, hostActions: actions, projectAssetTransfer: EditorProjectAssetTransfer(session: nil),
@@ -128,7 +128,7 @@ final class Batch2BExportTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertNotNil(window.attachedSheet, "点击导出后导出面板必须保持打开以在弹窗内展示进度")
         EditorMenuBridge.shared.quitRequest.send()
-        XCTAssertTrue(quitNotice?.contains("正在导出") == true)
+        XCTAssertTrue(quitNotice?.message.contains("正在导出") == true)
         XCTAssertTrue(exporter.isExporting, "退出请求必须保留进行中的导出任务")
         exporter.cancelExport()
         try await waitForExport(exporter)
@@ -395,7 +395,7 @@ final class Batch2BExportTests: XCTestCase {
         try await waitForExport(model.exporter)
 
         XCTAssertEqual(model.phase, .recordingComplete, "直出导出全程不得跳转到编辑器")
-        let exportedURL = try XCTUnwrap(model.exporter.lastExportURL, model.errorMessage ?? model.exporter.errorMessage ?? "未产出导出文件")
+        let exportedURL = try XCTUnwrap(model.exporter.lastExportURL, model.lastProblem?.message ?? model.exporter.errorMessage ?? "未产出导出文件")
         XCTAssertEqual(exportedURL.deletingLastPathComponent().standardizedFileURL, exportDir.standardizedFileURL)
         XCTAssertTrue(exportedURL.lastPathComponent.hasPrefix("快捷直出测试"))
         XCTAssertTrue(FileManager.default.fileExists(atPath: exportedURL.path))
@@ -437,7 +437,7 @@ final class Batch2BExportTests: XCTestCase {
         XCTAssertFalse(model.isPreparingCompletedRecordingExport)
         XCTAssertEqual(model.phase, .recordingComplete)
         XCTAssertNil(model.exporter.lastExportURL)
-        XCTAssertNil(model.errorMessage)
+        XCTAssertNil(model.lastProblem)
     }
 
     func testQuitAbortExportDuringCompletedRecordingExportWaitsForCleanupThenPermitsTermination() async throws {
@@ -585,7 +585,7 @@ final class Batch2BExportTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(50))
 
         XCTAssertNotNil(model.completedRecordingExportError)
-        XCTAssertNil(model.errorMessage, "完成卡导出准备期错误不得污染录制保存退出拦截提示")
+        XCTAssertNil(model.lastProblem, "完成卡导出准备期错误不得污染录制保存退出拦截提示")
         let canQuit = await model.prepareForApplicationTermination(relativeTo: nil)
         XCTAssertTrue(canQuit)
     }

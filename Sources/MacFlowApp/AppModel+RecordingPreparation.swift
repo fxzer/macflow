@@ -16,18 +16,18 @@ extension AppModel {
         }
         switch recorderStartAvailability {
         case .needsCaptureTarget:
-            errorMessage = "请先选择显示器、窗口、区域或设备。"
+            reportProblem(.info(appLocalized("请先选择显示器、窗口、区域或设备。")))
             return
         case .preparingCamera:
-            errorMessage = "摄像头正在建立实时画面并确认分辨率与帧率，请稍候再开始录制。"
+            reportProblem(.info(appLocalized("摄像头正在建立实时画面并确认分辨率与帧率，请稍候再开始录制。")))
             return
         case .ready:
             break
         }
         do { try ProjectStore.validateSavedProjectsFolder() }
-        catch { errorMessage = error.localizedDescription; return }
+        catch { reportProblem(AppProblem.from(error)); return }
         guard let selectedTarget = captureSetup.target else {
-            errorMessage = "请先选择显示器、窗口、区域或设备。"
+            reportProblem(.info(appLocalized("请先选择显示器、窗口、区域或设备。")))
             return
         }
         if selectedTarget.source == .device { refreshCaptureDevices() }
@@ -49,23 +49,23 @@ extension AppModel {
         } catch {
             if let planError = error as? RecordingPlanError,
                planError.requiresTargetReselection {
-                errorMessage = nil
+                clearProblem()
                 captureSetup.recordingStartDidNotProceed()
                 selectCaptureSource(selectedTarget.source)
                 return
             }
-            errorMessage = appErrorDescription(error)
+            reportProblem(AppProblem.from(error))
             return
         }
         if let message = captureReadiness.insufficientDiskMessage {
-            errorMessage = message
+            reportProblem(.blocking(message))
             return
         }
         guard hasRequiredRecordingPermissions else {
             // The permission gate owns authorization. Recording preparation
             // must never prompt after an area/window overlay is already live.
             captureSetup.stopPresentation()
-            errorMessage = nil
+            clearProblem()
             refreshRequiredRecordingPermissions()
             return
         }
@@ -84,7 +84,7 @@ extension AppModel {
         captureSetup.beginRecordingPresentation(for: plan)
         recorderTransitionStage = .checkingPermissions
         phase = .preparing
-        errorMessage = nil
+        clearProblem()
         isRecordingPaused = false
         pauseStartedAt = nil
         accumulatedPausedDuration = 0
@@ -388,12 +388,23 @@ extension AppModel {
                         currentRunID: recordingRuns.active?.id
                     )
                     let cleanupFailures = rollback?.failures.compactMap(\.errorDescription) ?? []
-                    let message: String? = if cancelled && cleanupFailures.isEmpty {
-                        nil
-                    } else if error is RecordingPreparationRollbackError || cleanupFailures.isEmpty {
-                        appErrorDescription(error)
+                    let problem: AppProblem?
+                    if cancelled && cleanupFailures.isEmpty {
+                        problem = nil
                     } else {
-                        ([appErrorDescription(error)] + cleanupFailures).joined(separator: "；")
+                        let base = AppProblem.from(error)
+                        if error is RecordingPreparationRollbackError || cleanupFailures.isEmpty {
+                            problem = base
+                        } else {
+                            let combined = ([appErrorDescription(error)] + cleanupFailures).joined(separator: appLocalized("；"))
+                            problem = AppProblem(
+                                kind: base.kind,
+                                severity: base.severity,
+                                recovery: base.recovery,
+                                title: base.title,
+                                message: combined
+                            )
+                        }
                     }
                     captureSetup.stopPresentation()
                     recoveryHeartbeatTask?.cancel()
@@ -405,7 +416,7 @@ extension AppModel {
                     preparationTask = nil
                     isCancellingPreparation = false
                     removePreparationEscapeMonitors()
-                    errorMessage = message
+                    reportProblem(problem)
                     recorderTransitionStage = .idle
                     microphoneMeterTask?.cancel()
                     microphoneMeterTask = nil

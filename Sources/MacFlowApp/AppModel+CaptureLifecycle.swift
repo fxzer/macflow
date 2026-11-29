@@ -191,7 +191,7 @@ extension AppModel {
                 // no-frame timeout is deliberately silent so the fallback
                 // remains non-blocking; real permission and device failures
                 // still use the existing recorder alert.
-                self.errorMessage = didTimeOut ? nil : appErrorDescription(error)
+                self.reportProblem(didTimeOut ? nil : AppProblem.from(error))
             }
         }
     }
@@ -230,7 +230,7 @@ extension AppModel {
                       self.configuration.microphoneDeviceID == device.id else { return }
                 _ = self.captureSetup.clearMicrophone(ifMatching: device.id)
                 self.microphoneInputLevel.update(0)
-                self.errorMessage = appErrorDescription(error)
+                self.reportProblem(AppProblem.from(error))
             }
         }
     }
@@ -383,7 +383,7 @@ extension AppModel {
                     guard !Task.isCancelled,
                           self.phase == .recording,
                           self.recordingRuns.isCurrent(runID) else { break }
-                    self.errorMessage = appErrorDescription(error)
+                    self.reportProblem(AppProblem.from(error))
                 }
             }
         }
@@ -431,7 +431,7 @@ extension AppModel {
     func chooseProjectSaveDestination() -> URL? {
         guard currentSession != nil else { return nil }
         do { try ProjectStore.validateSavedProjectsFolder() }
-        catch { errorMessage = error.localizedDescription; return nil }
+        catch { reportProblem(AppProblem.from(error)); return nil }
         try? FileManager.default.createDirectory(
             at: ProjectStore.savedProjectsFolder,
             withIntermediateDirectories: true
@@ -483,7 +483,7 @@ extension AppModel {
             ProjectStore.registerRecentProject(savedURL)
             // Warnings were visible on the completion page. Do not re-present
             // them as an unrelated setup error after the user keeps the take.
-            errorMessage = nil
+            clearProblem()
             closeProject(resumingLiveInputs: resumingLiveInputs)
             return phase == .setup
         } catch {
@@ -513,11 +513,14 @@ extension AppModel {
             return false
         }
         do {
-            try await ProjectPackageDisposal.moveToTrash(session.packageURL)
+            let trashedURL = try await ProjectPackageDisposal.moveToTrash(session.packageURL)
             ProjectStore.forgetRecentProject(session.packageURL)
-            errorMessage = nil
+            clearProblem()
             if resumingLiveInputs, !isApplicationTerminationPending {
-                pendingTransientRecorderNotice = .recordingDiscarded
+                pendingTransientRecorderNotice = discardedProjectNotice(
+                    originalURL: session.packageURL,
+                    trashedURL: trashedURL
+                )
             }
             closeProject(resumingLiveInputs: resumingLiveInputs)
             return phase == .setup
@@ -528,11 +531,27 @@ extension AppModel {
         }
     }
 
+    private func discardedProjectNotice(originalURL: URL?, trashedURL: URL?) -> RecorderTransientNotice {
+        guard let originalURL, let trashedURL else { return .recordingDiscarded }
+        return .recordingDiscarded { [weak self] in
+            Task { @MainActor [weak self] in
+                do {
+                    try await ProjectPackageDisposal.restoreFromTrash(trashedURL: trashedURL, to: originalURL)
+                    ProjectStore.registerRecentProject(originalURL)
+                    self?.refreshRecentProjects()
+                    self?.pendingTransientRecorderNotice = .recordingRestored
+                } catch {
+                    self?.reportProblem(AppProblem.from(error, prefixFormat: "无法恢复已删除项目：%@"))
+                }
+            }
+        }
+    }
+
     func appendCompletedRecordingError(_ message: String) {
-        if let previous = errorMessage, !previous.isEmpty, previous != message {
-            errorMessage = previous + "\n\n" + message
+        if let previous = lastProblem?.message, !previous.isEmpty, previous != message {
+            reportProblem(.blocking(previous + "\n\n" + message))
         } else {
-            errorMessage = message
+            reportProblem(.blocking(message))
         }
     }
 
@@ -572,7 +591,7 @@ extension AppModel {
                     closeProject()
                 }
             } catch {
-                errorMessage = String(format: appLocalized("保存项目失败：%@"), appErrorDescription(error))
+                reportProblem(AppProblem.from(error, prefixFormat: "保存项目失败：%@"))
                 if closeAfterSave {
                     recorderTransitionStage = .idle
                     phase = .editor
@@ -603,7 +622,7 @@ extension AppModel {
                 closeProject()
             } catch {
                 pendingPostCloseAction = nil
-                errorMessage = String(format: appLocalized("保存项目失败：%@"), appErrorDescription(error))
+                reportProblem(AppProblem.from(error, prefixFormat: "保存项目失败：%@"))
                 recorderTransitionStage = .idle
                 phase = .editor
             }
@@ -629,16 +648,19 @@ extension AppModel {
                 return
             }
             do {
-                try await ProjectPackageDisposal.moveToTrash(session.packageURL)
+                let trashedURL = try await ProjectPackageDisposal.moveToTrash(session.packageURL)
                 ProjectStore.forgetRecentProject(session.packageURL)
                 if pendingPostCloseAction == nil, !isApplicationTerminationPending {
-                    pendingTransientRecorderNotice = .recordingDiscarded
+                    pendingTransientRecorderNotice = discardedProjectNotice(
+                        originalURL: session.packageURL,
+                        trashedURL: trashedURL
+                    )
                 }
                 closeProject()
             } catch {
                 pendingPostCloseAction = nil
                 workspace.activate(session: session, isSaved: wasSaved)
-                errorMessage = String(format: appLocalized("无法删除项目：%@"), appErrorDescription(error))
+                reportProblem(AppProblem.from(error, prefixFormat: "无法删除项目：%@"))
                 recorderTransitionStage = .idle
                 phase = .editor
             }
@@ -721,6 +743,7 @@ extension AppModel {
             guard recordingRuns.isCurrent(run.id) else { return }
             var finalizationErrors = stopResult.failures.compactMap(\.errorDescription)
 
+            var discardedOriginAndTrash: (original: URL, trashed: URL)?
             if currentSession != nil {
                 let discardedSession = await workspace.invalidateCurrentSession()
                 guard recordingRuns.isCurrent(run.id) else { return }
@@ -734,9 +757,11 @@ extension AppModel {
                         )
                     )
                     do {
-                        try await ProjectPackageDisposal.moveToTrash(
+                        if let trashed = try await ProjectPackageDisposal.moveToTrash(
                             discardedSession.packageURL
-                        )
+                        ) {
+                            discardedOriginAndTrash = (discardedSession.packageURL, trashed)
+                        }
                     } catch {
                         finalizationErrors.append(appErrorDescription(error))
                     }
@@ -754,12 +779,15 @@ extension AppModel {
             // 丢弃/放弃录制回悬浮窗同样恢复麦克风监听与摄像头预览；先切回 .setup 确保监听与分辨率刷新不跳过。
             recorderTransitionStage = .idle
             if !restart, !isApplicationTerminationPending, finalizationErrors.isEmpty {
-                pendingTransientRecorderNotice = .recordingDiscarded
+                pendingTransientRecorderNotice = discardedProjectNotice(
+                    originalURL: discardedOriginAndTrash?.original,
+                    trashedURL: discardedOriginAndTrash?.trashed
+                )
             }
             phase = .setup
             resumeLiveInputIndicatorsForSetup()
             if !finalizationErrors.isEmpty {
-                errorMessage = finalizationErrors.joined(separator: appLocalized("；"))
+                reportProblem(.blocking(finalizationErrors.joined(separator: appLocalized("；"))))
             }
             if restart { requestRecordingRestart(after: run) }
         }
@@ -810,7 +838,7 @@ extension AppModel {
         recorderTransitionStage = .idle
         phase = .setup
         resumeLiveInputIndicatorsForSetup()
-        errorMessage = appErrorDescription(error)
+        reportProblem(AppProblem.from(error))
         if restart { requestRecordingRestart(after: run) }
     }
 
@@ -863,7 +891,7 @@ extension AppModel {
                     return
                 }
                 guard ContinuousClock.now < deadline else {
-                    self.errorMessage = "摄像头尚未就绪，已暂停重新录制。画面恢复后可再次开始。"
+                    self.reportProblem(.info(appLocalized("摄像头尚未就绪，已暂停重新录制。画面恢复后可再次开始。")))
                     return
                 }
                 do { try await Task.sleep(for: .milliseconds(100)) }
@@ -908,7 +936,7 @@ extension AppModel {
                         screenRelativePath: plan.primaryRecordingRelativePath
                     )
                 )
-                try? await ProjectPackageDisposal.moveToTrash(
+                _ = try? await ProjectPackageDisposal.moveToTrash(
                     failedSession.packageURL
                 )
             }
@@ -937,11 +965,17 @@ extension AppModel {
             // preparation 尾段会抛出该错误走 rollback，避免 UI 显示录制中
             // 但录屏流已死，直到用户手动停止才发现没有可用视频轨。
             preparingInterruptedError = error
-            errorMessage = String(format: appLocalized("录制意外停止，正在安全结束并保留已经写入的素材：%@"), detailedErrorDescription(error))
+            reportProblem(.fatal(
+                String(format: appLocalized("录制意外停止，正在安全结束并保留已经写入的素材：%@"), detailedErrorDescription(error)),
+                kind: .unexpectedStop
+            ))
             return
         }
         guard phase == .recording else { return }
-        errorMessage = String(format: appLocalized("录制意外停止，正在安全结束并保留已经写入的素材：%@"), detailedErrorDescription(error))
+        reportProblem(.fatal(
+            String(format: appLocalized("录制意外停止，正在安全结束并保留已经写入的素材：%@"), detailedErrorDescription(error)),
+            kind: .unexpectedStop
+        ))
         stopRecording()
     }
 }

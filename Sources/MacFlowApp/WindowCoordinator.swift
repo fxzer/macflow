@@ -65,8 +65,8 @@ enum WindowCoordinator {
             guard let model else { return }
             apply(phase: model.phase, model: model)
         }
-        recordingProjectEditor.onFailure = { [weak model] message in
-            model?.errorMessage = message
+        recordingProjectEditor.onFailure = { [weak model] problem in
+            model?.reportProblem(problem)
         }
         recorderPanelController = RecorderPanelController(model: model)
         permissionWindowController = RequiredPermissionWindowController(model: model)
@@ -86,9 +86,9 @@ enum WindowCoordinator {
         noticeObservation = model.$pendingTransientRecorderNotice
             .receive(on: DispatchQueue.main)
             .sink { [weak model] notice in
-                guard notice != nil,
+                guard let notice,
                       let model,
-                      model.phase == .setup,
+                      model.phase == .setup || (notice.allowsRecordingPhase && model.phase == .recording),
                       !model.showsRequiredPermissionGate,
                       let pending = model.consumePendingTransientRecorderNotice() else { return }
                 recorderPanelController?.presentTransientNotice(pending)
@@ -145,10 +145,10 @@ enum WindowCoordinator {
             recorderPanelController.setCaptureSelectionActive(false, restoringSetup: false)
         }
         if phase != .recordingComplete {
-            completionWindowController.close()
+            completionWindowController.dismiss(animated: true)
         }
         if model.showsRequiredPermissionGate {
-            completionWindowController.close()
+            completionWindowController.dismiss(animated: true)
             editorWindowController.closeForPhaseChange()
             recorderPanelController.hide()
             permissionWindowController.present()
@@ -280,7 +280,7 @@ enum WindowCoordinator {
         case .closeEditorFirst:
             if model.exporter.isExporting || model.isMediaExchangeRunning {
                 bringCurrentWindowFront()
-                model.errorMessage = "请先完成当前项目的打开、保存或导出操作。"
+                model.reportProblem(.info("请先完成当前项目的打开、保存或导出操作。"))
                 return
             }
             model.requestCloseProject {
@@ -309,7 +309,7 @@ enum WindowCoordinator {
         if recorderOwnsPendingTake, let currentURL = recorder.currentSession?.packageURL,
            currentURL.standardizedFileURL.resolvingSymlinksInPath()
             == packageURL.standardizedFileURL.resolvingSymlinksInPath() {
-            requester.errorMessage = "这次录制尚未进入编辑器，请先完成录制后的处理。"
+            requester.reportProblem(.info("这次录制尚未进入编辑器，请先完成录制后的处理。"))
             return true
         }
         guard requester === recorder else { return false }

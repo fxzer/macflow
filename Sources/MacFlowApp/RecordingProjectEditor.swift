@@ -8,7 +8,7 @@ import Foundation
 final class RecordingProjectEditor {
     private(set) var model: AppModel?
     var onPresentationChange: (() -> Void)?
-    var onFailure: ((String) -> Void)?
+    var onFailure: ((AppProblem) -> Void)?
     private var phaseObservation: AnyCancellable?
     private var isCrossingSaveBarrier = false
 
@@ -23,7 +23,7 @@ final class RecordingProjectEditor {
             guard model.phase == .editor,
                   !model.exporter.isExporting,
                   !model.isMediaExchangeRunning else {
-                onFailure?("请先完成当前项目的打开、保存或导出操作。")
+                onFailure?(.info("请先完成当前项目的打开、保存或导出操作。"))
                 return
             }
             model.requestOpenProject(at: url)
@@ -38,7 +38,7 @@ final class RecordingProjectEditor {
             .sink { [weak self, weak editor] _ in
                 guard let self, let editor, self.model === editor else { return }
                 if editor.phase == .setup {
-                    if let message = editor.errorMessage { self.onFailure?(message) }
+                    if let problem = editor.lastProblem { self.onFailure?(problem) }
                     self.releaseModel()
                 }
                 self.onPresentationChange?()
@@ -105,18 +105,18 @@ final class RecordingProjectEditor {
               editor.currentSession != nil,
               !editor.exporter.isExporting,
               !editor.isMediaExchangeRunning else {
-            onFailure?("请先完成当前项目的打开、保存或导出操作。")
+            onFailure?(.info("请先完成当前项目的打开、保存或导出操作。"))
             return false
         }
         return true
     }
 
     private func restoreEditor(_ editor: AppModel, error: Error) {
-        let message = String(format: appLocalized("保存项目失败：%@"), error.localizedDescription)
-        editor.errorMessage = message
+        let problem = AppProblem.from(error, prefixFormat: "保存项目失败：%@")
+        editor.reportProblem(problem)
         editor.recorderTransitionStage = .idle
         editor.phase = .editor
-        onFailure?(message)
+        onFailure?(problem)
     }
 
     private func releaseModel() {
