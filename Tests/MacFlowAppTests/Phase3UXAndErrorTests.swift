@@ -1,4 +1,5 @@
 import AppKit
+import RecorderCore
 import XCTest
 @testable import MacFlowApp
 
@@ -96,5 +97,52 @@ final class Phase3UXAndErrorTests: XCTestCase {
         XCTAssertEqual(titleRect.height, editorRect.height, accuracy: 0.01)
         XCTAssertEqual(titleRect.midY, bounds.midY, accuracy: 1.0)
         XCTAssertEqual(titleRect.height, lineHeight, accuracy: 0.01)
+    }
+
+    func testRecordingPerformanceMonitorUsesClockProcessCPUTimeAndFootprint() throws {
+        let monitor = RecordingPerformanceMonitor(volumeURL: FileManager.default.temporaryDirectory)
+        let first = try XCTUnwrap(monitor.sample())
+        XCTAssertGreaterThan(first.processResidentBytes, 0)
+
+        var accumulator: UInt64 = 0
+        let end = ContinuousClock.now.advanced(by: .milliseconds(80))
+        while ContinuousClock.now < end {
+            accumulator &+= 1
+        }
+        XCTAssertGreaterThan(accumulator, 0)
+
+        let second = try XCTUnwrap(monitor.sample())
+        // Single-core busy loop should report near 100% (~60-130%), never ~2% under Mach-tick bug.
+        XCTAssertGreaterThan(second.processCPUPercent, 40)
+        XCTAssertGreaterThan(second.processResidentBytes, 0)
+    }
+
+    func testExportEstimateCapsToSourceBitrateUpperBound() throws {
+        var project = RecorderProject(capture: CaptureConfiguration(captureFrameRate: .fps60, recordsSystemAudio: false))
+        project.exportSettings.resolution = .source
+        project.exportSettings.frameRate = .fps60
+        let mediaPlan = try ProjectTimelineMediaPlan(
+            project: project,
+            primaryVideoRange: try XCTUnwrap(MediaTimeRange(start: 0, duration: 46.8))
+        )
+        let bounded = try XCTUnwrap(EditorExportEstimate.make(
+            mediaPlan: mediaPlan,
+            sourceDisplaySize: CGSize(width: 3_840, height: 2_160),
+            sourceVideoBitrate: 11_000_000,
+            project: project,
+            outputKind: .video,
+            includesAudio: false
+        ))
+        let policyOnly = try XCTUnwrap(EditorExportEstimate.make(
+            mediaPlan: mediaPlan,
+            sourceDisplaySize: CGSize(width: 3_840, height: 2_160),
+            sourceVideoBitrate: nil,
+            project: project,
+            outputKind: .video,
+            includesAudio: false
+        ))
+        XCTAssertLessThan(bounded.byteCount, policyOnly.byteCount / 4)
+        XCTAssertGreaterThan(bounded.byteCount, 40_000_000)
+        XCTAssertLessThan(bounded.byteCount, 100_000_000)
     }
 }

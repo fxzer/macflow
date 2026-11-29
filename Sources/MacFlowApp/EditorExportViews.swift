@@ -10,6 +10,7 @@ struct EditorExportEstimate: Equatable, Sendable {
     static func make(
         mediaPlan: ProjectTimelineMediaPlan,
         sourceDisplaySize: CGSize,
+        sourceVideoBitrate: Double? = nil,
         project: RecorderProject,
         outputKind: ExportOutputKind,
         includesAudio: Bool,
@@ -42,11 +43,19 @@ struct EditorExportEstimate: Equatable, Sendable {
                     height: max(Int(sourceDisplaySize.height.rounded()), 2)
                 )
             )
-            totalBitsPerSecond = ExportEncodingPolicy.videoBitrate(
+            let policyBitrate = ExportEncodingPolicy.videoBitrate(
                 width: dimensions.width,
                 height: dimensions.height,
                 frameRate: settings.frameRate.rawValue
-            ) + (includesAudio ? ExportEncodingPolicy.audioBitrate : 0)
+            )
+            let estimatedVideoBitrate = if let sourceVideoBitrate,
+                sourceVideoBitrate.isFinite,
+                sourceVideoBitrate > 0 {
+                min(policyBitrate, max(Int((sourceVideoBitrate * 1.25).rounded()), 12_000_000))
+            } else {
+                policyBitrate
+            }
+            totalBitsPerSecond = estimatedVideoBitrate + (includesAudio ? ExportEncodingPolicy.audioBitrate : 0)
         }
         let byteCount = Double(totalBitsPerSecond)
             * outputDuration / 8
@@ -289,7 +298,7 @@ struct ExportWorkbench: View {
                             if let disabledExportReason {
                                 Text(appLocalized(disabledExportReason)).foregroundStyle(.secondary)
                             } else if let outputEstimate {
-                                Text(String(format: appLocalized("预计大小 · 约 %@"), ByteCountFormatter.string(fromByteCount: outputEstimate.byteCount, countStyle: .file)))
+                                Text(String(format: appLocalized("预计大小 · 最多约 %@"), ByteCountFormatter.string(fromByteCount: outputEstimate.byteCount, countStyle: .file)))
                                     .foregroundStyle(.secondary)
                             }
                             if mediaSession.prepared == nil, let message = mediaSession.errorMessage {
@@ -387,6 +396,7 @@ struct ExportWorkbench: View {
             EditorExportEstimate.make(
                 mediaPlan: $0.plan,
                 sourceDisplaySize: $0.sourceDisplaySize,
+                sourceVideoBitrate: $0.inventories.source.estimatedDataRate,
                 project: editorStore.project,
                 outputKind: selectedOutputKind,
                 includesAudio: preparedMixHasAudio,

@@ -416,11 +416,13 @@ final class DirectExportPipeline: @unchecked Sendable {
                 ) { [self] in
                     if let pipelineError = currentError() {
                         writer.cancelWriting()
+                        trimExportCaches()
                         continuation.resume(throwing: pipelineError)
                         return
                     }
                     if reader.status == .failed {
                         writer.cancelWriting()
+                        trimExportCaches()
                         continuation.resume(
                             throwing: reader.error ?? VideoExporterError.exportFailed("读取失败")
                         )
@@ -428,6 +430,7 @@ final class DirectExportPipeline: @unchecked Sendable {
                     }
                     if let audioReader, audioReader.status == .failed {
                         writer.cancelWriting()
+                        trimExportCaches()
                         continuation.resume(
                             throwing: audioReader.error
                                 ?? VideoExporterError.exportFailed("混音读取失败")
@@ -436,6 +439,7 @@ final class DirectExportPipeline: @unchecked Sendable {
                     }
                     if let cameraReader, cameraReader.status == .failed {
                         writer.cancelWriting()
+                        trimExportCaches()
                         continuation.resume(
                             throwing: cameraReader.error
                                 ?? VideoExporterError.exportFailed("摄像头素材读取失败")
@@ -445,6 +449,7 @@ final class DirectExportPipeline: @unchecked Sendable {
                     watchdog?.recordProgress()
                     stageHandler(.finishing)
                     writer.finishWriting { [self] in
+                        trimExportCaches()
                         if writer.status == .completed {
                             continuation.resume()
                         } else {
@@ -646,6 +651,9 @@ final class DirectExportPipeline: @unchecked Sendable {
                 frameIndex += 1
                 watchdog?.recordProgress()
                 transientBackpressureCount = 0
+                if frameIndex.isMultiple(of: 120) {
+                    trimExportCaches()
+                }
                 if frameIndex == totalFrames
                     || frameIndex.isMultiple(of: max(frameRate.rawValue / 10, 1)) {
                     progressHandler?(Double(frameIndex) / Double(totalFrames))
@@ -795,8 +803,16 @@ final class DirectExportPipeline: @unchecked Sendable {
         let shouldLeave = videoGroupEntered
         completionLock.unlock()
         if let error { requestStop(error: error) }
+        trimExportCaches()
         videoInput.markAsFinished()
         if shouldLeave { group.leave() }
+    }
+
+    private func trimExportCaches() {
+        context.clearCaches()
+        if let pool = adaptor.pixelBufferPool {
+            CVPixelBufferPoolFlush(pool, .excessBuffers)
+        }
     }
 
     private func finishAudio(error: (any Error)?) {

@@ -386,6 +386,7 @@ struct LoadedTimelineTrack {
     let timeRange: CMTimeRange
     let preferredTransform: CGAffineTransform
     let displaySize: CGSize?
+    let estimatedDataRate: Double?
 }
 
 /// Original assets and tracks stay alive across cut-only composition rebuilds.
@@ -610,20 +611,11 @@ enum TimelinePreviewCompositionLoader {
               mediaRange(timeRange) != nil else {
             throw TimelinePreviewMediaError.invalidTrackRange(role)
         }
-        let preferredTransform = mediaType == .video
-            ? ((try? await track.load(.preferredTransform)) ?? .identity)
-            : .identity
-        let displaySize = await displayedSize(
-            for: track,
-            mediaType: mediaType,
-            preferredTransform: preferredTransform
-        )
-        return LoadedTimelineTrack(
+        return await makeLoadedTrack(
             asset: asset,
             track: track,
-            timeRange: timeRange,
-            preferredTransform: preferredTransform,
-            displaySize: displaySize
+            mediaType: mediaType,
+            timeRange: timeRange
         )
     }
 
@@ -658,6 +650,20 @@ enum TimelinePreviewCompositionLoader {
               mediaRange(timeRange) != nil else {
             throw TimelinePreviewMediaError.invalidTrackRange(role)
         }
+        return await makeLoadedTrack(
+            asset: asset,
+            track: track,
+            mediaType: mediaType,
+            timeRange: timeRange
+        )
+    }
+
+    private static func makeLoadedTrack(
+        asset: AVURLAsset,
+        track: AVAssetTrack,
+        mediaType: AVMediaType,
+        timeRange: CMTimeRange
+    ) async -> LoadedTimelineTrack {
         let preferredTransform = mediaType == .video
             ? ((try? await track.load(.preferredTransform)) ?? .identity)
             : .identity
@@ -666,12 +672,20 @@ enum TimelinePreviewCompositionLoader {
             mediaType: mediaType,
             preferredTransform: preferredTransform
         )
+        let dataRate: Double? = if mediaType == .video,
+           let rate = try? await track.load(.estimatedDataRate),
+           rate.isFinite, rate > 0 {
+            Double(rate)
+        } else {
+            nil
+        }
         return LoadedTimelineTrack(
             asset: asset,
             track: track,
             timeRange: timeRange,
             preferredTransform: preferredTransform,
-            displaySize: displaySize
+            displaySize: displaySize,
+            estimatedDataRate: dataRate
         )
     }
 
@@ -704,7 +718,8 @@ enum TimelinePreviewCompositionLoader {
             videoWidth: video?.displaySize.map { Double($0.width.rounded()) },
             videoHeight: video?.displaySize.map { Double($0.height.rounded()) },
             videoTimeRange: videoRange,
-            audioTimeRange: audioRange
+            audioTimeRange: audioRange,
+            estimatedDataRate: video?.estimatedDataRate
         )
     }
 

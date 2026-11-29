@@ -2209,3 +2209,4 @@
 "素材缩放 %@ 会额外收缩画面" = "Content scale %@ further insets the frame";
 "保存当前外观配置，不影响时间线剪辑。" = "Saves your current appearance settings without affecting timeline edits.";
 "该名称已存在，请换一个名称。" = "A preset with this name already exists. Please choose another.";
+"预计大小 · 最多约 %@" = "Est. Size · up to %@";

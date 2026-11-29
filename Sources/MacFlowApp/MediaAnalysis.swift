@@ -10,6 +10,7 @@ struct MediaAssetInventory: Equatable, Sendable {
     var videoTimeRange: MediaTimeRange?
     var audioTimeRange: MediaTimeRange?
     var videoFrameRate: Double? = nil
+    var estimatedDataRate: Double? = nil
 
     var hasVideo: Bool { videoTimeRange != nil }
     var hasAudio: Bool { audioTimeRange != nil }
@@ -190,6 +191,7 @@ enum MediaAnalyzer {
         var width: Double?
         var height: Double?
         var frameRate: Double?
+        var dataRate: Double?
         if videoTimeRange != nil,
            let videoTrack = videoTracks.first,
            let naturalSize = try? await videoTrack.load(.naturalSize),
@@ -206,6 +208,11 @@ enum MediaAnalyzer {
                nominal.isFinite,
                nominal > 0 {
                 frameRate = Double(nominal)
+            }
+            if let rate = try? await videoTrack.load(.estimatedDataRate),
+               rate.isFinite,
+               rate > 0 {
+                dataRate = Double(rate)
             }
         }
 
@@ -225,7 +232,8 @@ enum MediaAnalyzer {
             videoHeight: height,
             videoTimeRange: videoTimeRange,
             audioTimeRange: audioTimeRange,
-            videoFrameRate: frameRate
+            videoFrameRate: frameRate,
+            estimatedDataRate: dataRate
         )
     }
 
