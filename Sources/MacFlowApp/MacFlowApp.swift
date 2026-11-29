@@ -126,11 +126,6 @@ private struct RecorderIslandLayoutMeasurement: Equatable {
     let size: CGSize
 }
 
-private struct RecorderIslandLayoutReporter {
-    let report: (RecorderIslandLayout) -> Void
-    let acceptsMeasurement: () -> Bool
-}
-
 /// Keep the v0.1.5 size spring inside a temporary drawing canvas. AppKit only
 /// reserves/reclaims that canvas; SwiftUI remains the sole animation owner.
 struct RecorderMainWindowRoot: View {
@@ -162,7 +157,7 @@ private struct RecorderMainWindowIslandContent: View {
     @State private var windowLayout: RecorderIslandLayout
     @State private var hasMeasuredCurrentEpoch = false
     @State private var sizeAnimationRevision: UInt64 = 0
-    @State private var layoutReporter: RecorderIslandLayoutReporter?
+    @State private var layoutMeasurementRevision: UInt64?
 
     init(
         model: AppModel,
@@ -269,13 +264,8 @@ private struct RecorderMainWindowIslandContent: View {
     }
 
     private func updateIslandSize(_ size: CGSize) {
-        let rev = presentationRevision
-        // A same-size return to setup still needs the current presentation's
-        // reporter. A running spring may finish after its old phase retired.
-        layoutReporter = RecorderIslandLayoutReporter(
-            report: presentation.onWindowLayoutChange,
-            acceptsMeasurement: { presentation.acceptsMeasurement(rev) }
-        )
+        // 同尺寸切换也要更新测量版本，确保动画完成时使用仍有效的布局。
+        layoutMeasurementRevision = presentationRevision
         let isFirstEpochMeasurement = !hasMeasuredCurrentEpoch
         hasMeasuredCurrentEpoch = true
         guard size != islandSize else {
@@ -303,8 +293,9 @@ private struct RecorderMainWindowIslandContent: View {
             guard revision == sizeAnimationRevision else { return }
             withoutSizeAnimation {
                 windowLayout = .compact(size)
-                if let layoutReporter, layoutReporter.acceptsMeasurement() {
-                    layoutReporter.report(windowLayout)
+                if let layoutMeasurementRevision,
+                   presentation.acceptsMeasurement(layoutMeasurementRevision) {
+                    presentation.onWindowLayoutChange(windowLayout)
                 }
             }
         }
