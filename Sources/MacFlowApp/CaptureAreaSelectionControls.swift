@@ -361,17 +361,24 @@ final class MousePassthroughLabel: NSTextField {
 }
 
 final class VerticallyCenteredTextFieldCell: NSTextFieldCell {
+    private let layoutManager = NSLayoutManager()
+
     override func drawingRect(forBounds rect: NSRect) -> NSRect {
         var drawingRect = super.drawingRect(forBounds: rect)
         guard let font else { return drawingRect }
 
-        let lineHeight = ceil(font.boundingRectForFont.height)
+        let lineHeight = ceil(layoutManager.defaultLineHeight(for: font))
         let availableHeight = drawingRect.height
         guard availableHeight > lineHeight else { return drawingRect }
 
-        drawingRect.origin.y += floor((availableHeight - lineHeight) / 2) - 1.5
-        drawingRect.size.height = lineHeight + 1
+        let yOffset = ((availableHeight - lineHeight) / 2 * 2).rounded() / 2
+        drawingRect.origin.y += yOffset
+        drawingRect.size.height = lineHeight
         return drawingRect
+    }
+
+    override func titleRect(forBounds rect: NSRect) -> NSRect {
+        drawingRect(forBounds: rect)
     }
 
     override func edit(
