@@ -1,6 +1,18 @@
 import AppKit
 
 extension AppModel {
+    @discardableResult
+    func stopRecordingIfDiskSpaceIsLow(_ availableBytes: Int64?, runID: RecordingRunID) -> Bool {
+        guard phase == .recording,
+              recordingRuns.isCurrent(runID),
+              let availableBytes,
+              availableBytes >= 0,
+              availableBytes < RecordingPerformanceMonitor.minimumFinalizationDiskBytes else { return false }
+        recordingInterruptionWarnings.append(appLocalized("磁盘空间不足，录制已提前结束以保存素材。"))
+        stopRecording()
+        return true
+    }
+
     func cancelRecordingPreparation() {
         guard phase == .preparing, !isCancellingPreparation else { return }
         isCancellingPreparation = true

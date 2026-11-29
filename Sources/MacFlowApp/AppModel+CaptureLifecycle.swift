@@ -385,6 +385,10 @@ extension AppModel {
                           self.recordingRuns.isCurrent(runID) else { break }
                     self.reportProblem(AppProblem.from(error))
                 }
+                if self.stopRecordingIfDiskSpaceIsLow(
+                    self.recordingPerformanceMonitor?.summary?.minimumAvailableDiskBytes,
+                    runID: runID
+                ) { break }
             }
         }
     }

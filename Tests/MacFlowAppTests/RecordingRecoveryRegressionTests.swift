@@ -113,6 +113,25 @@ final class RecordingRecoveryRegressionTests: XCTestCase {
         }
     }
 
+    func testRecoveryCheckpointSurvivesPerformanceLogWriteFailure() async throws {
+        let (root, session) = try makeSession()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data(repeating: 1, count: 2048).write(to: session.screenRecordingURL)
+        // 在日志路径创建目录，令日志写入失败，同时保留清单目录的写权限。
+        try FileManager.default.createDirectory(at: session.recordingDiagnosticsURL, withIntermediateDirectories: false)
+        let monitor = RecordingPerformanceMonitor(volumeURL: root, metalDevice: nil)
+        let journal = RecordingRecoveryJournal()
+
+        try await journal.persist(RecordingRecoverySnapshot(
+            state: "recording", session: session, frameRate: .fps60,
+            performanceMonitor: monitor, appendsPerformanceSample: true
+        ))
+        XCTAssertEqual(monitor.summary?.sampleCount, 1)
+        let manifest = try XCTUnwrap(ProjectStore.recoveryManifest(at: session.packageURL))
+        XCTAssertEqual(manifest.state, "recording")
+        XCTAssertNil(manifest.performanceDiagnosticsFile)
+    }
+
     func testPauseClockPreservesSilentVideoGapsAndRejectsSamplesFromTwoPauses() {
         func time(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, preferredTimescale: 48_000) }
         var clock = CapturePauseClock()

@@ -1458,6 +1458,7 @@
 "录制片段合并失败，项目已保留首段视频，其余已写完的片段仍在项目包的 media 目录中：%@" = "The recording segments could not be merged. The project opens the first segment. Other completed segments remain in the media folder of the project package: %@";
 "未完成片段已移到项目包的 recovery 目录。" = "The unfinished segment was moved to the recovery folder of the project package.";
 "未完成片段仍在项目包的 media 目录。" = "The unfinished segment remains in the media folder of the project package.";
+"磁盘空间不足，录制已提前结束以保存素材。" = "Recording stopped early to save the footage because disk space is low.";
 "系统声音已作为独立音轨保留在项目包的 media 目录。" = "The system audio track was kept as a separate file in the media folder of the project package.";
 "系统声音缺少原生视频主时钟，视频已保留" = "System audio could not be aligned with the native video clock. The video has been kept.";
 "系统声音缺少视频主时钟，视频已保留" = "System audio could not be aligned with the video clock. The video has been kept.";

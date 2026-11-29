@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import RecorderCore
 
 /// Immutable input for one recovery checkpoint. AppModel captures live state
@@ -21,13 +22,16 @@ struct RecordingRecoverySnapshot: Sendable {
 /// writes use the same actor, so an in-flight heartbeat can never overwrite a
 /// later `complete`, `failed` or `discarded` manifest.
 actor RecordingRecoveryJournal {
+    private static let logger = Logger(subsystem: "cn.laogou.macflow", category: "recovery-journal")
+
     func persist(_ snapshot: RecordingRecoverySnapshot) throws {
         if snapshot.appendsPerformanceSample,
            let sample = snapshot.performanceMonitor?.sample() {
-            try ProjectStore.appendRecordingPerformanceSample(
-                sample,
-                session: snapshot.session
-            )
+            do {
+                try ProjectStore.appendRecordingPerformanceSample(sample, session: snapshot.session)
+            } catch {
+                Self.logger.warning("录制性能日志写入失败：\(appErrorDescription(error), privacy: .private)")
+            }
         }
         try ProjectStore.writeRecoveryManifest(
             state: snapshot.state,

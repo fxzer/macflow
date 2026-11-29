@@ -6,6 +6,9 @@ import RecorderCore
 /// Samples only public, low-cost counters once per recovery heartbeat. It does
 /// no process enumeration and never runs on a media callback queue.
 final class RecordingPerformanceMonitor: @unchecked Sendable {
+    // 收尾还要写容器索引、项目和恢复清单。这个余量不承担整片拷贝。
+    static let minimumFinalizationDiskBytes: Int64 = 256 * 1_024 * 1_024
+
     private struct CPUCounters {
         let processNanoseconds: UInt64
         let residentBytes: UInt64
@@ -109,15 +112,17 @@ final class RecordingPerformanceMonitor: @unchecked Sendable {
     }
 
     private static func availableDiskBytes(at url: URL) -> Int64? {
-        let values = try? url.resourceValues(forKeys: [
+        var location = url
+        location.removeAllCachedResourceValues()
+        let values = try? location.resourceValues(forKeys: [
             .volumeAvailableCapacityForImportantUsageKey,
             .volumeAvailableCapacityKey,
         ])
-        if let available = values?.volumeAvailableCapacityForImportantUsage {
-            return available
-        }
         if let available = values?.volumeAvailableCapacity {
             return Int64(available)
+        }
+        if let available = values?.volumeAvailableCapacityForImportantUsage {
+            return available
         }
         // Some mounted or virtual volumes do not expose URL capacity resource
         // keys even though the public filesystem attributes are available.

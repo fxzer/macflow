@@ -917,6 +917,9 @@ enum ProjectStore {
         ), let size = attributes[.size] as? NSNumber {
             screenFileSize = size.int64Value
         }
+        let diagnosticsURL = session.recordingDiagnosticsURL
+        let hasDiagnosticsFile = performanceSummary != nil
+            && (try? diagnosticsURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
         let manifest = RecoveryManifest(
             state: state,
             updatedAt: ISO8601DateFormatter().string(from: Date()),
@@ -944,8 +947,7 @@ enum ProjectStore {
             cameraDiagnostics: cameraDiagnostics,
             systemAudioDiagnostics: systemAudioDiagnostics,
             microphoneDiagnostics: microphoneDiagnostics,
-            performanceDiagnosticsFile: performanceSummary == nil
-                ? nil : "recovery/recording-performance.jsonl",
+            performanceDiagnosticsFile: hasDiagnosticsFile ? "recovery/recording-performance.jsonl" : nil,
             performanceSummary: performanceSummary
         )
         let encoder = JSONEncoder()

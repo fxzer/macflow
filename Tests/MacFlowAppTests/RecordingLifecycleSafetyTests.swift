@@ -366,6 +366,32 @@ final class RecordingLifecycleSafetyTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: spoolURL.path))
     }
 
+    func testLowDiskRequestsOneControlledStopForCurrentRun() async throws {
+        let model = makeModel()
+        let run = model.recordingRuns.begin(try makePlan())
+        model.phase = .recording
+        let stopped = expectation(description: "低磁盘余量走正常收尾")
+        model.trackFinalizer = RecordingTrackFinalizer(operations: RecordingTrackFinalizerOperations(
+            freezePointer: { _ in Task { [] } },
+            stopScreen: { _ in stopped.fulfill(); return nil },
+            stopIOSDevice: { _ in },
+            stopCamera: { _ in },
+            stopMicrophone: { _ in }
+        ))
+        _ = model.recordingRuns.markStarted(.screen, for: run.id)
+        let minimum = RecordingPerformanceMonitor.minimumFinalizationDiskBytes
+
+        XCTAssertFalse(model.stopRecordingIfDiskSpaceIsLow(nil, runID: run.id))
+        XCTAssertFalse(model.stopRecordingIfDiskSpaceIsLow(minimum, runID: run.id))
+        XCTAssertFalse(model.stopRecordingIfDiskSpaceIsLow(0, runID: RecordingRunID()))
+        XCTAssertTrue(model.stopRecordingIfDiskSpaceIsLow(minimum - 1, runID: run.id))
+        XCTAssertEqual(model.phase, .finishing)
+        XCTAssertFalse(model.stopRecordingIfDiskSpaceIsLow(0, runID: run.id))
+        await fulfillment(of: [stopped], timeout: 2)
+        await model.finishingTask?.value
+        XCTAssertTrue(model.lastProblem?.message.contains(appLocalized("磁盘空间不足，录制已提前结束以保存素材。")) == true)
+    }
+
     func testStopRecordingDelaysFinishingProgressCapsuleAndUnifiedTitle() async throws {
         let model = makeModel()
         var resumeStop: CheckedContinuation<URL?, Never>?
