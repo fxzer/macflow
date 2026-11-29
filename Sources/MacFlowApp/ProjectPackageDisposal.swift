@@ -4,9 +4,33 @@ import Foundation
 /// MainActor. These operations can block on APFS metadata, external volumes or
 /// Finder's Trash bookkeeping even when the apparent action is just a rename.
 enum ProjectPackageDisposal {
-    nonisolated static func moveToTrash(_ url: URL) async throws {
+    @discardableResult
+    nonisolated static func moveToTrash(_ url: URL) async throws -> URL? {
         try await perform(priority: .userInitiated) {
-            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            var trashedURL: NSURL?
+            try FileManager.default.trashItem(at: url, resultingItemURL: &trashedURL)
+            return trashedURL as URL?
+        }
+    }
+
+    nonisolated static func restoreFromTrash(trashedURL: URL, to originalURL: URL) async throws {
+        try await perform(priority: .userInitiated) {
+            let manager = FileManager.default
+            guard manager.fileExists(atPath: trashedURL.path) else {
+                throw NSError(
+                    domain: NSCocoaErrorDomain,
+                    code: NSFileNoSuchFileError,
+                    userInfo: [NSLocalizedDescriptionKey: appLocalized("废纸篓中的文件已被移除或清空。")]
+                )
+            }
+            let parent = originalURL.deletingLastPathComponent()
+            if !manager.fileExists(atPath: parent.path) {
+                try manager.createDirectory(at: parent, withIntermediateDirectories: true)
+            }
+            if manager.fileExists(atPath: originalURL.path) {
+                try manager.trashItem(at: originalURL, resultingItemURL: nil)
+            }
+            try manager.moveItem(at: trashedURL, to: originalURL)
         }
     }
 
@@ -18,16 +42,17 @@ enum ProjectPackageDisposal {
     }
 
     /// Runs file-system work outside MainActor and preserves cancellation.
-    nonisolated static func perform(
+    nonisolated static func perform<Result: Sendable>(
         priority: TaskPriority,
-        operation: @escaping @Sendable () throws -> Void
-    ) async throws {
+        operation: @escaping @Sendable () throws -> Result
+    ) async throws -> Result {
         let worker = Task.detached(priority: priority) {
             try Task.checkCancellation()
-            try operation()
+            let result = try operation()
             try Task.checkCancellation()
+            return result
         }
-        try await withTaskCancellationHandler {
+        return try await withTaskCancellationHandler {
             try await worker.value
         } onCancel: {
             worker.cancel()

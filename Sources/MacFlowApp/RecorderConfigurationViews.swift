@@ -197,31 +197,44 @@ struct RecorderInputPopover: View {
 /// a resting line; speech draws itself.
 struct RecorderLevelWave: View {
     @ObservedObject var meter: LiveMicrophoneLevelState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var samples = [Double](repeating: 0, count: 44)
-    private let clock = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
+    private let fastClock = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
+    private let reducedClock = Timer.publish(every: 0.12, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        GeometryReader { proxy in
+        let shouldReduce = reduceMotion || SpringMotion.reducesMotion
+        Canvas { context, size in
             let spacing: CGFloat = 2.5
-            let width = max(1, (proxy.size.width - spacing * CGFloat(samples.count - 1)) / CGFloat(samples.count))
-            HStack(alignment: .center, spacing: spacing) {
-                ForEach(samples.indices, id: \.self) { index in
-                    let value = samples[index]
-                    Capsule()
-                        .fill(value > 0.03 ? RecorderStyle.mint : RecorderStyle.faint)
-                        .opacity(0.35 + 0.65 * Double(index) / Double(samples.count - 1))
-                        .frame(width: width, height: max(2.5, proxy.size.height * min(1, value * 1.5)))
-                }
+            let count = samples.count
+            let width = max(1, (size.width - spacing * CGFloat(count - 1)) / CGFloat(count))
+            for index in samples.indices {
+                let value = samples[index]
+                let barHeight = max(2.5, size.height * min(1, value * 1.5))
+                let x = CGFloat(index) * (width + spacing)
+                let y = (size.height - barHeight) / 2
+                let rect = CGRect(x: x, y: y, width: width, height: barHeight)
+                let path = Capsule(style: .continuous).path(in: rect)
+                let opacity = 0.35 + 0.65 * Double(index) / Double(count - 1)
+                let baseColor: Color = value > 0.03 ? RecorderStyle.mint : RecorderStyle.faint
+                context.fill(path, with: .color(baseColor.opacity(opacity)))
             }
-            .frame(width: proxy.size.width, height: proxy.size.height)
         }
-        .onReceive(clock) { _ in
-            var next = samples
-            next.removeFirst()
-            next.append(min(max(meter.value, 0), 1))
-            if SpringMotion.reducesMotion { samples = next }
-            else { withAnimation(.linear(duration: 0.05)) { samples = next } }
+        .onReceive(fastClock) { _ in
+            guard !shouldReduce else { return }
+            appendSample()
         }
+        .onReceive(reducedClock) { _ in
+            guard shouldReduce else { return }
+            appendSample()
+        }
+    }
+
+    private func appendSample() {
+        var next = samples
+        next.removeFirst()
+        next.append(min(max(meter.value, 0), 1))
+        samples = next
     }
 }
 

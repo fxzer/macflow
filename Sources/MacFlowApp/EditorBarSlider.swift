@@ -278,7 +278,7 @@ struct EditorBarSlider: View {
 }
 
 /// 协调滑块拖拽、单击定位与双击直达输入：移动满 3pt 立即 0 延迟拖动；
-/// 原地松手先等待极短双击判定窗口，确认无第二击后再执行跳值，消除双击时的「前跳→闪回」撕裂。
+/// 松手无拖动立即 0 延迟跳值；双击直接进入文本编辑。
 private struct EditorBarPointerInput: NSViewRepresentable {
     let onPress: (Bool) -> Void
     let onDragBegin: (CGPoint) -> Void
@@ -299,26 +299,14 @@ private struct EditorBarPointerInput: NSViewRepresentable {
 
     final class PointerView: NSView {
         var input: EditorBarPointerInput?
-        private var pendingClick: DispatchWorkItem?
-        private var pendingLocation: CGPoint?
         private var start = CGPoint.zero
         private var dragging = false
         private var doubleClick = false
-        private var generation = 0
 
         override var isFlipped: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
         override func mouseDown(with event: NSEvent) {
-            if pendingClick != nil {
-                let previousLocation = pendingLocation
-                cancelPendingClick()
-                // 若是双击的第二下，静默取消待执行的单击跳值，保持原值直接准备打开输入框；
-                // 若是超窗外的全新单击，立即补齐上一击的定位。
-                if event.clickCount <= 1, let previousLocation {
-                    input?.onSingleClick(previousLocation)
-                }
-            }
             start = convert(event.locationInWindow, from: nil)
             doubleClick = event.clickCount > 1
             dragging = false
@@ -346,30 +334,11 @@ private struct EditorBarPointerInput: NSViewRepresentable {
                 input?.onDoubleClick()
             } else {
                 let location = convert(event.locationInWindow, from: nil)
-                pendingLocation = location
-                let currentGeneration = generation
-                let work = DispatchWorkItem { [weak self] in
-                    guard let self, self.generation == currentGeneration else { return }
-                    let target = self.pendingLocation ?? location
-                    self.pendingClick = nil
-                    self.pendingLocation = nil
-                    self.input?.onSingleClick(target)
-                }
-                pendingClick = work
-                let delay = min(NSEvent.doubleClickInterval, 0.24)
-                DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+                input?.onSingleClick(location)
             }
         }
 
-        private func cancelPendingClick() {
-            generation += 1
-            pendingClick?.cancel()
-            pendingClick = nil
-            pendingLocation = nil
-        }
-
         func cancel() {
-            cancelPendingClick()
             input?.onPress(false)
             if dragging {
                 dragging = false

@@ -13,9 +13,18 @@ final class RecorderStatusPresentation: NSObject, NSMenuItemValidation {
         self.model = model
         super.init()
         guard item != nil else { return }
-        model.objectWillChange.sink { [weak self] _ in
-            DispatchQueue.main.async { self?.refresh() }
-        }.store(in: &subscriptions)
+        Publishers.MergeMany([
+            model.$phase.map { _ in () }.eraseToAnyPublisher(),
+            model.$isRecordingPaused.map { _ in () }.eraseToAnyPublisher(),
+            model.$recorderTransitionStage.map { _ in () }.eraseToAnyPublisher(),
+            model.$quickRecordingCountdown.map { _ in () }.eraseToAnyPublisher(),
+            model.$isCancellingPreparation.map { _ in () }.eraseToAnyPublisher(),
+            model.$isPauseTransitioning.map { _ in () }.eraseToAnyPublisher(),
+        ])
+        .dropFirst(6)
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in self?.refresh() }
+        .store(in: &subscriptions)
         Timer.publish(every: 1, on: .main, in: .common).autoconnect()
             .sink { [weak self] _ in self?.refresh() }
             .store(in: &subscriptions)
