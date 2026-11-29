@@ -636,7 +636,7 @@ final class SharedRenderedPreviewNSView: NSView {
             contentRevision &+= 1
         }
 
-        let forceCopyPausedSeekFrame = !usesPausedFrame && renderTick?.isPlaying == false
+        let forceCopyPausedSeekFrame = (!usesPausedFrame || pausedScreenFrame == nil) && renderTick?.isPlaying == false
         if let renderTick, let screenOutput,
            let decoded = decodedFrame(
                output: screenOutput,

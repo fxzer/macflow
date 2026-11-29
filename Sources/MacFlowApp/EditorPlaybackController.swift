@@ -313,6 +313,7 @@ final class EditorPlaybackController: ObservableObject {
     private var playbackAnchorTime: TimeInterval = 0
     private var playbackAnchorUptime: TimeInterval = 0
     var pausedFrameTask: Task<Void, Never>?
+    var pausedFrameDebounceTask: Task<Void, Never>?
     var pausedFrameDecodeToken: UInt64 = 0
     var scrubSeekTask: Task<Void, Never>?
     var scrubSeekCoalescer = EditorScrubSeekCoalescer()
@@ -1008,8 +1009,12 @@ final class EditorPlaybackController: ObservableObject {
         }
         primaryPlayer.cancelPendingSeeks()
         cancelPausedFrameDecode()
-        // 保留上一张暂停帧继续显示：异步精确 seek + 新帧解码完成前不黑屏，
-        // 快速拖动播放头时旧帧短暂停留远比全程黑帧好。
+        if pausing, loadsPausedFrame {
+            // 连续步进/seek 期间清掉旧静态图，让主画布直接从已解码的 videoOutput 刷新，
+            // 并保底保留表面上一帧不黑屏；停止步进 150 ms 后再合并生成精确暂停图。
+            if pausedScreenImage != nil { pausedScreenImage = nil }
+            if pausedCameraImage != nil { pausedCameraImage = nil }
+        }
         latestOutputTime = target
         resetPlaybackAnchor(to: target)
         advanceDiscontinuity()
@@ -1030,13 +1035,9 @@ final class EditorPlaybackController: ObservableObject {
                 self.startPlaybackFromCurrentPosition()
             } else if !self.isPlaying {
                 self.synchronizeCamera(to: target, force: true)
+                self.advanceDiscontinuity()
                 if loadsPausedFrame {
-                    self.refreshPausedFrames(at: target, seekToken: requestedSeek)
-                } else {
-                    // A throttled scrub seek is already decoded by AVPlayer.
-                    // Publish only after it lands so the stationary surface
-                    // pulls that frame without launching another generator.
-                    self.advanceDiscontinuity()
+                    self.schedulePausedFrameRefresh(at: target, seekToken: requestedSeek)
                 }
             }
         }
@@ -1243,7 +1244,7 @@ final class EditorPlaybackController: ObservableObject {
     }
 
 
-    private func loadInitialFrame(
+    func loadInitialFrame(
         _ output: AVPlayerItemVideoOutput,
         _ itemTime: CMTime,
         _ preferredTransform: CGAffineTransform

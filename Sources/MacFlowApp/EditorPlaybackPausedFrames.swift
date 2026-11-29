@@ -11,13 +11,33 @@ extension EditorPlaybackController {
         refreshPausedFrames(at: outputTime)
     }
 
+    func schedulePausedFrameRefresh(
+        at time: TimeInterval,
+        seekToken: UInt64,
+        delay: Duration = .milliseconds(150)
+    ) {
+        cancelPausedFrameDecode()
+        let capturedToken = seekToken
+        pausedFrameDebounceTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled,
+                  let self,
+                  self.seekToken == capturedToken,
+                  self.isPreviewActive,
+                  !self.isPlaying else { return }
+            self.pausedFrameDebounceTask = nil
+            self.refreshPausedFrames(at: time, seekToken: capturedToken)
+        }
+    }
+
     func refreshPausedFrames(at time: TimeInterval, seekToken: UInt64? = nil) {
         guard isPreviewActive, let preparedMedia, !isPlaying else { return }
         let requestedGeneration = preparedMedia.generation
         let requestedSeek = seekToken ?? self.seekToken
         let pausedFrameRate = max(frameRate, 1)
-        let frame = floor(EditorPlaybackClockPolicy.clampedTime(time, duration: duration)
-            * Double(pausedFrameRate))
+        let clampedTime = EditorPlaybackClockPolicy.clampedTime(time, duration: duration)
+        let exactItemTime = CMTime(seconds: clampedTime, preferredTimescale: 60_000)
+        let frame = floor(clampedTime * Double(pausedFrameRate))
         let requestedTime = CMTime(
             seconds: frame / Double(pausedFrameRate),
             preferredTimescale: 60_000
@@ -29,59 +49,79 @@ extension EditorPlaybackController {
         let cameraAsset = preparedMedia.composition.cameraComposition.map {
             ImmutablePreviewAsset($0)
         }
-        let shouldLoadCamera = cameraIsAvailable(at: frame / Double(pausedFrameRate))
+        let shouldLoadCamera = cameraIsAvailable(at: clampedTime)
+        let currentEndpoints = endpoints?.generation == requestedGeneration ? endpoints : nil
+        let maximumDecodeSize = pausedFrameMaximumSize
         cancelPausedFrameDecode()
-        // Own the generators for the whole request: Task cancellation alone
-        // would leave them decoding in the background during fast scrubbing.
-        let screenRequest = PausedPreviewFrameRequest(
-            primaryAsset.asset,
-            videoComposition: primaryAsset.videoComposition,
-            maximumSize: pausedFrameMaximumSize
-        )
-        let cameraRequest = shouldLoadCamera
-            ? cameraAsset.map { PausedPreviewFrameRequest($0.asset, maximumSize: pausedFrameMaximumSize) }
-            : nil
-        pausedFrameRequests = [screenRequest] + (cameraRequest.map { [$0] } ?? [])
         let requestedDecode = pausedFrameDecodeToken
         pausedFrameTask = Task { [weak self] in
-            // The screen and camera compositions have independent generators.
-            // Waiting for them serially made every pause/cut/scrub on a camera
-            // project pay both exact-seek latencies before either frame could
-            // be published. Structured children keep cancellation ownership
-            // while reducing the refresh to the slower of the two branches.
-            async let screenImageTask = try? await screenRequest.image(at: requestedTime)
-            async let cameraImageTask: CGImage? = {
-                guard let cameraRequest else { return nil }
-                return try? await cameraRequest.image(at: requestedTime)
+            guard let self else { return }
+            // 优先复用 AVPlayerItemVideoOutput 已解码的当前帧，避免与 seek 并发双解码。
+            async let reusedScreenTask: NSImage? = {
+                guard let output = currentEndpoints?.screenOutput else { return nil }
+                return await self.loadInitialFrame(
+                    output, exactItemTime, currentEndpoints?.screenPreferredTransform ?? .identity
+                )
             }()
-            let (screenImage, cameraImage) = await (
-                screenImageTask,
-                cameraImageTask
-            )
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                guard let self,
+            async let reusedCameraTask: NSImage? = {
+                guard shouldLoadCamera, let output = currentEndpoints?.cameraOutput else { return nil }
+                return await self.loadInitialFrame(
+                    output, exactItemTime, currentEndpoints?.cameraPreferredTransform ?? .identity
+                )
+            }()
+            let (reusedScreen, reusedCamera) = await (reusedScreenTask, reusedCameraTask)
+            guard !Task.isCancelled,
+                  self.preparedMedia?.generation == requestedGeneration,
+                  self.seekToken == requestedSeek,
+                  self.pausedFrameDecodeToken == requestedDecode,
+                  !self.isPlaying else { return }
+
+            var resolvedScreen = reusedScreen
+            var resolvedCamera = reusedCamera
+            if resolvedScreen == nil || (shouldLoadCamera && resolvedCamera == nil && cameraAsset != nil) {
+                let fallbackScreenRequest = resolvedScreen == nil
+                    ? PausedPreviewFrameRequest(
+                        primaryAsset.asset,
+                        videoComposition: primaryAsset.videoComposition,
+                        maximumSize: maximumDecodeSize
+                    )
+                    : nil
+                let fallbackCameraRequest = (shouldLoadCamera && resolvedCamera == nil)
+                    ? cameraAsset.map { PausedPreviewFrameRequest($0.asset, maximumSize: maximumDecodeSize) }
+                    : nil
+                self.pausedFrameRequests = [fallbackScreenRequest, fallbackCameraRequest].compactMap { $0 }
+                async let fallbackScreenImage = fallbackScreenRequest?.image(at: requestedTime)
+                async let fallbackCameraImage = fallbackCameraRequest?.image(at: requestedTime)
+                let (cgScreen, cgCamera) = await (try? fallbackScreenImage, try? fallbackCameraImage)
+                guard !Task.isCancelled,
                       self.preparedMedia?.generation == requestedGeneration,
                       self.seekToken == requestedSeek,
                       self.pausedFrameDecodeToken == requestedDecode,
                       !self.isPlaying else { return }
-                if let screenImage {
-                    self.pausedScreenImage = NSImage(cgImage: screenImage,
-                        size: NSSize(width: screenImage.width, height: screenImage.height))
+                if let cgScreen {
+                    resolvedScreen = NSImage(cgImage: cgScreen, size: NSSize(width: cgScreen.width, height: cgScreen.height))
                 }
-                if let cameraImage {
-                    self.pausedCameraImage = NSImage(cgImage: cameraImage,
-                        size: NSSize(width: cameraImage.width, height: cameraImage.height))
-                } else if !shouldLoadCamera {
-                    self.pausedCameraImage = nil
+                if let cgCamera {
+                    resolvedCamera = NSImage(cgImage: cgCamera, size: NSSize(width: cgCamera.width, height: cgCamera.height))
                 }
-                self.pausedFrameTask = nil
-                self.pausedFrameRequests.removeAll(keepingCapacity: true)
             }
+
+            if let resolvedScreen {
+                self.pausedScreenImage = resolvedScreen
+            }
+            if let resolvedCamera {
+                self.pausedCameraImage = resolvedCamera
+            } else if !shouldLoadCamera {
+                self.pausedCameraImage = nil
+            }
+            self.pausedFrameTask = nil
+            self.pausedFrameRequests.removeAll(keepingCapacity: true)
         }
     }
 
     func cancelPausedFrameDecode() {
+        pausedFrameDebounceTask?.cancel()
+        pausedFrameDebounceTask = nil
         pausedFrameDecodeToken &+= 1
         pausedFrameTask?.cancel()
         pausedFrameTask = nil
