@@ -510,7 +510,7 @@ final class DirectExportPipeline: @unchecked Sendable {
                 )
                 let targetTime = sourceTimelineOffset + outputTime
                 guard let slice = primaryPlan.slice(atOutputTime: targetTime.seconds) else {
-                    finishVideo(error: VideoExporterError.exportFailed("成片时间没有对应的主录屏片段"))
+                    finishVideo(error: VideoExporterError.exportFailed("成片时间没有对应的视频片段"))
                     return
                 }
                 let sliceStartTime = compositionBoundaryTime(slice.outputStart)

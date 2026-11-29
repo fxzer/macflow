@@ -133,7 +133,7 @@ extension EditorTimelineView {
     var currentTimelineDeleteAccessibilityLabel: String {
         if selectedCameraSyncAnchorID != nil { return "删除选中的摄像头同步点" }
         switch EditorTimelineDeleteTarget(selection: editorStore.selection) {
-        case .primarySegment: return "删除选中的主片段"
+        case .primarySegment: return "删除选中的视频片段"
         case .zoom: return "删除选中的缩放动画"
         case .screenMotion: return "删除选中的屏幕 3D"
         case .cameraMotion: return "删除选中的摄像运动"
@@ -211,17 +211,17 @@ extension EditorTimelineView {
     var currentTimelineSplitHelp: String {
         switch EditorTimelineSplitTarget(selection: editorStore.selection) {
         case .zoom:
-            return "在播放头处分割选中的缩放动画（S）"
+            return "在当前位置分割选中的缩放动画（S）"
         case .screenMotion:
-            return "在播放头处分割选中的屏幕 3D（S）"
+            return "在当前位置分割选中的屏幕 3D（S）"
         case .cameraMotion:
-            return "在播放头处分割选中的摄像运动（S）"
+            return "在当前位置分割选中的摄像运动（S）"
         case .mosaic:
-            return selectedRegionIsSpotlight ? "在播放头处分割选中的突出（S）" : "在播放头处分割选中的柔化（S）"
+            return selectedRegionIsSpotlight ? "在当前位置分割选中的突出（S）" : "在当前位置分割选中的柔化（S）"
         case .sticker:
-            return "在播放头处分割选中的贴图（S）"
+            return "在当前位置分割选中的贴图（S）"
         case nil:
-            return "在播放头处分割主片段（S）；按住 ⌥ 点击片段可直接切开"
+            return "从当前位置分割片段（S）；按住 ⌥ 点击片段可直接切开"
         }
     }
 
@@ -232,7 +232,7 @@ extension EditorTimelineView {
         case .cameraMotion: return "分割选中的摄像运动"
         case .mosaic: return selectedRegionIsSpotlight ? "分割选中的突出" : "分割选中的柔化"
         case .sticker: return "分割选中的贴图"
-        case nil: return "在播放头处分割主片段"
+        case nil: return "从当前位置分割片段"
         }
     }
 
@@ -323,7 +323,7 @@ extension EditorTimelineView {
                     edge: .left,
                     toOutputTime: editTime,
                     fullSourceDuration: fullSourceDuration,
-                    actionName: "Q 波纹删除"
+                    actionName: "裁掉左侧（Q）"
                 )
                 primaryTrimDraft = nil
                 primaryRetimeDraft = nil
@@ -362,7 +362,7 @@ extension EditorTimelineView {
                     edge: .right,
                     toOutputTime: editTime,
                     fullSourceDuration: fullSourceDuration,
-                    actionName: "E 波纹删除"
+                    actionName: "裁掉右侧（E）"
                 )
                 primaryTrimDraft = nil
                 primaryRetimeDraft = nil

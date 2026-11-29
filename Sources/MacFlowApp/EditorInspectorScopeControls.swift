@@ -16,7 +16,7 @@ extension EditorInspectorView {
                         String(format: appLocalized("实际进入 %@ · 退出 %@"),
                                EditorSliderValueFormat.seconds.text(for: resolved.enterDuration),
                                EditorSliderValueFormat.seconds.text(for: resolved.exitDuration)),
-                        appLocalized("保留上方设定；片尾前完成退出，相邻动画紧接时连续衔接。")
+                        appLocalized("按设定时长完整播放，并在片段结束前平滑退出。")
                     ]
                 )
             } else {
@@ -67,7 +67,7 @@ extension EditorInspectorView {
                     }
                 }
                 if playbackTime < context.segment.outputStart || playbackTime >= context.segment.outputEnd {
-                    Text("播放头在其他位置，当前调整仍只作用于选中片段。")
+                    Text("时间指针在其他位置，当前调整仍只作用于选中片段。")
                         .font(.appUI(size: 10)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

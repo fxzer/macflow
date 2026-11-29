@@ -137,7 +137,7 @@ var screenMotionTimelineClips: [EditorMotionTimelineClip] {
                     }
                 }
                 .accessibilityElement(children: .ignore)
-                .help("单击选中；拖动移动过渡；拖两端调整时长；右键可删除")
+                .help("拖动移动，拖两端调时长，右键删除")
                 .accessibilityLabel(String(format: appLocalized(track == .screen ? "屏幕 3D %d" : "摄像运动 %d"), index + 1))
                 .accessibilityValue(
                     String(format: appLocalized("%@ 至 %@"),

@@ -221,7 +221,7 @@ extension ExportWorkbench {
 
     func exportRangeSummary(_ range: MediaTimeRange) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(String(format: appLocalized("已选择 %d 个主片段"), exportScope.selectedSegmentCount))
+            Text(String(format: appLocalized("已选择 %d 个片段"), exportScope.selectedSegmentCount))
                 .font(.appUI(size: 12, weight: .medium))
             Text(
                 String(format: appLocalized("%@ – %@  ·  时长 %@"),

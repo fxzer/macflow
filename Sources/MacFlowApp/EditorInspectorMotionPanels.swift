@@ -41,7 +41,7 @@ extension EditorInspectorView {
                     title: "屏幕 3D",
                     statusTitle: "未选中片段",
                     showsContextHeader: false,
-                    addTitle: "在播放头添加屏幕 3D",
+                    addTitle: "在当前位置添加屏幕 3D",
                     onAdd: addScreenMotionAtPlayhead
                 )
 
@@ -273,7 +273,7 @@ extension EditorInspectorView {
                             height: 170
                         )
                         EditorSymbolLabel(
-                            "在“缩放”轨道拖动创建；选中片段后在这里调整",
+                            "在时间线「缩放」轨拖动创建，点选后在此调整",
                             systemImage: "timeline.selection"
                         )
                         .font(.appUI(size: 12))

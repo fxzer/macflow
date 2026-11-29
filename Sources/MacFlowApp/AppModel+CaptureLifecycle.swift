@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 
 private struct CameraPreviewReadinessTimeout: LocalizedError {
     var errorDescription: String? {
-        appLocalized("没有收到摄像头画面，已暂时关闭摄像头。请在摄像头菜单中重新选择后再试。")
+        appLocalized("未能获取摄像头画面，已暂时关闭；请在设备列表重新选择。")
     }
 }
 

@@ -1184,7 +1184,7 @@ struct EditorTimelineView: View {
                 .accessibilityValue(
                     "当前缩放 \(String(format: "%.1f", timelineZoom)) 倍；拖动可定位"
                 )
-                .help("拖动总览快速定位播放头和当前可视范围")
+                .help("拖动总览快速定位当前位置和可视范围")
                 Color.clear.frame(width: timelineEdgeGutter)
             }
             .frame(height: timelineOverviewHeight)

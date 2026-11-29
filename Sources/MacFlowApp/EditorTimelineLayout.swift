@@ -163,8 +163,8 @@ extension EditorTimelineView {
                             && primaryTrailingGap == nil
                     )
                     .help(appLocalized(isRestoreCutMode
-                        ? "恢复剪辑模式已开启：标尺显示所有剪切缝以合并或还原；点击退出"
-                        : "恢复剪辑模式：点击显示所有剪切缝，方便合并片段或还原已删除内容"))
+                        ? "已显示所有剪辑接缝，可合并或还原片段（点击退出）"
+                        : "显示剪辑接缝，方便合并或还原已剪掉的画面"))
                     .accessibilityLabel("恢复剪辑模式")
                     .accessibilityValue(appLocalized(isRestoreCutMode ? "开关状态 · 开启" : "开关状态 · 关闭"))
                     .accessibilityIdentifier("editor.timeline.primary.restore-mode")
@@ -244,8 +244,8 @@ extension EditorTimelineView {
                     }
                     .buttonStyle(EditorTimelineControlButtonStyle())
                     .help(appLocalized(isHoverPreviewEnabled
-                        ? "悬浮预览已开启：指针扫过时间线实时预览并优先在预览轴剪辑（S/Q/E）"
-                        : "悬浮预览已关闭：点击开启；开启后扫过时间线即可实时预览画面"))
+                        ? "悬停预览已开启：鼠标划过即预览，按 S/Q/E 直接剪辑"
+                        : "悬停预览：开启后鼠标划过时间线即可预览画面"))
                     .accessibilityLabel("时间线悬浮预览")
                     .accessibilityValue(appLocalized(isHoverPreviewEnabled ? "开关状态 · 开启" : "开关状态 · 关闭"))
                     .accessibilityIdentifier("editor.timeline.hover-preview-toggle")
@@ -554,7 +554,7 @@ extension EditorTimelineView {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("时间线")
-        .accessibilityValue(String(format: appLocalized("播放头位于 %@"), timelineTimestamp(playbackTime)))
+        .accessibilityValue(String(format: appLocalized("当前位置 %@"), timelineTimestamp(playbackTime)))
         // All time-bound geometry (clips, waveform masks and handles) changes
         // in one display update. Do not inherit a button/delete/layout spring.
         // Explicit local ink and display-mode fades remain scoped below this.
@@ -1018,7 +1018,7 @@ extension EditorTimelineView {
                 ? 10
                 : isSelected ? 3 : emphasis == .hovered ? 1 : 0
         )
-        .help("主片段 \(index + 1) · \(timelineTimestamp(segment.outputDuration)) · ⇧ 连选 · ⌘ 增减选择 · ⌥ 单击切分")
+        .help("片段 \(index + 1) · \(timelineTimestamp(segment.outputDuration)) · ⇧ 连选 · ⌘ 增减选择 · ⌥ 单击切分")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             primarySegmentTitle(
@@ -1236,7 +1236,7 @@ extension EditorTimelineView {
             }
         }
         .frame(width: width, height: cameraSyncTimelineHeight, alignment: .topLeading)
-        .help("双击空白处添加同步点；单击空白取消选中；调整后自动试听并返回")
+        .help("双击空白处添加同步点，调整时自动试听")
     }
 
     func cameraSyncCurvePath(

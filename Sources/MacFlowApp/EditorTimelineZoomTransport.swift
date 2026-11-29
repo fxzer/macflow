@@ -114,7 +114,7 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
                     hoveredZoomID = hovering ? segment.id : (hoveredZoomID == segment.id ? nil : hoveredZoomID)
                 }
                 .accessibilityElement(children: .ignore)
-                .help("单击选中；拖动移动；拖两端调整保持时间；右键可删除")
+                .help("拖动移动，拖两端调保持时长，右键删除")
                 .accessibilityLabel(String(format: appLocalized("缩放动画 %d"), index + 1))
                 .accessibilityValue(accessibilityValue)
                 .accessibilityAddTraits(accessibilityTraits)

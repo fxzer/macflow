@@ -13,15 +13,15 @@ enum TimelineCompositionError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .emptyPrimaryPlan:
-            return "剪辑后的主录屏时间线为空，无法预览或导出。"
+            return appLocalized("剪辑后的视频时间线为空，无法预览或导出。")
         case let .cannotCreateTrack(role):
-            return "无法为\(role)创建剪辑合成轨。"
+            return String(format: appLocalized("无法为%@创建剪辑合成轨。"), appLocalized(role))
         case let .invalidSlice(role, _):
-            return "\(role)片段的时间范围无效，无法准备预览。"
+            return String(format: appLocalized("%@片段的时间范围无效，无法准备预览。"), appLocalized(role))
         case let .sliceOutsideSource(role, _):
-            return "\(role)片段超出素材可用范围，请重新调整或还原该片段。"
+            return String(format: appLocalized("%@片段超出素材可用范围，请重新调整或还原该片段。"), appLocalized(role))
         case let .insertionFailed(role, _, _):
-            return "无法合成\(role)片段。请确认项目素材仍然可读，然后重新打开项目。"
+            return String(format: appLocalized("无法合成%@片段。请确认项目素材仍然可读，然后重新打开项目。"), appLocalized(role))
         }
     }
 }
@@ -366,13 +366,13 @@ enum TimelinePreviewMediaError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingPrimaryRecording:
-            return "找不到主录屏素材，无法构建剪辑预览。"
+            return appLocalized("找不到录屏视频，无法构建剪辑预览。")
         case let .missingDeclaredMedia(role):
-            return "项目声明包含\(role)，但素材文件不可用。"
+            return String(format: appLocalized("项目声明包含%@，但素材文件不可用。"), appLocalized(role))
         case let .missingTrack(role):
-            return "\(role)素材中没有可用轨道。"
+            return String(format: appLocalized("%@素材中没有可用轨道。"), appLocalized(role))
         case let .invalidTrackRange(role):
-            return "\(role)素材的时间范围无效。"
+            return String(format: appLocalized("%@素材的时间范围无效。"), appLocalized(role))
         }
     }
 }
@@ -466,7 +466,7 @@ enum TimelinePreviewCompositionLoader {
         let source = try await loadTrack(
             at: sourceURL,
             mediaType: .video,
-            role: "主录屏"
+            role: "录屏"
         )
         let declaredCameraURL: URL?
         if mediaManifest?.camera != nil {
@@ -521,7 +521,7 @@ enum TimelinePreviewCompositionLoader {
         )
 
         guard let primaryRange = mediaRange(source.timeRange) else {
-            throw TimelinePreviewMediaError.invalidTrackRange("主录屏")
+            throw TimelinePreviewMediaError.invalidTrackRange("录屏")
         }
         let mediaPlan = try ProjectTimelineMediaPlan(
             sourceSequence: sourceSequence,

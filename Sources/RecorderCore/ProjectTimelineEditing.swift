@@ -40,17 +40,17 @@ extension ProjectTimelineEditingError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalidSourceSequence:
-            return "主录屏片段必须有效、不重复使用源素材且至少保留一段。"
+            return "视频片段必须有效、不重复使用源素材且至少保留一段。"
         case .segmentNotFound:
-            return "找不到要编辑的主片段。"
+            return "找不到要编辑的视频片段。"
         case .splitOutsideSegment:
-            return "拆分点必须位于主录屏片段内部。"
+            return "拆分点必须位于视频片段内部。"
         case .duplicateSegmentID:
-            return "主片段数据重复，无法继续编辑。"
+            return "视频片段数据重复，无法继续编辑。"
         case .trimOutsideSegment:
             return "裁切点必须位于当前片段内部，且不能裁成空片段。"
         case .cannotRemoveFinalSegment:
-            return "项目必须至少保留一个主录屏片段。"
+            return "项目必须至少保留一个视频片段。"
         case .restoreJunctionNotFound:
             return "找不到要还原的相邻剪切点。"
         case .noRestorableSourceGap:
@@ -84,7 +84,7 @@ extension ProjectTimelineEditingError: LocalizedError {
 private extension ProjectTimelineTrack {
     var userFacingName: String {
         switch self {
-        case .primaryRecording: "主片段"
+        case .primaryRecording: "视频片段"
         case .zoom: "缩放"
         case .screenMotion: "屏幕 3D"
         case .cameraMotion: "摄像运动"

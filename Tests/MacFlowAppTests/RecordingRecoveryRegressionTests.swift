@@ -93,7 +93,8 @@ final class RecordingRecoveryRegressionTests: XCTestCase {
         }
 
         XCTAssertFalse(result.canMuxAudio)
-        XCTAssertTrue(result.warnings.first?.contains("media") == true)
+        let warning = try XCTUnwrap(result.warnings.first)
+        XCTAssertTrue(warning.contains("项目文件夹") || warning.contains("project folder"))
         XCTAssertEqual(try Data(contentsOf: first), firstData)
         XCTAssertEqual(try Data(contentsOf: second), secondData)
     }

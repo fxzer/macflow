@@ -58,6 +58,7 @@ struct EditorInspectorView: View {
     let onImportWallpaperURL: (URL) -> BackgroundSource?
     let onListCustomWallpapers: () -> [ProjectCustomWallpaperAsset]
     let onRemoveCustomWallpaper: (String) throws -> Void
+    let wallpaperURL: (BackgroundSource) -> URL?
     let onError: (String) -> Void
 
     @State var zoomTrackCache = EditorInspectorZoomTrackCache()
@@ -91,6 +92,7 @@ struct EditorInspectorView: View {
         onImportWallpaperURL: @escaping (URL) -> BackgroundSource? = { _ in nil },
         onListCustomWallpapers: @escaping () -> [ProjectCustomWallpaperAsset] = { [] },
         onRemoveCustomWallpaper: @escaping (String) throws -> Void = { _ in },
+        wallpaperURL: @escaping (BackgroundSource) -> URL? = { _ in nil },
         onError: @escaping (String) -> Void
     ) {
         _editorStore = ObservedObject(wrappedValue: editorStore)
@@ -111,6 +113,7 @@ struct EditorInspectorView: View {
         self.onImportWallpaperURL = onImportWallpaperURL
         self.onListCustomWallpapers = onListCustomWallpapers
         self.onRemoveCustomWallpaper = onRemoveCustomWallpaper
+        self.wallpaperURL = wallpaperURL
         self.onError = onError
     }
 
@@ -477,13 +480,14 @@ struct EditorInspectorView: View {
                     usesCompactLayout: usesCompactBackgroundLayout,
                     onImportWallpaperURL: onImportWallpaperURL,
                     onListCustomWallpapers: onListCustomWallpapers,
-                    onRemoveCustomWallpaper: onRemoveCustomWallpaper
+                    onRemoveCustomWallpaper: onRemoveCustomWallpaper,
+                    wallpaperURL: wallpaperURL
                 )
             case .layout:
                 VStack(alignment: .leading, spacing: EditorInterfaceSpacing.sectionGap) {
                     if !editorStore.previewProject.canvas.usesNoBackground,
                        editorStore.project.canvas.aspectRatio != .adaptive {
-                        Text(appLocalized("固定画布比例可能产生额外留白；选择“适应”可自动匹配素材比例。"))
+                        Text(appLocalized("固定比例可能留白；选「适应」会自动贴合画面。"))
                             .font(.appUI(size: 11)).foregroundStyle(.secondary)
                     }
                     screenSurfaceAppearanceSection
@@ -821,7 +825,7 @@ struct EditorInspectorView: View {
             .buttonStyle(.plain)
 
             if isExpanded {
-                Text(appLocalized("用于局部放大裁切或偏心构图；日常四周留白请调上方“画布边距”。"))
+                Text(appLocalized("局部放大或微调构图；四周留白请调上方「画布边距」。"))
                     .font(.appUI(size: 11))
                     .foregroundStyle(.secondary)
                 screenMaterialLayoutSection
@@ -914,8 +918,8 @@ struct EditorInspectorView: View {
                     onError: onError
                 )
                 sliderRow(
-                    "描边不透明度",
-                    value: canvasBinding(\.insetOpacity, actionName: "调整描边不透明度"),
+                    "描边透明度",
+                    value: canvasBinding(\.insetOpacity, actionName: "调整描边透明度"),
                     range: 0...1,
                     format: .percent
                 )
@@ -1185,18 +1189,18 @@ struct EditorInspectorView: View {
 
                     VStack(spacing: 8) {
                         primarySegmentInfoRow(
-                            "输出时长",
+                            "片段时长",
                             value: segmentTimestamp(context.segment.outputDuration),
                             systemImage: "clock"
                         )
                         primarySegmentInfoRow(
-                            "输出区间",
+                            "成片时间",
                             value: "\(segmentTimestamp(context.segment.outputStart)) – "
                                 + segmentTimestamp(context.segment.outputEnd),
                             systemImage: "rectangle.inset.filled"
                         )
                         primarySegmentInfoRow(
-                            "源区间",
+                            "原片范围",
                             value: "\(segmentTimestamp(context.segment.sourceStart)) – "
                                 + segmentTimestamp(context.segment.sourceEnd),
                             systemImage: "film.stack"
@@ -1208,12 +1212,12 @@ struct EditorInspectorView: View {
                 EditorInspectorSection("片段操作", icon: "scissors") {
                     VStack(spacing: 2) {
                         segmentActionRow(
-                            "在播放头处分割",
+                            "从当前位置分割",
                             icon: "scissors",
                             disabled: !canSplitPrimarySegmentFromInspector(context: context),
                             help: canSplitPrimarySegmentFromInspector(context: context)
-                                ? "在播放头处分割（S）"
-                                : "把播放头移进这个片段内部后才能分割"
+                                ? "从当前位置分割（S）"
+                                : "把时间指针移进这个片段内部后才能分割"
                         ) {
                             splitPrimarySegmentFromInspector(context: context)
                         }
@@ -1401,7 +1405,7 @@ struct EditorInspectorView: View {
                 atOutputTime: playbackTime,
                 fullSourceDuration: context.fullSourceDuration,
                 newRightSegmentID: rightID,
-                actionName: "分割主片段"
+                actionName: "分割片段"
             )
         } catch {
             onError(error.localizedDescription)
@@ -1416,7 +1420,7 @@ struct EditorInspectorView: View {
             try editorStore.removePrimarySegment(
                 id: context.segment.id,
                 fullSourceDuration: context.fullSourceDuration,
-                actionName: "删除主片段"
+                actionName: "删除片段"
             )
         } catch {
             onError(error.localizedDescription)
@@ -1448,7 +1452,7 @@ struct EditorInspectorView: View {
                 previousSegmentID: junctionAfter.previousSegmentID,
                 nextSegmentID: junctionAfter.nextSegmentID,
                 fullSourceDuration: context.fullSourceDuration,
-                actionName: "合并相邻主片段"
+                actionName: "合并相邻片段"
             )
         } catch {
             onError(error.localizedDescription)

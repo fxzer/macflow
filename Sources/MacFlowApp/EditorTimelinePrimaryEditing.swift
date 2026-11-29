@@ -46,7 +46,7 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
         Button {
             splitPrimarySegmentAtPlayhead()
         } label: {
-            EditorSymbolLabel("在播放头处分割", systemImage: "scissors")
+            EditorSymbolLabel("从当前位置分割", systemImage: "scissors")
         }
         .disabled(!canSplitPrimarySegment(segment))
 
@@ -78,14 +78,14 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
         Button {
             rippleDeleteBeforePlayhead()
         } label: {
-            EditorSymbolLabel("波纹删除播放头之前（Q）", systemImage: "delete.left")
+            EditorSymbolLabel("裁掉左侧（Q）", systemImage: "delete.left")
         }
         .disabled(!canRippleDeleteBeforePlayhead(in: segment))
 
         Button {
             rippleDeleteAfterPlayhead()
         } label: {
-            EditorSymbolLabel("波纹删除播放头之后（E）", systemImage: "delete.right")
+            EditorSymbolLabel("裁掉右侧（E）", systemImage: "delete.right")
         }
         .disabled(!canRippleDeleteAfterPlayhead(in: segment))
 
@@ -152,7 +152,7 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
             selectPrimarySegment(segment.id)
             removePrimarySegment(id: segment.id)
         } label: {
-            EditorSymbolLabel("删除主片段", systemImage: "trash")
+            EditorSymbolLabel("删除片段", systemImage: "trash")
         }
     }
 
@@ -209,7 +209,7 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
                 : appLocalized("合并这两个已剪开的片段")
         )
         .accessibilityLabel(
-            appLocalized(junction.hasRemovedSourceGap ? "还原剪切缺口" : "合并相邻主片段")
+            appLocalized(junction.hasRemovedSourceGap ? "还原剪切缺口" : "合并相邻片段")
         )
         .accessibilityValue(
             junction.hasRemovedSourceGap
@@ -326,7 +326,7 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
                 previousSegmentID: junction.previousSegmentID,
                 nextSegmentID: junction.nextSegmentID,
                 fullSourceDuration: fullSourceDuration,
-                actionName: "合并相邻主片段"
+                actionName: "合并相邻片段"
             )
             primaryTrimDraft = nil
             primaryRetimeDraft = nil
@@ -731,7 +731,7 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
             .help(appLocalized(edge == .left
                 ? "拖动裁切或恢复左端"
                 : "拖动裁切或恢复右端；按住 Control 拖动可自由变速"))
-            .accessibilityLabel(appLocalized(edge == .left ? "裁切主片段左端" : "裁切主片段右端"))
+            .accessibilityLabel(appLocalized(edge == .left ? "裁切片段左端" : "裁切片段右端"))
             .accessibilityIdentifier(
                 "editor.timeline.primary.trim.\(segment.id.uuidString).\(edge.rawValue)"
             )
@@ -859,7 +859,7 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
                     atOutputTime: splitTime,
                     fullSourceDuration: fullSourceDuration,
                     newRightSegmentID: rightID,
-                    actionName: "分割主片段"
+                    actionName: "分割片段"
                 )
                 hoveredPrimarySegmentID = nil
                 selectPrimarySegment(rightID)
@@ -918,7 +918,7 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
                 id: draggedID,
                 toIndex: destination,
                 fullSourceDuration: fullSourceDuration,
-                actionName: "调整主片段顺序"
+                actionName: "调整片段顺序"
             )
             primaryTrimDraft = nil
             primaryRetimeDraft = nil
@@ -1007,7 +1007,7 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
             try editorStore.removePrimarySegment(
                 id: id,
                 fullSourceDuration: fullSourceDuration,
-                actionName: "删除主片段"
+                actionName: "删除片段"
             )
         } catch {
             // The final primary segment remains the only intentional removal
@@ -1051,7 +1051,7 @@ var primarySegmentJunctions: [EditorTimelineSegmentJunction] {
                 edge: draft.edge,
                 toOutputTime: draft.proposedOutputTime,
                 fullSourceDuration: fullSourceDuration,
-                actionName: "裁切主片段"
+                actionName: "裁切片段"
             )
         } catch {
             // Timed effects follow the same ripple edit. Only genuinely invalid

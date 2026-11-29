@@ -57,7 +57,7 @@ extension NativeScreenRecordingFinalizer {
                   completedURLs.first?.standardizedFileURL == finalURL.standardizedFileURL,
                   await isPlayableVideo(finalURL) else { throw error }
             warnings.append(String(
-                format: appLocalized("录制片段合并失败，项目已保留首段视频，其余已写完的片段仍在项目包的 media 目录中：%@"),
+                format: appLocalized("片段合并失败，已为你打开第一段视频；其余已录制片段仍保留在项目文件夹内：%@"),
                 appErrorDescription(error)
             ))
             return StopResult(warnings: warnings, canMuxAudio: false)

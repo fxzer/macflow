@@ -952,9 +952,9 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
             warnings.append(appErrorDescription(streamStopError))
         }
         if let nativeAudioFinishError {
-            warnings.append(String(format: appLocalized("系统声音文件写入失败，视频已保留：%@"), appErrorDescription(nativeAudioFinishError)))
+            warnings.append(String(format: appLocalized("系统声音保存失败，已为你保留录屏画面：%@"), appErrorDescription(nativeAudioFinishError)))
         } else if expectedNativeSystemAudio, nativeAudioResult == nil {
-            warnings.append(appLocalized("未收到可写入的系统声音样本，视频已保留"))
+            warnings.append(appLocalized("没有录到系统声音，已为你保留录屏画面"))
         }
 
         if usesNativeRecordingOutput {
@@ -980,18 +980,18 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
                             into: finalURL
                         )
                     } catch {
-                        warnings.append(String(format: appLocalized("系统声音无损封装失败，视频已保留：%@"), appErrorDescription(error)))
+                        warnings.append(String(format: appLocalized("系统声音合并失败，已为你保留录屏画面：%@"), appErrorDescription(error)))
                     }
                 } else {
-                    warnings.append(appLocalized("系统声音缺少原生视频主时钟，视频已保留"))
+                    warnings.append(appLocalized("系统声音无法对齐画面时间，已为你保留录屏画面"))
                 }
                 if nativeAudioResult.droppedSampleCount > 0 {
-                    warnings.append(String(format: appLocalized("系统声音写入拥塞，丢弃了 %ld 个音频样本块"), nativeAudioResult.droppedSampleCount))
+                    warnings.append(String(format: appLocalized("系统声音写入过慢，有 %ld 段声音未能录全"), nativeAudioResult.droppedSampleCount))
                 }
             }
             if !result.canMuxAudio, nativeAudioResult != nil {
                 preservesIndependentAudio = true
-                warnings.append(appLocalized("系统声音已作为独立音轨保留在项目包的 media 目录。"))
+                warnings.append(appLocalized("系统声音已单独保存在项目文件夹内。"))
             }
             lastMeasurement = try? await NativeScreenRecordingFinalizer.measurement(
                 at: finalURL,
@@ -1015,13 +1015,13 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
                         into: captureOutput.outputURL
                     )
                 } catch {
-                    warnings.append(String(format: appLocalized("系统声音无损封装失败，视频已保留：%@"), appErrorDescription(error)))
+                    warnings.append(String(format: appLocalized("系统声音合并失败，已为你保留录屏画面：%@"), appErrorDescription(error)))
                 }
             } else {
-                warnings.append(appLocalized("系统声音缺少视频主时钟，视频已保留"))
+                warnings.append(appLocalized("系统声音无法对齐画面时间，已为你保留录屏画面"))
             }
             if nativeAudioResult.droppedSampleCount > 0 {
-                warnings.append(String(format: appLocalized("系统声音写入拥塞，丢弃了 %ld 个音频样本块"), nativeAudioResult.droppedSampleCount))
+                warnings.append(String(format: appLocalized("系统声音写入过慢，有 %ld 段声音未能录全"), nativeAudioResult.droppedSampleCount))
             }
         }
         let droppedAudioSamples = await captureOutput.droppedAudioSamples()
@@ -1029,7 +1029,7 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
             warnings.append(String(format: appLocalized("所选 App 音频流意外停止，该音轨可能不完整：%@"), appErrorDescription(secondaryStreamTerminalError)))
         }
         if droppedAudioSamples > 0 {
-            warnings.append(String(format: appLocalized("系统声音写入拥塞，丢弃了 %ld 个音频样本块"), droppedAudioSamples))
+            warnings.append(String(format: appLocalized("系统声音写入过慢，有 %ld 段声音未能录全"), droppedAudioSamples))
         }
         lastStopWarning = warnings.isEmpty ? nil : warnings.joined(separator: appLocalized("；"))
         return captureOutput.outputURL

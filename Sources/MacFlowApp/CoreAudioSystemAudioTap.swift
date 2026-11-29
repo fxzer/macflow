@@ -14,16 +14,16 @@ enum CoreAudioSystemAudioTapError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unavailable:
-            return "Core Audio 系统声音捕获需要 macOS 14.2 或更高版本"
+            return appLocalized("Core Audio 系统声音捕获需要 macOS 14.2 或更高版本")
         case let .selectedApplicationUnavailable(bundleIdentifier):
-            return "Core Audio 没有找到所选 App 的输出进程：\(bundleIdentifier)"
+            return String(format: appLocalized("Core Audio 没有找到所选 App 的输出进程：%@"), bundleIdentifier)
         case let .coreAudio(operation, status):
             let code = Self.fourCharacterCode(status)
-            return "\(operation) 失败（\(status) / \(code)）"
+            return String(format: appLocalized("%@ 失败（%ld / %@）"), appLocalized(operation), Int(status), code)
         case .invalidFormat:
-            return "Core Audio 系统声音 Tap 返回了无效格式"
+            return appLocalized("Core Audio 系统声音 Tap 返回了无效格式")
         case .invalidInputBuffer:
-            return "Core Audio 系统声音 Tap 返回了无效样本块"
+            return appLocalized("Core Audio 系统声音 Tap 返回了无效样本块")
         }
     }
 

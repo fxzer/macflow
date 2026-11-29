@@ -531,21 +531,21 @@ enum ProjectCommandError: Error, Equatable, LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case let .staleState(domain):
-            return "无法应用命令：\(domain) 已被其他编辑修改。"
+            return String(format: appLocalized("无法应用命令：%@ 已被其他编辑修改。"), appLocalized(domain))
         case .duplicateZoomID:
-            return "无法添加缩放：轨道中已存在相同片段。"
+            return appLocalized("无法添加缩放：轨道中已存在相同片段。")
         case .missingZoom:
-            return "无法修改缩放：片段已不存在，请重新选择后再试。"
+            return appLocalized("无法修改缩放：片段已不存在，请重新选择后再试。")
         case .mismatchedZoomID:
-            return "无法替换缩放：片段已发生变化，请重新选择后再试。"
+            return appLocalized("无法替换缩放：片段已发生变化，请重新选择后再试。")
         case let .invalidZoom(_, reason):
-            return "缩放片段无效：\(reason)"
+            return String(format: appLocalized("缩放片段无效：%@"), appLocalized(reason))
         case .overlappingZoom:
-            return "缩放片段的生效区间发生重叠。"
+            return appLocalized("缩放片段的生效区间发生重叠。")
         case let .invalidTimeline(reason):
-            return "时间线无效：\(reason)"
+            return String(format: appLocalized("时间线无效：%@"), appLocalized(reason))
         case let .invalidProjectDomain(domain, reason):
-            return "\(domain)参数无效：\(reason)"
+            return String(format: appLocalized("%@参数无效：%@"), appLocalized(domain), appLocalized(reason))
         }
     }
 }
@@ -1029,7 +1029,7 @@ final class EditorStore: ObservableObject {
             newRightSegmentID: newRightSegmentID,
             fullSourceDuration: fullSourceDuration
         )
-        try replaceTimeline(with: timeline, actionName: actionName ?? "拆分主片段")
+        try replaceTimeline(with: timeline, actionName: actionName ?? "拆分片段")
     }
 
     func setPrimarySegmentPlaybackRate(
@@ -1166,7 +1166,7 @@ final class EditorStore: ObservableObject {
             fullSourceDuration: fullSourceDuration,
             defaultTransitionDuration: project.motion.defaultZoomTransitionDuration
         )
-        try replaceTimeline(with: timeline, actionName: actionName ?? "裁切主片段")
+        try replaceTimeline(with: timeline, actionName: actionName ?? "裁切片段")
     }
 
     func removePrimarySegment(
@@ -1180,7 +1180,7 @@ final class EditorStore: ObservableObject {
             fullSourceDuration: fullSourceDuration,
             defaultTransitionDuration: project.motion.defaultZoomTransitionDuration
         )
-        try replaceTimeline(with: timeline, actionName: actionName ?? "删除主片段")
+        try replaceTimeline(with: timeline, actionName: actionName ?? "删除片段")
     }
 
     func movePrimarySegment(
@@ -1195,7 +1195,7 @@ final class EditorStore: ObservableObject {
             toIndex: toIndex,
             fullSourceDuration: fullSourceDuration
         )
-        try replaceTimeline(with: timeline, actionName: actionName ?? "调整主片段顺序")
+        try replaceTimeline(with: timeline, actionName: actionName ?? "调整片段顺序")
     }
 
     func restorePrimaryGap(
@@ -1253,7 +1253,7 @@ final class EditorStore: ObservableObject {
             nextSegmentID: nextSegmentID,
             fullSourceDuration: fullSourceDuration
         )
-        try replaceTimeline(with: timeline, actionName: actionName ?? "合并相邻主片段")
+        try replaceTimeline(with: timeline, actionName: actionName ?? "合并相邻片段")
     }
 
     func insertScreenMotion(_ clip: ScreenMotionClip, actionName: String? = nil) throws {

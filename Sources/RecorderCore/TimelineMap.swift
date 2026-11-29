@@ -13,17 +13,17 @@ extension TimelineMapError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalidFullSourceDuration:
-            return "主录屏时长必须是正的有限数。"
+            return "录屏时长必须是正的有限数。"
         case .emptyEditedSequence:
-            return "剪辑后至少需要保留一个主录屏片段。"
+            return "剪辑后至少需要保留一个视频片段。"
         case .duplicateSegmentID:
-            return "时间线中存在重复的主片段。"
+            return "时间线中存在重复的视频片段。"
         case .invalidSegment:
-            return "主片段包含无效的时间范围。"
+            return "视频片段包含无效的时间范围。"
         case .segmentOutsideSource:
-            return "主片段超出原始录屏可用时长。"
+            return "视频片段超出原始录屏可用时长。"
         case .nonMonotonicSegments:
-            return "主片段不能重复使用同一段源素材。"
+            return "视频片段不能重复使用同一段源素材。"
         }
     }
 }

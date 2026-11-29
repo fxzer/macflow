@@ -183,27 +183,27 @@ enum EditorExportRequestError: LocalizedError, Equatable, Sendable {
     var errorDescription: String? {
         switch self {
         case .editorSessionMismatch:
-            return "导出素材不属于当前编辑会话，请等待预览重新准备。"
+            return appLocalized("画面刚有修改，请等预览刷新后再导出。")
         case .mediaGenerationMismatch:
-            return "导出素材已经被新的编辑代次取代，请重新导出。"
+            return appLocalized("内容已更新，请重新点击导出。")
         case .sourceSequenceMismatch:
-            return "剪辑时间线已变化，请等待预览更新后重试。"
+            return appLocalized("剪辑内容刚有变化，请等预览刷新后重试。")
         case .mediaManifestMismatch:
-            return "项目素材清单已变化，请等待预览更新后重试。"
+            return appLocalized("项目素材有变动，请等预览刷新后重试。")
         case let .missingAssetReference(role):
-            return "项目需要\(role.displayName)素材，但当前编辑会话没有对应文件。"
+            return String(format: appLocalized("项目需要%@素材，但当前编辑会话没有对应文件。"), role.displayName)
         case let .missingAssetFile(role, path):
-            return "\(role.displayName)素材不存在：\(path)。"
+            return String(format: appLocalized("%@素材不存在：%@。"), role.displayName, path)
         case let .nonFileAsset(role, value):
-            return "\(role.displayName)素材不是可用的本地文件：\(value)。"
+            return String(format: appLocalized("%@素材不是可用的本地文件：%@。"), role.displayName, value)
         case let .assetVersionChanged(role, path):
-            return "\(role.displayName)素材在导出前已变化：\(path)。请重新打开或刷新项目。"
+            return String(format: appLocalized("%@素材在导出前已变化：%@。请重新打开或刷新项目。"), role.displayName, path)
         case let .invalidOutputURL(value):
-            return "导出位置不是本地文件路径：\(value)。"
+            return String(format: appLocalized("导出位置不是本地文件路径：%@。"), value)
         case let .outputCollidesWithInput(path):
-            return "导出位置不能覆盖项目素材：\(path)。"
+            return String(format: appLocalized("导出位置不能覆盖项目素材：%@。"), path)
         case .invalidOutputRange:
-            return "所选片段已经变化，无法确定有效的导出范围。请重新选择片段。"
+            return appLocalized("所选片段已经变化，无法确定有效的导出范围。请重新选择片段。")
         }
     }
 }

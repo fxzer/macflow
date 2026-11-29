@@ -69,7 +69,7 @@ func appErrorDescription(_ error: any Error) -> String {
 
 private func appTimelineTrackName(_ track: ProjectTimelineTrack) -> String {
     switch track {
-    case .primaryRecording: appLocalized("主片段")
+    case .primaryRecording: appLocalized("视频片段")
     case .zoom: appLocalized("缩放")
     case .screenMotion: appLocalized("屏幕 3D")
     case .cameraMotion: appLocalized("摄像运动")

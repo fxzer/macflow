@@ -144,7 +144,7 @@ struct EditorDisclosure<Content: View>: View {
             .accessibilityValue(
                 [detail.map(appLocalized), appLocalized(isExpanded ? "已展开" : "已折叠")]
                     .compactMap { $0 }
-                    .joined(separator: "，")
+                    .joined(separator: appLocalized("，"))
             )
             .accessibilityAddTraits(.isButton)
             .accessibilityHint(accessibilityHint.map(appLocalized) ?? "")

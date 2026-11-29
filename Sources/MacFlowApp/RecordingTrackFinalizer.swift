@@ -21,10 +21,10 @@ enum RecordingTrackStopTarget: String, Equatable, Sendable {
 
     var displayName: String {
         switch self {
-        case .screen: "屏幕"
+        case .screen: appLocalized("屏幕")
         case .iosDevice: "iPhone/iPad"
-        case .camera: "摄像头"
-        case .microphone: "麦克风"
+        case .camera: appLocalized("摄像头")
+        case .microphone: appLocalized("麦克风")
         }
     }
 }
@@ -44,7 +44,7 @@ struct RecordingTrackStopFailure: LocalizedError, Equatable, Sendable {
     }
 
     var errorDescription: String? {
-        "\(target.displayName)轨道停止失败：\(message)"
+        String(format: appLocalized("%@轨道停止失败：%@"), target.displayName, message)
     }
 }
 
@@ -58,8 +58,9 @@ struct RecordingPreparationRollbackError: LocalizedError, Equatable, Sendable {
     }
 
     var errorDescription: String? {
-        let cleanup = stopFailures.compactMap(\.errorDescription).joined(separator: "；")
-        return cleanup.isEmpty ? startFailureMessage : "\(startFailureMessage)；\(cleanup)"
+        let separator = appLocalized("；")
+        let cleanup = stopFailures.compactMap(\.errorDescription).joined(separator: separator)
+        return cleanup.isEmpty ? startFailureMessage : "\(startFailureMessage)\(separator)\(cleanup)"
     }
 }
 

@@ -39,7 +39,7 @@ final class AppUpdateController: ObservableObject {
                 ? "每天自动检查 GitHub Release；发现新版后可直接下载、替换并重新打开。"
                 : "自动检查已关闭；仍可随时手动检查并直接安装新版。"
         }
-        return "开发版不会替换正式版；发布后的 MacFlow 才会连接 GitHub 更新源。"
+        return "开发版使用独立配置；MacFlow 正式版本发布后才会连接 GitHub 更新源。"
     }
 
     func startIfEligible() {

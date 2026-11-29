@@ -242,7 +242,7 @@ extension EditorInspectorView {
                         EditorSymbolLabel("仅保留画布背景与贴图", systemImage: "rectangle.slash")
                             .font(.appUI(size: 11, weight: .semibold))
                             .foregroundStyle(EditorTheme.chrome(0.78))
-                        Text("录屏已隐藏，只保留画布自身的壁纸模糊。").help(appLocalized("录屏画面已隐藏，录屏虚化不会再让画布背景变得雾蒙蒙；画布自身设置的壁纸模糊仍会保留。"))
+                        Text("录屏已隐藏，仅保留画布背景模糊。").help(appLocalized("录屏已隐藏，仅保留画布背景模糊。"))
                             .font(.appUI(size: 10))
                             .foregroundStyle(EditorTheme.chrome(0.50))
                             .fixedSize(horizontal: false, vertical: true)

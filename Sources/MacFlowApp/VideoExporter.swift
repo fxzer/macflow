@@ -13,11 +13,11 @@ enum ExportAssetRole: String, Equatable, Sendable {
 
     var displayName: String {
         switch self {
-        case .screenRecording: return "主录屏"
-        case .cameraRecording: return "摄像头"
-        case .microphoneRecording: return "麦克风"
-        case .wallpaper: return "背景素材"
-        case .sticker: return "贴图"
+        case .screenRecording: return appLocalized("录屏")
+        case .cameraRecording: return appLocalized("摄像头")
+        case .microphoneRecording: return appLocalized("麦克风")
+        case .wallpaper: return appLocalized("背景素材")
+        case .sticker: return appLocalized("贴图")
         }
     }
 }
@@ -28,8 +28,8 @@ enum ExportMediaKind: String, Equatable, Sendable {
 
     var displayName: String {
         switch self {
-        case .video: return "视频"
-        case .audio: return "音频"
+        case .video: return appLocalized("视频")
+        case .audio: return appLocalized("音频")
         }
     }
 }
@@ -50,27 +50,27 @@ enum VideoExporterError: LocalizedError, Equatable, Sendable {
     var errorDescription: String? {
         switch self {
         case .cancelled:
-            return "已取消导出。"
+            return appLocalized("已取消导出。")
         case .cannotCreateSession:
-            return "无法创建导出会话。"
+            return appLocalized("无法创建导出会话。")
         case .noAudioToExport:
-            return "当前剪辑没有可导出的声音。"
+            return appLocalized("当前剪辑没有可导出的声音。")
         case let .missingAssetReference(role):
-            return "项目声明录制了\(role.displayName)，但项目中没有对应的素材路径。请恢复素材后重试。"
+            return String(format: appLocalized("项目声明录制了%@，但项目中没有对应的素材路径。请恢复素材后重试。"), role.displayName)
         case let .missingAssetFile(role, path):
-            return "\(role.displayName)素材不存在：\(path)。请恢复或重新定位素材后再导出。"
+            return String(format: appLocalized("%@素材不存在：%@。请恢复或重新定位素材后再导出。"), role.displayName, path)
         case let .unreadableAsset(role, path, reason):
-            return "无法读取\(role.displayName)素材 \(path)：\(reason)"
+            return String(format: appLocalized("无法读取%@素材 %@：%@"), role.displayName, path, reason)
         case let .missingMediaTrack(role, media):
-            return "\(role.displayName)素材中没有可用的\(media.displayName)轨，导出已停止以避免静默丢失内容。"
+            return String(format: appLocalized("%@素材中没有可用的%@轨，导出已停止以避免静默丢失内容。"), role.displayName, media.displayName)
         case let .invalidVideoGeometry(role):
-            return "\(role.displayName)素材的显示方向或尺寸无效，无法安全导出。"
+            return String(format: appLocalized("%@素材的显示方向或尺寸无效，无法安全导出。"), role.displayName)
         case let .unusableMediaRange(role):
-            return "\(role.displayName)素材在成片时间线上没有可用内容，导出已停止。"
+            return String(format: appLocalized("%@素材在成片时间线上没有可用内容，导出已停止。"), role.displayName)
         case let .cannotReadMediaTrack(role, media):
-            return "无法为\(role.displayName)素材创建\(media.displayName)读取器，导出已停止。"
+            return String(format: appLocalized("无法为%@素材创建%@读取器，导出已停止。"), role.displayName, media.displayName)
         case let .exportFailed(reason):
-            return "导出失败：\(reason)"
+            return String(format: appLocalized("导出失败：%@"), reason)
         }
     }
 }

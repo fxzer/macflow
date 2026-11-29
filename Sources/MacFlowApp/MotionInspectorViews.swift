@@ -88,8 +88,8 @@ struct ScreenMotionTargetInspector: View {
             VStack(alignment: .leading, spacing: 13) {
                 EditorInspectorSection("构图") {
                     EditorPositionPad(
-                        title: "缩放锚点",
-                        detail: "放大时画面向锚点的反方向展开；缩小时会向锚点收拢，因此 1× 两侧的移动方向会自然相反。",
+                        title: "缩放中心",
+                        detail: "放大或缩小时，画面会以这个点为中心展开或收拢。",
                         point: clip.target.position,
                         onChanged: { point in
                             updateDraft { $0.target.position = point }
@@ -299,7 +299,7 @@ struct CameraMotionTargetInspector: View {
                         title: "显示摄像头"
                     )
                     MotionValueSlider(
-                        title: "不透明度",
+                        title: "透明度",
                         value: clip.target.opacity,
                         range: 0...1,
                         valueText: String(format: "%.0f%%", clip.target.opacity * 100),
@@ -882,7 +882,7 @@ struct CameraShapeIconPicker: View {
                 .buttonStyle(.editorThumbnail)
                 .appButtonKeyboardFocus(in: Capsule(style: .continuous))
                 .help(appLocalized(shape.rawValue))
-                .accessibilityLabel("\(appLocalized("形状"))：\(appLocalized(shape.rawValue))")
+                .accessibilityLabel(String(format: appLocalized("形状：%@"), appLocalized(shape.rawValue)))
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }

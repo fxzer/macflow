@@ -49,7 +49,7 @@ struct EditorAutomaticZoomControls: View {
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
 
-            Button(appLocalized("在播放头添加缩放"), action: onAdd)
+            Button(appLocalized("在当前位置添加缩放"), action: onAdd)
                 .buttonStyle(.editorQuiet)
                 .accessibilityIdentifier("editor.zoom.add-at-playhead")
 
@@ -100,7 +100,7 @@ extension EditorInspectorView {
             easing: editorStore.project.motion.defaultZoomEasing,
             transitionDuration: editorStore.project.motion.defaultZoomTransitionDuration
         ) else {
-            onError("播放头附近没有空间添加缩放，请移动播放头。")
+            onError("当前位置附近空间不足，请先移动时间指针。")
             return
         }
         performEditorCommand {
@@ -111,7 +111,7 @@ extension EditorInspectorView {
                 EditorTimelineAuthoredOrder.normalize(&project.timeline.zoomClips)
                 try editorStore.replaceProject(with: project, actionName: "添加缩放动画")
             } else {
-                try editorStore.insertZoom(animation, actionName: "在播放头添加缩放")
+                try editorStore.insertZoom(animation, actionName: "在当前位置添加缩放")
             }
             visibleTimelineTracks.insert(.zoom)
             editorStore.selection = .zoom(animation.id)

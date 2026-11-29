@@ -24,7 +24,7 @@ extension EditorInspectorView {
             returnDuration: style?.returnDuration ?? editorStore.project.motion.defaultZoomTransitionDuration,
             leadInDuration: style?.leadInDuration ?? editorStore.project.motion.defaultZoomTransitionDuration
         ) else {
-            onError("播放头附近没有空间添加屏幕 3D，请先移动播放头。")
+            onError("当前位置附近空间不足，请先移动时间指针。")
             return
         }
         let clip = style?.clip(timing: timing) ?? ScreenMotionClip(
@@ -32,7 +32,7 @@ extension EditorInspectorView {
             target: MotionInspectorLogic.screenTarget(at: timing.startTime, in: editorStore.project)
         )
         performEditorCommand {
-            try editorStore.insertScreenMotion(clip, actionName: "在播放头添加屏幕 3D")
+            try editorStore.insertScreenMotion(clip, actionName: "在当前位置添加屏幕 3D")
             visibleTimelineTracks.insert(.screenMotion)
             editorStore.selection = .screenMotion(clip.id)
         }
@@ -56,7 +56,7 @@ extension EditorInspectorView {
             returnDuration: editorStore.project.motion.defaultZoomTransitionDuration,
             leadInDuration: editorStore.project.motion.defaultZoomTransitionDuration
         ) else {
-            onError("播放头附近没有空间添加摄像运动，请先移动播放头。")
+            onError("当前位置附近空间不足，请先移动时间指针。")
             return
         }
         let clip = CameraMotionClip(
@@ -64,7 +64,7 @@ extension EditorInspectorView {
             target: MotionInspectorLogic.cameraTarget(at: timing.startTime, in: editorStore.project)
         )
         performEditorCommand {
-            try editorStore.insertCameraMotion(clip, actionName: "在播放头添加摄像运动")
+            try editorStore.insertCameraMotion(clip, actionName: "在当前位置添加摄像运动")
             visibleTimelineTracks.insert(.cameraMotion)
             editorStore.selection = .cameraMotion(clip.id)
         }
@@ -134,7 +134,7 @@ extension EditorInspectorView {
                 returnDuration: editorStore.project.motion.defaultZoomTransitionDuration,
                 leadInDuration: editorStore.project.motion.defaultZoomTransitionDuration
             ) else {
-                onError("播放头附近没有空间添加布局动画，请先移动播放头。")
+                onError("当前位置附近空间不足，请先移动时间指针。")
                 return
             }
             let clip = CameraMotionClip(timing: fitted, target: cameraTarget, groupID: pairID)

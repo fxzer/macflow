@@ -269,11 +269,11 @@ extension AppModel {
             var missingTracks: [String] = []
             if run.startedTracks.contains(.camera),
                cameraRecordingURL.map(isNonemptyFile) != true {
-                missingTracks.append("摄像头")
+                missingTracks.append(appLocalized("摄像头"))
             }
             if run.startedTracks.contains(.microphone),
                microphoneRecordingURL.map(isNonemptyFile) != true {
-                missingTracks.append("麦克风")
+                missingTracks.append(appLocalized("麦克风"))
             }
             if !recordingInterruptionWarnings.isEmpty {
                 finalizationErrors.append(contentsOf: recordingInterruptionWarnings)
@@ -282,7 +282,10 @@ extension AppModel {
             if recordingIsUsable {
                 if !missingTracks.isEmpty {
                     finalizationErrors.insert(
-                        "屏幕录制已保存，但\(missingTracks.joined(separator: "和"))轨道未成功写入。",
+                        String(
+                            format: appLocalized("屏幕录制已保存，但%@轨道未成功写入。"),
+                            missingTracks.joined(separator: appLocalized("和"))
+                        ),
                         at: 0
                     )
                 }

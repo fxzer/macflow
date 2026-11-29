@@ -78,9 +78,9 @@ struct CaptureReadiness: Equatable, Sendable {
         guard let displayRefreshRate,
               displayRefreshRate < targetFrameRate.rawValue else { return nil }
         return String(
-            format: appLocalized("目标为 %ld FPS，但显示器当前仅报告 %ld Hz；录制会保留实际帧率，不会补帧冒充。"),
-            targetFrameRate.rawValue,
-            displayRefreshRate
+            format: appLocalized("当前屏幕刷新率为 %ld Hz（低于目标 %ld FPS），将按实际帧率录制。"),
+            displayRefreshRate,
+            targetFrameRate.rawValue
         )
     }
 

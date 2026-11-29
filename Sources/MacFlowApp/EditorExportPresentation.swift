@@ -42,11 +42,11 @@ extension ExportWorkbench {
                     guard selectedOnly else { return "导出整条时间线作品" }
                     switch selectionResolution {
                     case .contiguous:
-                        return "仅导出当前选中的连续主片段区间"
+                        return "仅导出当前选中的连续片段区间"
                     case .nonContiguous:
-                        return "多选了不相邻的主片段，仅支持导出连续选区"
+                        return "多选了不相邻的片段，仅支持导出连续选区"
                     case .empty:
-                        return "请先在时间线选择至少一个主片段"
+                        return "请先在时间线选择至少一个视频片段"
                     }
                 },
                 isOptionEnabled: { !$0 || selectedScope != nil },
@@ -54,7 +54,7 @@ extension ExportWorkbench {
             )
             .disabled(exporter.isExporting)
             if selectionResolution == .nonContiguous {
-                Text(appLocalized("多选了不相邻的主片段，仅支持导出连续选区"))
+                Text(appLocalized("多选了不相邻的片段，仅支持导出连续选区"))
                     .font(.appUI(size: 11))
                     .foregroundStyle(EditorTheme.secondaryText)
             }

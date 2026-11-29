@@ -256,8 +256,8 @@ private struct RecorderMemoView: View {
                 Slider(value: $store.opacity, in: 0.55...1)
                     .tint(RecorderStyle.chrome.opacity(0.7)).controlSize(.mini)
                     .frame(width: 58).padding(.horizontal, 8)
-                    .help("背景不透明度")
-                    .accessibilityLabel("备忘录背景不透明度")
+                    .help("背景透明度")
+                    .accessibilityLabel("备忘录背景透明度")
                 control("xmark", title: "收起备忘录", action: onClose)
             }
             .frame(height: 40)

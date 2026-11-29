@@ -199,7 +199,7 @@ final class NativeScreenRecordingSegment: NSObject,
             group.addTask { try await self.awaitFinish() }
             group.addTask {
                 try await Task.sleep(for: .seconds(timeout))
-                throw ScreenRecorderError.recordingFailed("苹果原生录制没有按时完成文件写入")
+                throw ScreenRecorderError.recordingFailed("系统录屏超时未完成保存，请重试")
             }
             _ = try await group.next()
         }
@@ -737,7 +737,7 @@ final class NativeSystemAudioCaptureOutput: NSObject, SCStreamOutput, @unchecked
                 ) { [self] in
                     writer.cancelWriting()
                     resumeOnce.resume(.failure(ScreenRecorderError.recordingFailed(
-                        "系统声音文件没有在期限内完成写入"
+                        "系统声音保存超时，请重试"
                     )))
                 }
             }
@@ -1030,7 +1030,7 @@ enum NativeScreenRecordingFinalizer {
             withMediaType: .audio,
             preferredTrackID: kCMPersistentTrackID_Invalid
         ) else {
-            throw ScreenRecorderError.recordingFailed("无法建立原生录制音视频封装轨")
+            throw ScreenRecorderError.recordingFailed("无法合并系统声音与视频")
         }
 
         try compositionVideo.insertTimeRange(
@@ -1042,7 +1042,7 @@ enum NativeScreenRecordingFinalizer {
 
         let rawOffset = audio.firstRawPresentationTime - videoStartedAtHostTime
         guard rawOffset.isFinite else {
-            throw ScreenRecorderError.recordingFailed("系统声音与视频的主时钟无效")
+            throw ScreenRecorderError.recordingFailed("系统声音与视频的时间无法对齐")
         }
         let audioStartsAfterVideo = max(rawOffset, 0)
         let audioSourceStart = max(-rawOffset, 0)
@@ -1068,7 +1068,7 @@ enum NativeScreenRecordingFinalizer {
             asset: composition,
             presetName: AVAssetExportPresetPassthrough
         ) else {
-            throw ScreenRecorderError.recordingFailed("无法建立原生录制无损封装器")
+            throw ScreenRecorderError.recordingFailed("无法合并系统声音与视频")
         }
         let temporaryURL = videoURL.deletingLastPathComponent().appendingPathComponent(
             ".native-av-mux-\(UUID().uuidString).mp4"
