@@ -1,9 +1,118 @@
 import AVFoundation
+import RecorderCore
 import XCTest
 @testable import MacFlowApp
 
 @MainActor
+func writeLifecycleTestVideo(to url: URL) async throws {
+    let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+    let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+        AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64
+    ])
+    let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input,
+        sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 64])
+    writer.add(input)
+    XCTAssertTrue(writer.startWriting())
+    writer.startSession(atSourceTime: .zero)
+    var buffer: CVPixelBuffer?
+    XCTAssertEqual(CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, nil, &buffer), kCVReturnSuccess)
+    let pixel = try XCTUnwrap(buffer)
+    CVPixelBufferLockBaseAddress(pixel, [])
+    memset(try XCTUnwrap(CVPixelBufferGetBaseAddress(pixel)), 0x60, CVPixelBufferGetDataSize(pixel))
+    CVPixelBufferUnlockBaseAddress(pixel, [])
+    XCTAssertTrue(adaptor.append(pixel, withPresentationTime: .zero))
+    XCTAssertTrue(adaptor.append(pixel, withPresentationTime: CMTime(value: 30, timescale: 30)))
+    input.markAsFinished()
+    await writer.finishWriting()
+    XCTAssertEqual(writer.status, .completed)
+}
+
+@MainActor
 final class RecordingRecoveryRegressionTests: XCTestCase {
+    private final class FailedSegment: NativeScreenRecordingSegmentProtocol {
+        let outputURL: URL
+        var startedAtHostTime: TimeInterval? { nil }
+
+        init(outputURL: URL) { self.outputURL = outputURL }
+
+        func waitForStart(timeout: TimeInterval) async throws -> Date { Date() }
+
+        func waitForFinish(timeout: TimeInterval) async throws {
+            throw CocoaError(.fileWriteOutOfSpace)
+        }
+    }
+
+    func testStoppedRecordingMergesCompletedSegmentsAndPreservesNonemptyFailedTail() async throws {
+        guard #available(macOS 15.0, *) else { throw XCTSkip("需要苹果原生录制后端") }
+        let (root, session) = try makeSession()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let finalURL = session.screenRecordingURL
+        let media = finalURL.deletingLastPathComponent()
+        let second = media.appendingPathComponent(".native-segment-finished.mp4")
+        let failed = media.appendingPathComponent(".native-segment-unfinished.mp4")
+        try await writeLifecycleTestVideo(to: finalURL)
+        try await writeLifecycleTestVideo(to: second)
+        let firstDuration = try await AVURLAsset(url: finalURL).load(.duration).seconds
+        let secondDuration = try await AVURLAsset(url: second).load(.duration).seconds
+        let partial = Data([1, 2, 3])
+        try partial.write(to: failed)
+
+        let tail = await NativeScreenRecordingFinalizer.finishSegment(FailedSegment(outputURL: failed))
+        let result = try await NativeScreenRecordingFinalizer.finalizeStoppedRecording(
+            completedURLs: [finalURL, second], lastSegment: tail, to: finalURL
+        )
+
+        let merged = AVURLAsset(url: finalURL)
+        let duration = try await merged.load(.duration).seconds
+        XCTAssertEqual(duration, firstDuration + secondDuration, accuracy: 0.001)
+        XCTAssertTrue(result.canMuxAudio)
+        XCTAssertEqual(result.warnings.count, 2)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: second.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: failed.path))
+        let recovery = session.recoveryManifestURL.deletingLastPathComponent()
+        let preserved = recovery.appendingPathComponent("unfinished-native-segment-unfinished.mp4")
+        XCTAssertEqual(try Data(contentsOf: preserved), partial)
+    }
+
+    func testStoppedRecordingPreservesReadableFirstSegmentWhenMergeFails() async throws {
+        guard #available(macOS 15.0, *) else { throw XCTSkip("需要苹果原生录制后端") }
+        let (root, session) = try makeSession()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = session.screenRecordingURL
+        let second = first.deletingLastPathComponent().appendingPathComponent(".native-segment-finished.mp4")
+        try await writeLifecycleTestVideo(to: first)
+        try await writeLifecycleTestVideo(to: second)
+        let firstData = try Data(contentsOf: first)
+        let secondData = try Data(contentsOf: second)
+
+        let result = try await NativeScreenRecordingFinalizer.finalizeStoppedRecording(
+            completedURLs: [first, second], lastSegment: nil, to: first
+        ) { _, _ in
+            throw CocoaError(.fileWriteOutOfSpace)
+        }
+
+        XCTAssertFalse(result.canMuxAudio)
+        XCTAssertTrue(result.warnings.first?.contains("media") == true)
+        XCTAssertEqual(try Data(contentsOf: first), firstData)
+        XCTAssertEqual(try Data(contentsOf: second), secondData)
+    }
+
+    func testStoppedRecordingPropagatesOriginalErrorWhenNoSegmentCompleted() async throws {
+        guard #available(macOS 15.0, *) else { throw XCTSkip("需要苹果原生录制后端") }
+        let (root, session) = try makeSession()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let tail = await NativeScreenRecordingFinalizer.finishSegment(FailedSegment(outputURL: session.screenRecordingURL))
+        do {
+            _ = try await NativeScreenRecordingFinalizer.finalizeStoppedRecording(
+                completedURLs: [], lastSegment: tail, to: session.screenRecordingURL
+            )
+            XCTFail("没有完成片段时必须保留写入失败原因")
+        } catch let error as CocoaError {
+            XCTAssertEqual(error.code, .fileWriteOutOfSpace)
+        }
+    }
+
     func testPauseClockPreservesSilentVideoGapsAndRejectsSamplesFromTwoPauses() {
         func time(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, preferredTimescale: 48_000) }
         var clock = CapturePauseClock()
@@ -24,5 +133,17 @@ final class RecordingRecoveryRegressionTests: XCTestCase {
         XCTAssertFalse(clock.accepts(time(121.99)))
         XCTAssertEqual(clock.removedDuration.seconds, 5, accuracy: 0.0001)
         XCTAssertEqual((time(122.02) - videoOrigin - clock.removedDuration).seconds, 17.02, accuracy: 0.0001)
+    }
+
+    private func makeSession() throws -> (root: URL, session: RecordingSession) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let session = RecordingSession(packageURL: root.appendingPathComponent("take.macflowproject"))
+        for directory in [
+            session.screenRecordingURL.deletingLastPathComponent(),
+            session.recoveryManifestURL.deletingLastPathComponent(),
+        ] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        return (root, session)
     }
 }

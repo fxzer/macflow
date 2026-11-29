@@ -853,6 +853,7 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
 
     private func performStop(stream: SCStream, run: ScreenRecorderRunToken) async throws -> URL? {
         let nativeAudioTemporaryURL = nativeSystemAudioOutput?.outputURL
+        var preservesIndependentAudio = false
         let expectedNativeSystemAudio = nativeSystemAudioOutput != nil
         let nativeAudioDiagnosticsBeforeStop = await nativeSystemAudioOutput?
             .currentDiagnostics()
@@ -870,26 +871,19 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
         // audio-enabled recording output waiting forever while its file keeps
         // growing, which also prevents the rest of the recorder from cleaning
         // up its capture load.
-        var nativeDetachedFinalizationError: (any Error)?
+        var lastNativeSegment: NativeScreenSegmentCompletion?
         if usesNativeRecordingOutput,
            #available(macOS 15.0, *),
            let segment = nativeRecordingSegment as? NativeScreenRecordingSegment {
             do {
                 try stream.removeRecordingOutput(segment.recordingOutput)
-                do {
-                    try await segment.waitForFinish(timeout: 15)
-                    nativeCompletedSegmentURLs.append(segment.outputURL)
-                } catch {
-                    nativeDetachedFinalizationError = error
-                }
-                // The output is no longer attached even if its delegate timed
-                // out, so never wait on the same segment again after stream stop.
+                lastNativeSegment = await NativeScreenRecordingFinalizer.finishSegment(segment)
+                // 脱离的输出在停止流后无需再次等待。
                 nativeRecordingSegment = nil
             } catch {
                 // If detach itself fails, leave the segment attached. The
                 // stream stop below is still required for cleanup and the
                 // existing post-stop fallback can observe its delegate result.
-                nativeDetachedFinalizationError = nil
             }
         }
         var streamStopError: (any Error)?
@@ -947,7 +941,7 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
             isCapturing = false
             isPaused = false
             firstFrameStartedAt = nil
-            if let nativeAudioTemporaryURL {
+            if !preservesIndependentAudio, let nativeAudioTemporaryURL {
                 try? FileManager.default.removeItem(at: nativeAudioTemporaryURL)
             }
             _ = runSafety.end(run)
@@ -967,19 +961,17 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
             guard #available(macOS 15.0, *), let finalURL = nativeFinalOutputURL else {
                 throw ScreenRecorderError.recordingFailed("苹果原生录制结果丢失")
             }
-            if let nativeDetachedFinalizationError {
-                throw nativeDetachedFinalizationError
-            }
             if let segment = nativeRecordingSegment {
-                try await segment.waitForFinish(timeout: 15)
-                nativeCompletedSegmentURLs.append(segment.outputURL)
+                lastNativeSegment = await NativeScreenRecordingFinalizer.finishSegment(segment)
                 nativeRecordingSegment = nil
             }
-            try await NativeScreenRecordingFinalizer.concatenate(
-                nativeCompletedSegmentURLs,
+            let result = try await NativeScreenRecordingFinalizer.finalizeStoppedRecording(
+                completedURLs: nativeCompletedSegmentURLs,
+                lastSegment: lastNativeSegment,
                 to: finalURL
             )
-            if let nativeAudioResult {
+            warnings.append(contentsOf: result.warnings)
+            if result.canMuxAudio, let nativeAudioResult {
                 if let nativeFirstFrameHostTime {
                     do {
                         try await NativeScreenRecordingFinalizer.muxSystemAudio(
@@ -997,7 +989,11 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
                     warnings.append(String(format: appLocalized("系统声音写入拥塞，丢弃了 %ld 个音频样本块"), nativeAudioResult.droppedSampleCount))
                 }
             }
-            lastMeasurement = try await NativeScreenRecordingFinalizer.measurement(
+            if !result.canMuxAudio, nativeAudioResult != nil {
+                preservesIndependentAudio = true
+                warnings.append(appLocalized("系统声音已作为独立音轨保留在项目包的 media 目录。"))
+            }
+            lastMeasurement = try? await NativeScreenRecordingFinalizer.measurement(
                 at: finalURL,
                 target: requestedFrameRate
             )

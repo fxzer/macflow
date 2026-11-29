@@ -155,7 +155,7 @@ final class RecordingLifecycleSafetyTests: XCTestCase {
         let video = session.recordingURL(relativePath: plan.primaryRecordingRelativePath)
         try FileManager.default.createDirectory(at: video.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: session.recoveryManifestURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try await writeVideo(to: video)
+        try await writeLifecycleTestVideo(to: video)
         model.workspace.activate(session: session, isSaved: true)
         model.project.capture = plan.configuration
         model.project.media = plan.initialMediaManifest
@@ -301,30 +301,6 @@ final class RecordingLifecycleSafetyTests: XCTestCase {
         XCTAssertEqual(outgoing.alphaValue, 0)
         XCTAssertEqual(incoming.superview?.frame, surface.bounds.insetBy(dx: 22, dy: 22))
         XCTAssertFalse(window.hasShadow)
-    }
-
-    private func writeVideo(to url: URL) async throws {
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64
-        ])
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input,
-            sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-                kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 64])
-        writer.add(input)
-        XCTAssertTrue(writer.startWriting())
-        writer.startSession(atSourceTime: .zero)
-        var buffer: CVPixelBuffer?
-        XCTAssertEqual(CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, nil, &buffer), kCVReturnSuccess)
-        let pixel = try XCTUnwrap(buffer)
-        CVPixelBufferLockBaseAddress(pixel, [])
-        memset(try XCTUnwrap(CVPixelBufferGetBaseAddress(pixel)), 0x60, CVPixelBufferGetDataSize(pixel))
-        CVPixelBufferUnlockBaseAddress(pixel, [])
-        XCTAssertTrue(adaptor.append(pixel, withPresentationTime: .zero))
-        XCTAssertTrue(adaptor.append(pixel, withPresentationTime: CMTime(value: 30, timescale: 30)))
-        input.markAsFinished()
-        await writer.finishWriting()
-        XCTAssertEqual(writer.status, .completed)
     }
 
     func testFrameIntervalAccumulatorMatchesExactCountsAndApproximatesPercentiles() {

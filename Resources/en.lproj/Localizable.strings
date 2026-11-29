@@ -1454,6 +1454,11 @@
 "系统声音写入拥塞，丢弃了 %ld 个音频样本块" = "System audio writing could not keep up. Audio sample blocks dropped: %ld.";
 "系统声音文件写入失败，视频已保留：%@" = "Could not write the system audio file. The video has been kept: %@";
 "系统声音无损封装失败，视频已保留：%@" = "Could not package system audio without re-encoding. The video has been kept: %@";
+"最后一段录制写入失败，已保留此前完成的片段：%@" = "The last recording segment could not be saved. Earlier completed segments were kept: %@";
+"录制片段合并失败，项目已保留首段视频，其余已写完的片段仍在项目包的 media 目录中：%@" = "The recording segments could not be merged. The project opens the first segment. Other completed segments remain in the media folder of the project package: %@";
+"未完成片段已移到项目包的 recovery 目录。" = "The unfinished segment was moved to the recovery folder of the project package.";
+"未完成片段仍在项目包的 media 目录。" = "The unfinished segment remains in the media folder of the project package.";
+"系统声音已作为独立音轨保留在项目包的 media 目录。" = "The system audio track was kept as a separate file in the media folder of the project package.";
 "系统声音缺少原生视频主时钟，视频已保留" = "System audio could not be aligned with the native video clock. The video has been kept.";
 "系统声音缺少视频主时钟，视频已保留" = "System audio could not be aligned with the video clock. The video has been kept.";
 "继续原生录制失败：%@" = "Could not resume the native recording: %@";
