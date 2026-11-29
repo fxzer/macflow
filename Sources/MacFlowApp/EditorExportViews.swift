@@ -232,92 +232,96 @@ struct ExportWorkbench: View {
         }
     }
 
-    @ViewBuilder
     var exportFooter: some View {
-        if let url = completedExportURL {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label { Text("导出完成").foregroundStyle(EditorTheme.primaryText) } icon: {
-                        AppLineIcon(kind: .checkCircle, size: 18).foregroundStyle(EditorTheme.success)
-                    }
-                    .font(.appUI(size: 13, weight: .medium))
-                    .fixedSize()
+        Group {
+            if let url = completedExportURL {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label { Text("导出完成").foregroundStyle(EditorTheme.primaryText) } icon: {
+                            AppLineIcon(kind: .checkCircle, size: 18).foregroundStyle(EditorTheme.success)
+                        }
+                        .font(.appUI(size: 13, weight: .medium))
+                        .fixedSize()
 
-                    if let fileSize = exporter.lastExportFileSize {
-                        Text("\(url.lastPathComponent) · " + String(
-                            format: appLocalized("文件大小 · %@"),
-                            ByteCountFormatter.string(
-                                fromByteCount: fileSize,
-                                countStyle: .file
-                            )
-                        ))
-                        .font(.appUI(size: 11))
-                        .foregroundStyle(EditorTheme.secondaryText)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    } else {
-                        Text(url.lastPathComponent)
+                        if let fileSize = exporter.lastExportFileSize {
+                            Text("\(url.lastPathComponent) · " + String(
+                                format: appLocalized("文件大小 · %@"),
+                                ByteCountFormatter.string(
+                                    fromByteCount: fileSize,
+                                    countStyle: .file
+                                )
+                            ))
                             .font(.appUI(size: 11))
                             .foregroundStyle(EditorTheme.secondaryText)
                             .lineLimit(1)
                             .truncationMode(.middle)
+                        } else {
+                            Text(url.lastPathComponent)
+                                .font(.appUI(size: 11))
+                                .foregroundStyle(EditorTheme.secondaryText)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
                     }
-                }
 
-                Spacer(minLength: 16)
+                    Spacer(minLength: 16)
 
-                Button { FinderReveal.select(url) } label: {
-                    Label { Text("在访达中显示") } icon: { AppLineIcon(kind: .folder, size: 16) }
-                        .fixedSize()
-                }
-                .buttonStyle(.editorQuiet)
-                .accessibilityLabel(appLocalized("在访达中显示导出文件"))
-
-                Button { onClose() } label: {
-                    Text("完成").frame(minWidth: 44)
-                }
-                .buttonStyle(EditorPrimaryPillButtonStyle())
-                .keyboardShortcut(.defaultAction)
-            }
-            .accessibilityElement(children: .contain)
-        } else {
-            VStack(alignment: .leading, spacing: 14) {
-                if showsExportStatusRegion { exportStatusRegion }
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        if let disabledExportReason {
-                            Text(appLocalized(disabledExportReason)).foregroundStyle(.secondary)
-                        } else if let outputEstimate {
-                            Text(String(format: appLocalized("预计大小 · 约 %@"), ByteCountFormatter.string(fromByteCount: outputEstimate.byteCount, countStyle: .file)))
-                                .foregroundStyle(.secondary)
-                        }
-                        if mediaSession.prepared == nil, let message = mediaSession.errorMessage {
-                            Text(message).foregroundStyle(.orange).lineLimit(2)
-                        }
-                    }.font(.appUI(size: 11))
-                    Spacer(minLength: 12)
-                    if !exporter.isExporting {
-                        Button { onClose() } label: {
-                            Text("取消").frame(minWidth: 44)
-                        }.buttonStyle(.editorQuiet)
+                    Button { FinderReveal.select(url) } label: {
+                        Label { Text("在访达中显示") } icon: { AppLineIcon(kind: .folder, size: 16) }
+                            .fixedSize()
                     }
-                    Button {
-                        if exporter.isExporting { exporter.cancelExport() }
-                        else { startExport() }
-                    } label: {
-                        Label {
-                            Text(exporter.isExporting ? appLocalized("取消导出") : exportActionTitle)
-                        } icon: {
-                            AppLineIcon(kind: exporter.isExporting ? .stop : .share, size: 16)
-                        }
-                        // Balance the drawn icon's inset against the text edge.
-                        .padding(.trailing, 1)
+                    .buttonStyle(.editorQuiet)
+                    .accessibilityLabel(appLocalized("在访达中显示导出文件"))
+
+                    Button { onClose() } label: {
+                        Text("完成").frame(minWidth: 44)
                     }
                     .buttonStyle(EditorPrimaryPillButtonStyle())
-                    .disabled(!exporter.isExporting && !canStartExport)
+                    .keyboardShortcut(.defaultAction)
                 }
+                .accessibilityElement(children: .contain)
+                .transition(.opacity)
+            } else {
+                VStack(alignment: .leading, spacing: 14) {
+                    if showsExportStatusRegion { exportStatusRegion }
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if let disabledExportReason {
+                                Text(appLocalized(disabledExportReason)).foregroundStyle(.secondary)
+                            } else if let outputEstimate {
+                                Text(String(format: appLocalized("预计大小 · 约 %@"), ByteCountFormatter.string(fromByteCount: outputEstimate.byteCount, countStyle: .file)))
+                                    .foregroundStyle(.secondary)
+                            }
+                            if mediaSession.prepared == nil, let message = mediaSession.errorMessage {
+                                Text(message).foregroundStyle(.orange).lineLimit(2)
+                            }
+                        }.font(.appUI(size: 11))
+                        Spacer(minLength: 12)
+                        if !exporter.isExporting {
+                            Button { onClose() } label: {
+                                Text("取消").frame(minWidth: 44)
+                            }.buttonStyle(.editorQuiet)
+                        }
+                        Button {
+                            if exporter.isExporting { exporter.cancelExport() }
+                            else { startExport() }
+                        } label: {
+                            Label {
+                                Text(exporter.isExporting ? appLocalized("取消导出") : exportActionTitle)
+                            } icon: {
+                                AppLineIcon(kind: exporter.isExporting ? .stop : .share, size: 16)
+                            }
+                            // Balance the drawn icon's inset against the text edge.
+                            .padding(.trailing, 1)
+                        }
+                        .buttonStyle(EditorPrimaryPillButtonStyle())
+                        .disabled(!exporter.isExporting && !canStartExport)
+                    }
+                }
+                .transition(.opacity)
             }
         }
+        .animation(SpringMotion.layout, value: completedExportURL != nil)
     }
 
     var completedExportURL: URL? {

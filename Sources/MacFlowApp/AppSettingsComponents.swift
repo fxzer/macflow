@@ -150,28 +150,6 @@ struct SettingsPageContainer<Content: View>: View {
     }
 }
 
-/// The navigation label arrives with the selection and steps aside quickly.
-private struct SettingsLabelPhase: ViewModifier {
-    let hidden: Bool
-    func body(content: Content) -> some View {
-        content
-            .opacity(hidden ? 0 : 1)
-            .scaleEffect(hidden ? 0.86 : 1, anchor: .leading)
-            .blur(radius: hidden ? 4 : 0)
-    }
-}
-
-extension AnyTransition {
-    static var settingsLabel: AnyTransition {
-        guard !SpringMotion.reducesMotion else { return .opacity }
-        return .asymmetric(
-            insertion: .modifier(active: SettingsLabelPhase(hidden: true), identity: SettingsLabelPhase(hidden: false))
-                .animation(SpringMotion.insertion),
-            removal: .opacity.animation(SpringMotion.removal)
-        )
-    }
-}
-
 // MARK: - Ringing bell
 
 /// The notification bell swings when the sample plays and dims when the
@@ -258,8 +236,7 @@ private struct SettingsRipple: View {
 
 // MARK: - Toggle
 
-/// A green-when-live switch. While held, the knob stretches toward the side
-/// it is about to travel to, then settles on the recorder spring.
+/// System switch control tinted with the recorder's mint accent.
 struct SettingsToggle: View {
     @Binding var isOn: Bool
     var accessibilityLabel: String = ""
@@ -308,7 +285,7 @@ struct SettingsPillButtonStyle: ButtonStyle {
                 .opacity(isEnabled ? 1 : 0.4)
                 .onHover { hovered = $0 }
                 .animation(SpringMotion.quick, value: pressed)
-                .animation(SpringMotion.crossfade, value: hovered)
+                .animation(SpringMotion.hover, value: hovered)
         }
 
         private func background(pressed: Bool) -> Color {
@@ -346,7 +323,7 @@ struct SettingsCircleButtonStyle: ButtonStyle {
                 .opacity(isEnabled ? 1 : 0.4)
                 .onHover { hovered = $0 }
                 .animation(SpringMotion.quick, value: pressed)
-                .animation(SpringMotion.crossfade, value: hovered)
+                .animation(SpringMotion.hover, value: hovered)
         }
     }
 }
@@ -464,7 +441,7 @@ struct SettingsSegmented<Value: Hashable & Identifiable>: View {
         }
         .padding(3)
         .background(SettingsTheme.track, in: Capsule())
-        .animation(SpringMotion.crossfade, value: hovered)
+        .animation(SpringMotion.hover, value: hovered)
         .animation(SpringMotion.crossfade, value: selection)
     }
 }

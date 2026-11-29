@@ -42,7 +42,7 @@ private struct TimelineTrackManagerLabel: View {
         .contentShape(RoundedRectangle(cornerRadius: EditorInterfaceRadius.compact, style: .continuous))
         .appKeyboardFocus(in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.compact, style: .continuous))
         .onHover { hovering in
-            withAnimation(SpringMotion.quick) {
+            withAnimation(SpringMotion.hover) {
                 isHovered = hovering
             }
         }
@@ -68,9 +68,9 @@ fileprivate struct TimelineTrackVisibilityRowButtonStyle: ButtonStyle {
                 )
                 .contentShape(RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous))
                 .appKeyboardFocus(in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous))
-                .scaleEffect(configuration.isPressed && isEnabled ? 0.985 : 1)
+                .scaleEffect(EditorControlFeedback.scale(pressed: configuration.isPressed, enabled: isEnabled, kind: .card))
                 .onHover { hovering in
-                    withAnimation(SpringMotion.quick) {
+                    withAnimation(SpringMotion.hover) {
                         isHovered = hovering
                     }
                 }

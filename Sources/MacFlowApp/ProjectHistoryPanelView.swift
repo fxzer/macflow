@@ -254,7 +254,7 @@ struct ProjectHistoryPanelView: View {
                     .allowsHitTesting(false)
             }
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .animation(SpringMotion.crossfade, value: isClearAllHovered)
+            .animation(SpringMotion.hover, value: isClearAllHovered)
         }
         .buttonStyle(RecorderPlainPressButtonStyle(cornerRadius: 8))
         .disabled(viewModel.isClearingAll)

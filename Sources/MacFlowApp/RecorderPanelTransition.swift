@@ -50,10 +50,13 @@ final class RecorderPanelTransition {
     ) {
         NSAnimationContext.runAnimationGroup { context in
             // Reduced motion keeps a brief fade, with no window movement.
+            let activeDuration = opacity > 0.5
+                ? SpringMotion.Kind.insertion.duration
+                : SpringMotion.Kind.removal.duration
             context.duration = animated
-                ? (NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.10 : 0.18)
+                ? (NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.10 : activeDuration)
                 : 0
-            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            context.timingFunction = SpringMotion.timingFunction
             window.animator().alphaValue = opacity
         } completionHandler: {
             MainActor.assumeIsolated { completion?() }

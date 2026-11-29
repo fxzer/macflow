@@ -140,7 +140,7 @@ struct EditorPrimaryPillButtonStyle: ButtonStyle {
                 .shadow(color: hovered && isEnabled ? EditorTheme.accentGlow : .clear, radius: 6, y: 2)
                 .contentShape(Capsule(style: .continuous))
                 .appKeyboardFocus(in: Capsule(style: .continuous))
-                .scaleEffect(pressed && !SpringMotion.reducesMotion ? 0.97 : 1)
+                .scaleEffect(EditorControlFeedback.scale(pressed: pressed, enabled: isEnabled, kind: .standard))
                 .opacity(isEnabled ? 1 : 0.4)
                 .onHover { hovered = $0 }
                 .animation(SpringMotion.quick, value: pressed)

@@ -74,7 +74,19 @@ final class RecorderPopoverPresenter {
         animated: Bool = true,
         activatesKey: Bool = true
     ) {
-        dismiss(animated: false)
+        let existingPanel = self.panel
+        let canMorphInPlace = animated
+            && !SpringMotion.reducesMotion
+            && existingPanel?.parent === owner
+            && existingPanel?.isVisible == true
+            && (existingPanel?.contentViewController is NSHostingController<AnyView>)
+
+        if !canMorphInPlace {
+            dismiss(animated: false)
+        } else {
+            removeMonitorsAndObservers()
+        }
+
         let visible = visibleFrame.insetBy(dx: 12, dy: 12)
         let cardX = min(
             max((anchorRect.midX - width / 2).rounded(), visible.minX),
@@ -84,6 +96,72 @@ final class RecorderPopoverPresenter {
             width: width + Self.shadowInset * 2,
             height: max(800, visible.height + Self.shadowInset * 2)
         )
+
+        if canMorphInPlace,
+           let panel = existingPanel,
+           let host = panel.contentViewController as? NSHostingController<AnyView> {
+            let probeHost = NSHostingController(rootView: AnyView(
+                RecorderPopoverViewport(
+                    id: id,
+                    content: content,
+                    width: width,
+                    shadowInset: Self.shadowInset,
+                    height: nil,
+                    scrolls: false,
+                    onMeasure: { _ in }
+                ).appControlFocusAppearance()
+            ))
+            probeHost.view.setFrameSize(probeSize)
+            probeHost.view.layoutSubtreeIfNeeded()
+            let nextHeight = Self.fallbackMeasuredHeight(
+                of: probeHost,
+                contentWidth: width,
+                shadowInset: Self.shadowInset
+            )
+            let nextLayout = Self.placement(
+                height: nextHeight,
+                anchor: verticalAnchor,
+                visible: visible,
+                gap: verticalGap
+            )
+            let nextScrolls = nextHeight > nextLayout.height + 0.5
+            lockedSide = nextLayout.side
+            currentScrolls = nextScrolls
+            measuredContentHeight = nextHeight
+            identifier = id
+            isLiveSession = true
+
+            let targetFrame = Self.panelFrame(x: cardX, y: nextLayout.y, width: width, height: nextLayout.height)
+            panel.identifier = NSUserInterfaceItemIdentifier("recorder.popover.\(id)")
+            panel.level = NSWindow.Level(rawValue: owner.level.rawValue + 1)
+            withAnimation(SpringMotion.crossfade) {
+                host.rootView = makeViewport(
+                    id: id,
+                    content: content,
+                    width: width,
+                    height: nextLayout.height,
+                    scrolls: nextScrolls,
+                    cardX: cardX,
+                    verticalAnchor: verticalAnchor,
+                    visible: visible,
+                    verticalGap: verticalGap,
+                    panel: panel
+                )
+            }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = SpringMotion.Kind.insertion.duration
+                context.timingFunction = SpringMotion.timingFunction
+                context.allowsImplicitAnimation = true
+                panel.animator().alphaValue = 1
+                panel.animator().setFrame(targetFrame, display: true)
+            }
+            if activatesKey {
+                panel.makeKey()
+            }
+            installMonitorsAndObservers(panel: panel, owner: owner, anchorRect: anchorRect)
+            return
+        }
+
         let panel = RecorderConfigurationPanel(
             contentRect: NSRect(origin: NSPoint(x: cardX - Self.shadowInset, y: -20_000), size: probeSize),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -168,6 +246,15 @@ final class RecorderPopoverPresenter {
         if activatesKey {
             panel.makeKey()
         }
+        installMonitorsAndObservers(panel: panel, owner: owner, anchorRect: anchorRect)
+    }
+
+    private func installMonitorsAndObservers(
+        panel: RecorderConfigurationPanel,
+        owner: NSWindow,
+        anchorRect: NSRect
+    ) {
+        removeMonitorsAndObservers()
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self, weak panel] event in
             if event.type == .keyDown, event.keyCode == 53 { self?.dismiss(); return nil }
             if event.type != .keyDown {
@@ -192,6 +279,15 @@ final class RecorderPopoverPresenter {
         }
     }
 
+    private func removeMonitorsAndObservers() {
+        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
+        if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
+        localMonitor = nil
+        globalMonitor = nil
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+    }
+
     private func makeViewport(
         id: String,
         content: AnyView,
@@ -205,6 +301,7 @@ final class RecorderPopoverPresenter {
         panel: RecorderConfigurationPanel
     ) -> AnyView {
         AnyView(RecorderPopoverViewport(
+            id: id,
             content: content,
             width: width,
             shadowInset: Self.shadowInset,
@@ -243,8 +340,18 @@ final class RecorderPopoverPresenter {
                     verticalGap: verticalGap,
                     panel: panel
                 )
-                panel.setFrame(targetFrame, display: true)
-                host.view.layoutSubtreeIfNeeded()
+                if SpringMotion.reducesMotion {
+                    panel.setFrame(targetFrame, display: true)
+                    host.view.layoutSubtreeIfNeeded()
+                } else {
+                    NSAnimationContext.runAnimationGroup { context in
+                        context.duration = SpringMotion.Kind.quick.duration
+                        context.timingFunction = SpringMotion.timingFunction
+                        context.allowsImplicitAnimation = true
+                        panel.animator().setFrame(targetFrame, display: true)
+                        host.view.layoutSubtreeIfNeeded()
+                    }
+                }
             }
         }.appControlFocusAppearance())
     }
@@ -306,10 +413,7 @@ final class RecorderPopoverPresenter {
     }
 
     func dismiss(animated: Bool = true) {
-        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
-        if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
-        localMonitor = nil; globalMonitor = nil
-        observers.forEach(NotificationCenter.default.removeObserver); observers = []
+        removeMonitorsAndObservers()
         isLiveSession = false
         lockedSide = nil
         measuredContentHeight = nil
@@ -338,6 +442,7 @@ final class RecorderPopoverPresenter {
 }
 
 private struct RecorderPopoverViewport: View {
+    let id: String
     let content: AnyView
     let width: CGFloat
     let shadowInset: CGFloat
@@ -346,7 +451,10 @@ private struct RecorderPopoverViewport: View {
     let onMeasure: (CGFloat) -> Void
     var body: some View {
         ScrollView(.vertical) {
-            content.fixedSize(horizontal: false, vertical: true)
+            content
+                .id(id)
+                .transition(.opacity)
+                .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { value in
                     guard value > 0 else { return }
                     onMeasure(value)

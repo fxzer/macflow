@@ -126,7 +126,7 @@ struct RecorderChoiceRow: View {
         .buttonStyle(RecorderPlainPressButtonStyle(cornerRadius: 10))
         .appButtonKeyboardFocus(in: RoundedRectangle(cornerRadius: 10))
         .disabled(!enabled).opacity(enabled ? 1 : 0.4)
-        .onHover { value in withAnimation(SpringMotion.crossfade) { hovered = value } }
+        .onHover { value in withAnimation(SpringMotion.hover) { hovered = value } }
         .animation(SpringMotion.quick, value: selected)
         .accessibilityValue(selected ? appLocalized("已选择") : "")
     }

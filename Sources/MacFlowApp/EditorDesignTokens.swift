@@ -209,11 +209,32 @@ public enum EditorTheme {
 /// One set of state washes for every flat control: hover lifts the same
 /// amount everywhere, press a little more, an open menu trigger in between.
 enum EditorControlFeedback {
+    enum ScaleKind {
+        case compact
+        case standard
+        case card
+
+        var value: CGFloat {
+            switch self {
+            case .compact: EditorControlFeedback.compactPressedScale
+            case .standard: EditorControlFeedback.pressedScale
+            case .card: EditorControlFeedback.cardPressedScale
+            }
+        }
+    }
+
+    static let compactPressedScale: CGFloat = 0.94
     static let pressedScale: CGFloat = 0.97
+    static let cardPressedScale: CGFloat = 0.985
     static let disabledOpacity: Double = 0.45
 
-    static func scale(pressed: Bool, enabled: Bool, reduceMotion: Bool) -> CGFloat {
-        pressed && enabled && !reduceMotion && !SpringMotion.reducesMotion ? pressedScale : 1
+    static func scale(
+        pressed: Bool,
+        enabled: Bool = true,
+        kind: ScaleKind = .standard,
+        reduceMotion: Bool = false
+    ) -> CGFloat {
+        pressed && enabled && !reduceMotion && !SpringMotion.reducesMotion ? kind.value : 1
     }
 }
 
@@ -306,6 +327,10 @@ public enum SpringMotion {
     public static var removal: Animation? { animation(.removal, reduceMotion: false) }
     static var timingFunction: CAMediaTimingFunction { CAMediaTimingFunction(name: .easeOut) }
     static var layoutSpring: Spring { Spring(response: Kind.layout.duration, dampingRatio: 1) }
+
+    /// 持续性指示灯节奏：统一旋转与呼吸时长。
+    static let indicatorSpinDuration: Double = 0.75
+    static let indicatorBreathDuration: Double = 0.9
 
     /// 同时开始入退场，避免两段计时之间出现空白帧。
     static let contentInsertionDelay: Double = 0

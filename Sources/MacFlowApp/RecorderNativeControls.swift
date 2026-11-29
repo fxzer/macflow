@@ -287,7 +287,7 @@ final class RecorderMenuButtonNSView: NSButton {
         let animation = CABasicAnimation(keyPath: "backgroundColor")
         animation.fromValue = layer?.presentation()?.backgroundColor ?? layer?.backgroundColor
         animation.toValue = targetColor
-        animation.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.12
+        animation.duration = SpringMotion.reducesMotion ? 0 : SpringMotion.Kind.hover.duration
         animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
         layer?.add(animation, forKey: "recorderMenuHover")
         layer?.backgroundColor = targetColor

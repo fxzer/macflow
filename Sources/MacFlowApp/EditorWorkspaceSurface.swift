@@ -73,16 +73,6 @@ struct EditorPagePhase: ViewModifier {
     }
 }
 
-private struct EditorLabelPhase: ViewModifier {
-    let hidden: Bool
-    func body(content: Content) -> some View {
-        content
-            .opacity(hidden ? 0 : 1)
-            .scaleEffect(hidden ? 0.9 : 1, anchor: .leading)
-            .blur(radius: hidden ? 4 : 0)
-    }
-}
-
 extension AnyTransition {
     static func editorPage(drift: CGSize) -> AnyTransition {
         guard !SpringMotion.reducesMotion else { return .identity }
@@ -103,15 +93,6 @@ extension AnyTransition {
         // Other in-place pages use the approved background-page handoff,
         // rather than replacing it with an unrelated crossfade.
         .editorSubpage(edge: edge)
-    }
-
-    static var editorLabel: AnyTransition {
-        guard !SpringMotion.reducesMotion else { return .opacity }
-        return .asymmetric(
-            insertion: .modifier(active: EditorLabelPhase(hidden: true), identity: EditorLabelPhase(hidden: false))
-                .animation(SpringMotion.insertion),
-            removal: .opacity.animation(SpringMotion.removal)
-        )
     }
 }
 

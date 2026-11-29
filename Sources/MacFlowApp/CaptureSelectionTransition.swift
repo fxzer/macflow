@@ -120,7 +120,7 @@ final class CaptureSelectionCardTransition {
         interrupt()
         if view.isHidden { view.alphaValue = 0 }
         view.isHidden = false
-        animate(view, alpha: 1, duration: 0.16)
+        animate(view, alpha: 1, duration: SpringMotion.Kind.insertion.duration)
     }
 
     func hide(_ view: NSView, animated: Bool = true) {
@@ -138,7 +138,7 @@ final class CaptureSelectionCardTransition {
         animate(
             view,
             alpha: 0,
-            duration: animated ? 0.14 : 0,
+            duration: animated ? SpringMotion.Kind.removal.duration : 0,
             hideOnCompletion: true
         )
     }

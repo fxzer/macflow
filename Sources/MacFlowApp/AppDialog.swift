@@ -361,10 +361,14 @@ enum AppDialogPresenter {
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         panel.contentView?.displayIfNeeded()
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = reducesMotion ? 0.1 : 0.2
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().alphaValue = 1
+        if reducesMotion {
+            panel.alphaValue = 1
+        } else {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = SpringMotion.Kind.insertion.duration
+                context.timingFunction = SpringMotion.timingFunction
+                panel.animator().alphaValue = 1
+            }
         }
         NSApp.runModal(for: panel)
         panel.onCancel = nil
@@ -377,8 +381,8 @@ enum AppDialogPresenter {
         } else {
             panel.ignoresMouseEvents = true
             NSAnimationContext.runAnimationGroup({ context in
-                context.duration = 0.14
-                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                context.duration = SpringMotion.Kind.removal.duration
+                context.timingFunction = SpringMotion.timingFunction
                 panel.animator().alphaValue = 0
             }, completionHandler: {
                 MainActor.assumeIsolated {

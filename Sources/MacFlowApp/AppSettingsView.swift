@@ -167,7 +167,7 @@ struct AppSettingsView: View {
                 .strokeBorder(SettingsTheme.navTrackBorder, lineWidth: 0.5)
                 .allowsHitTesting(false)
         }
-        .animation(SpringMotion.crossfade, value: hoveredSection)
+        .animation(SpringMotion.hover, value: hoveredSection)
         .animation(SpringMotion.layout, value: navigation.selectedSection)
     }
 

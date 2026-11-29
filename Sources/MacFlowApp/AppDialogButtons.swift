@@ -17,7 +17,7 @@ struct AppDialogHeaderButton: View {
         }
         .buttonStyle(RecorderPlainPressButtonStyle(cornerRadius: 13))
         .onHover { hovered = $0 }
-        .animation(SpringMotion.reducesMotion ? nil : SpringMotion.crossfade, value: hovered)
+        .animation(SpringMotion.hover, value: hovered)
         .accessibilityLabel(appLocalized(label))
         .accessibilityIdentifier(identifier)
         .help(appLocalized(label))
@@ -41,10 +41,10 @@ struct AppDialogButtonStyle: ButtonStyle {
             .contentShape(Capsule())
             .appKeyboardFocus(in: Capsule(),
                               color: role == .primary ? EditorTheme.onAccent.opacity(0.65) : EditorTheme.chrome(0.40))
-            .scaleEffect(configuration.isPressed && isEnabled && !SpringMotion.reducesMotion ? 0.97 : 1)
+            .scaleEffect(EditorControlFeedback.scale(pressed: configuration.isPressed, enabled: isEnabled, kind: .standard))
             .opacity(isEnabled ? 1 : 0.38)
             .onHover { hovered = $0 }
-            .animation(SpringMotion.reducesMotion ? nil : SpringMotion.crossfade, value: hovered)
+            .animation(SpringMotion.hover, value: hovered)
             .animation(SpringMotion.quick, value: configuration.isPressed)
     }
 

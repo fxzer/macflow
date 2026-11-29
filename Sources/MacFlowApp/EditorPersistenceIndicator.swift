@@ -101,7 +101,7 @@ private struct EditorSaveProgressDot: View {
             .opacity(reduceMotion || SpringMotion.reducesMotion ? 1 : breathing ? 1 : 0.45)
             .onAppear {
                 guard !reduceMotion, !SpringMotion.reducesMotion else { breathing = true; return }
-                withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { breathing = true }
+                withAnimation(.easeInOut(duration: SpringMotion.indicatorBreathDuration).repeatForever(autoreverses: true)) { breathing = true }
             }
     }
 }

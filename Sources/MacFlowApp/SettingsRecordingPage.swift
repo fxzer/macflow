@@ -231,11 +231,11 @@ private struct SettingsInputChip: View {
             }
             .contentShape(Capsule(style: .continuous))
         }
-        .buttonStyle(SettingsPressStyle(scale: 0.95))
+        .buttonStyle(SettingsPressStyle(scale: EditorControlFeedback.pressedScale))
         .appButtonKeyboardFocus(in: Capsule(style: .continuous))
         .onHover { hovered = $0 }
         .animation(SpringMotion.layout, value: isOn)
-        .animation(SpringMotion.crossfade, value: hovered)
+        .animation(SpringMotion.hover, value: hovered)
         .accessibilityLabel(appLocalized(accessibilityLabel))
         .accessibilityValue(appLocalized(isOn ? "开关状态 · 开启" : "开关状态 · 关闭"))
     }

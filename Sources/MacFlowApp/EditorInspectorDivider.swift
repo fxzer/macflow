@@ -16,6 +16,7 @@ struct EditorInspectorDivider: View {
             .contentShape(Rectangle())
             .editorCursor(.resizeLeftRight)
             .onHover { hovered = $0 }
+            .animation(SpringMotion.hover, value: hovered)
             .onTapGesture(count: 2, perform: onReset)
             .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
                 .updating($isDragging) { _, dragging, _ in dragging = true }

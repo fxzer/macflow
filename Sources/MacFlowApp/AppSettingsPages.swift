@@ -282,7 +282,7 @@ private struct SettingsFolderRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(SettingsPressStyle(scale: 0.99))
+            .buttonStyle(SettingsPressStyle(scale: EditorControlFeedback.cardPressedScale))
             .appButtonKeyboardFocus(in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .help(appLocalized("在访达中显示"))
             .accessibilityLabel(String(format: appLocalized("在访达中显示%@"), appLocalized(title)))

@@ -176,11 +176,11 @@ struct RecorderPillButtonStyle: ButtonStyle {
                 .background(fill(hovered: hovered && isEnabled, pressed: pressed), in: Capsule())
                 .contentShape(Capsule())
                 .appKeyboardFocus(in: Capsule(), color: (kind == .primary ? RecorderStyle.onPrimary : RecorderStyle.chrome).opacity(0.7))
-                .scaleEffect(pressed && !SpringMotion.reducesMotion ? 0.96 : 1)
+                .scaleEffect(EditorControlFeedback.scale(pressed: pressed, enabled: isEnabled, kind: .standard))
                 .opacity(isEnabled ? 1 : 0.4)
                 .onHover { hovered = $0 }
                 .animation(SpringMotion.quick, value: pressed)
-                .animation(SpringMotion.crossfade, value: hovered)
+                .animation(SpringMotion.hover, value: hovered)
         }
 
         private var foreground: Color {
@@ -380,7 +380,7 @@ struct RecorderCirclePressStyle: ButtonStyle {
                 .modifier(RecorderPressFeedback(isPressed: configuration.isPressed, isEnabled: isEnabled,
                                                cornerRadius: 18))
                 .onHover { hovered = $0 }
-                .animation(reduceMotion ? nil : SpringMotion.crossfade, value: hovered)
+                .animation(reduceMotion ? nil : SpringMotion.hover, value: hovered)
         }
     }
 }

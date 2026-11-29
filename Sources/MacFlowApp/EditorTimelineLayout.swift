@@ -20,7 +20,7 @@ fileprivate struct EditorTimelineControlButtonStyle: ButtonStyle {
                     in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .scaleEffect(configuration.isPressed && isEnabled && !SpringMotion.reducesMotion ? 0.93 : 1.0)
+                .scaleEffect(EditorControlFeedback.scale(pressed: configuration.isPressed, enabled: isEnabled, kind: .compact))
                 .onHover { isHovered = $0 }
                 .animation(SpringMotion.hover, value: isHovered)
                 .animation(SpringMotion.quick, value: configuration.isPressed)

@@ -50,7 +50,7 @@ struct WallpaperVariantBadgeMenu: View {
                 .accessibilityHidden(true)
         )
         .onHover { isHovered = $0 }
-        .animation(SpringMotion.quick, value: isHovered)
+        .animation(SpringMotion.hover, value: isHovered)
         .help(appLocalized("切换壁纸版本"))
         .accessibilityLabel(String(
             format: appLocalized("%@ 版本，当前 %@"),
@@ -189,7 +189,7 @@ struct CustomWallpaperCardView: View {
                     }
                 }
                 .padding(5)
-                .animation(SpringMotion.quick, value: isHovered)
+                .animation(SpringMotion.hover, value: isHovered)
             }
             .onHover { isHovered = $0 }
             .contextMenu {

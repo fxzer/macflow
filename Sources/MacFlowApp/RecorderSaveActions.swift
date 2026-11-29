@@ -31,8 +31,8 @@ struct RecorderSaveActionRow: View {
             }
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, minHeight: 36)
-            .scaleEffect(pressed ? 0.98 : 1)
-            .animation(SpringMotion.crossfade, value: pressed)
+            .scaleEffect(EditorControlFeedback.scale(pressed: pressed, enabled: enabled, kind: .card))
+            .animation(SpringMotion.quick, value: pressed)
             .allowsHitTesting(false).accessibilityHidden(true)
             RecorderActionTrigger(action: action, accessibilityLabel: appLocalized(title), isEnabled: enabled,
                                   cornerRadius: 9, highlightOpacity: 0.05, onPressChange: { pressed = $0 })

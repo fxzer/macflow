@@ -101,7 +101,9 @@ private struct TimelineRecordingBookmarkShape: Shape {
 private struct TimelineRecordingBookmarkButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? 0.55 : 1)
+            .scaleEffect(EditorControlFeedback.scale(pressed: configuration.isPressed, kind: .compact))
+            .opacity(configuration.isPressed ? 0.65 : 1)
+            .animation(SpringMotion.quick, value: configuration.isPressed)
             .contentShape(Rectangle())
     }
 }

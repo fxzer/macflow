@@ -63,6 +63,7 @@ final class FirstUseTourController {
     private var startTask: Task<Void, Never>?
     private var isSuspended = false
     private var isDismissing = false
+    private var dismissGeneration: UInt64 = 0
     private var permissionFlow: PermissionTourFlow?
     private var permissionOpenSettings: ((PermissionTourFlow.Step) -> Void)?
     private var permissionContinue: (() -> Void)?
@@ -444,28 +445,52 @@ final class FirstUseTourController {
         isSuspended = false
         UserDefaults.standard.set(true, forKey: preferenceKey)
         let restoresKey = cardPanel?.isKeyWindow == true
-        dismissPanels()
+        dismissPanels(animated: true)
         if restoresKey, NSApp.isActive, owner?.isVisible == true { owner?.makeKeyAndOrderFront(nil) }
     }
 
-    private func dismissPanels() {
+    private func dismissPanels(animated: Bool = false) {
         guard !isDismissing else { return }
         isDismissing = true
         defer { isDismissing = false }
+        dismissGeneration &+= 1
+        let generation = dismissGeneration
         startTask?.cancel(); startTask = nil
         permissionReturnTask?.cancel(); permissionReturnTask = nil
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
-        let panels: [NSPanel?] = [cardPanel, shadePanel]
-        for case let panel? in panels {
-            panel.parent?.removeChildWindow(panel)
-            panel.orderOut(nil)
-            panel.contentView = nil
-            panel.close()
-        }
+        let panels: [NSPanel] = [cardPanel, shadePanel].compactMap { $0 }
         cardPanel = nil; shadePanel = nil
         lastCardIndex = -1; lastTarget = .null
         isHandedOffFromIntro = false
+        for panel in panels {
+            panel.parent?.removeChildWindow(panel)
+            panel.ignoresMouseEvents = true
+        }
+        if animated && !SpringMotion.reducesMotion && !panels.isEmpty {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = SpringMotion.Kind.removal.duration
+                context.timingFunction = SpringMotion.timingFunction
+                for panel in panels {
+                    panel.animator().alphaValue = 0
+                }
+            } completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.dismissGeneration == generation else { return }
+                    for panel in panels {
+                        panel.orderOut(nil)
+                        panel.contentView = nil
+                        panel.close()
+                    }
+                }
+            }
+        } else {
+            for panel in panels {
+                panel.orderOut(nil)
+                panel.contentView = nil
+                panel.close()
+            }
+        }
     }
 
     static func cardFrame(target: CGRect, size: CGSize, visible: CGRect, side: FirstUseTourStep.Side) -> CGRect {

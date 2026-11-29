@@ -422,7 +422,7 @@ private struct DeviceSelectionRow: View {
         .appButtonKeyboardFocus(in: RoundedRectangle(cornerRadius: 14))
         .focusEffectDisabled()
         .onHover { hovering = $0 }
-        .animation(SpringMotion.crossfade, value: hovering)
+        .animation(SpringMotion.hover, value: hovering)
         .animation(SpringMotion.quick, value: selected)
     }
 }

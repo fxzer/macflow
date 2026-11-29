@@ -19,6 +19,7 @@ final class RecordingCompletionWindowController {
     private var entranceSurface: RecordingCompletionSurfaceView?
     private var sessionID: UUID?
     private var entranceID: UUID?
+    private var dismissalID: UUID?
     private let pageTransition = RecordingCompletionTransition()
     private var decision: AppDialog?
     private var decisionHost: RecordingDecisionHostingView?
@@ -166,6 +167,44 @@ final class RecordingCompletionWindowController {
 
     var hasPendingDecision: Bool { decision != nil }
 
+    func dismiss(animated: Bool = true) {
+        guard let panel else { return }
+        let reducesMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        guard animated, !reducesMotion, panel.isVisible, let layer = entranceSurface?.layer else {
+            close()
+            return
+        }
+        guard dismissalID == nil else { return }
+        let id = UUID()
+        dismissalID = id
+        entranceID = nil
+        panel.ignoresMouseEvents = true
+        let travel = panel.frame.width + 28
+        let slide = CABasicAnimation(keyPath: "transform.translation.x")
+        slide.fromValue = 0
+        slide.toValue = travel
+        slide.duration = SpringMotion.Kind.quick.duration
+        slide.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = layer.presentation()?.opacity ?? layer.opacity
+        fade.toValue = 0
+        fade.duration = SpringMotion.Kind.removal.duration
+        fade.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak self, weak panel] in
+            Task { @MainActor in
+                guard let self, let panel, self.panel === panel, self.dismissalID == id else { return }
+                self.close()
+            }
+        }
+        layer.transform = CATransform3DMakeTranslation(travel, 0, 0)
+        layer.opacity = 0
+        layer.add(slide, forKey: "recording-completion-exit-slide")
+        layer.add(fade, forKey: "recording-completion-exit-fade")
+        CATransaction.commit()
+    }
+
     func close() {
         pageTransition.stop()
         decisionReply = nil
@@ -174,6 +213,7 @@ final class RecordingCompletionWindowController {
         panel?.completionController = nil
         panel?.onDecisionReturn = nil
         entranceID = nil
+        dismissalID = nil
         entranceSurface?.layer?.removeAllAnimations()
         panel?.onCloseRequest = nil
         panel?.orderOut(nil)

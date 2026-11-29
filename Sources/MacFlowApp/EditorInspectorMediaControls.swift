@@ -461,7 +461,7 @@ extension EditorInspectorView {
                     .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .scaleEffect(savedLayoutPresetMenuHovered ? 1.01 : 1)
                     .onHover { hovering in
-                        withAnimation(SpringMotion.quick) {
+                        withAnimation(SpringMotion.hover) {
                             savedLayoutPresetMenuHovered = hovering
                         }
                     }

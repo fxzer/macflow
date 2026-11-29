@@ -194,7 +194,7 @@ struct ProjectHistoryCardView: View {
                 y: isHovered ? 3 : 1
             )
             .scaleEffect(isHovered && !isRenaming && !SpringMotion.reducesMotion ? 1.015 : 1)
-            .animation(SpringMotion.crossfade, value: isHovered)
+            .animation(SpringMotion.hover, value: isHovered)
             .animation(SpringMotion.crossfade, value: previewImage != nil)
 
             VStack(alignment: .leading, spacing: 1) {

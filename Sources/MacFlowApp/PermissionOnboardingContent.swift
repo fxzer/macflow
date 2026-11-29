@@ -238,11 +238,11 @@ private struct PermissionActionButtonStyle: ButtonStyle {
                                   lineWidth: focused ? 1.5 : 0.75)
             }
             .shadow(color: .black.opacity(configuration.isPressed ? 0 : 0.2), radius: 3, y: 1)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+            .scaleEffect(EditorControlFeedback.scale(pressed: configuration.isPressed, kind: .card, reduceMotion: reduceMotion))
             .contentShape(RoundedRectangle(cornerRadius: 10))
             .onHover { hovered = $0 }
-            .animation(reduceMotion ? nil : SpringMotion.crossfade, value: hovered)
-            .animation(reduceMotion ? nil : SpringMotion.crossfade, value: configuration.isPressed)
+            .animation(reduceMotion ? nil : SpringMotion.hover, value: hovered)
+            .animation(reduceMotion ? nil : SpringMotion.quick, value: configuration.isPressed)
     }
 }
 
@@ -259,6 +259,7 @@ struct PermissionDragAssistantView: View {
                 .background(RecorderStyle.chrome.opacity(hovered ? 0.14 : 0.07), in: RoundedRectangle(cornerRadius: 15))
                 .shadow(color: RecorderStyle.lift, radius: 6, y: 3)
                 .onHover { hovered = $0 }
+                .animation(SpringMotion.hover, value: hovered)
             VStack(alignment: .leading, spacing: 7) {
                 Text("找不到 MacFlow？").font(.appUI(size: 15, weight: .semibold))
                     .foregroundStyle(RecorderStyle.ink)
