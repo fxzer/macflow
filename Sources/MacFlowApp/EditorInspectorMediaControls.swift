@@ -104,8 +104,8 @@ extension EditorInspectorView {
                         )
 
                         sliderRow(
-                            "不透明度",
-                            value: cursorBinding(\.clickOpacity, actionName: "调整点击不透明度"),
+                            "透明度",
+                            value: cursorBinding(\.clickOpacity, actionName: "调整点击透明度"),
                             range: 0.1...1.0,
                             format: .percent
                         )
@@ -149,9 +149,9 @@ extension EditorInspectorView {
 
                     if editorStore.previewProject.motion.cursor == .smooth {
                         EditorDisclosure(
-                            "高级平滑参数",
+                            "手感微调",
                             detail: String(
-                                format: appLocalized("质量 %@ · 刚度 %@ · 阻尼 %@"),
+                                format: appLocalized("惯性 %@ · 跟手 %@ · 缓冲 %@"),
                                 EditorSliderValueFormat.decimal1.text(for: editorStore.previewProject.motion.cursorSpringMass),
                                 EditorSliderValueFormat.points.text(for: editorStore.previewProject.motion.cursorSpringStiffness),
                                 EditorSliderValueFormat.points.text(for: editorStore.previewProject.motion.cursorSpringDamping)
@@ -159,24 +159,24 @@ extension EditorInspectorView {
                         ) {
                             VStack(spacing: 10) {
                                 sliderRow(
-                                    "光标质量",
-                                    value: motionBinding(\.cursorSpringMass, actionName: "调整光标弹簧质量"),
+                                    "鼠标惯性",
+                                    value: motionBinding(\.cursorSpringMass, actionName: "调整鼠标惯性"),
                                     range: 0.2...8,
                                     interactionScope: .motion,
                                     format: .decimal1,
                                     style: .slim
                                 )
                                 sliderRow(
-                                    "光标刚度",
-                                    value: motionBinding(\.cursorSpringStiffness, actionName: "调整光标弹簧刚度"),
+                                    "跟手速度",
+                                    value: motionBinding(\.cursorSpringStiffness, actionName: "调整跟手速度"),
                                     range: 40...1_200,
                                     interactionScope: .motion,
                                     format: .points,
                                     style: .slim
                                 )
                                 sliderRow(
-                                    "光标阻尼",
-                                    value: motionBinding(\.cursorSpringDamping, actionName: "调整光标弹簧阻尼"),
+                                    "停稳缓冲",
+                                    value: motionBinding(\.cursorSpringDamping, actionName: "调整停稳缓冲"),
                                     range: 4...220,
                                     interactionScope: .motion,
                                     format: .points,
@@ -255,7 +255,7 @@ extension EditorInspectorView {
                 Button {
                     addCameraMotionAtPlayhead()
                 } label: {
-                    EditorSymbolLabel("在播放头添加出现动画", systemImage: "plus.circle.fill")
+                    EditorSymbolLabel("在当前位置添加出现动画", systemImage: "plus.circle.fill")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.editorPrimary(minHeight: 32))
@@ -320,7 +320,7 @@ extension EditorInspectorView {
                 }
 
                 EditorDisclosure(
-                    "蒙版内取景",
+                    "头像框取景",
                     detail: "\(EditorSliderValueFormat.multiplier.text(for: editorStore.previewProject.camera.contentScale)) · \(Int((editorStore.previewProject.camera.contentPosition.x * 100).rounded())), \(Int((editorStore.previewProject.camera.contentPosition.y * 100).rounded()))"
                 ) {
                     VStack(alignment: .leading, spacing: 10) {
@@ -329,17 +329,17 @@ extension EditorInspectorView {
                             title: "取景位置",
                             point: cameraBinding(
                                 \.contentPosition,
-                                actionName: "调整蒙版内取景"
+                                actionName: "调整头像框取景"
                             ),
                             commandScope: .camera,
-                            actionName: "调整蒙版内取景",
+                            actionName: "调整头像框取景",
                             onError: onError
                         )
                         sliderRow(
-                            "蒙版内素材缩放",
+                            "画面缩放",
                             value: cameraBinding(
                                 \.contentScale,
-                                actionName: "调整蒙版内素材缩放"
+                                actionName: "调整头像框缩放"
                             ),
                             range: 1...3,
                             format: .multiplier
@@ -353,7 +353,7 @@ extension EditorInspectorView {
                                 performEditorCommand {
                                     try editorStore.replaceCamera(
                                         with: camera,
-                                        actionName: "重置蒙版内取景"
+                                        actionName: "重置头像框取景"
                                     )
                                 }
                             }
@@ -383,7 +383,7 @@ extension EditorInspectorView {
     }
 
     var cameraLayoutAnimationSection: some View {
-        EditorInspectorSection("播放头布局动画") {
+        EditorInspectorSection("当前位置布局动画") {
             HStack(spacing: 8) {
                 cameraLayoutPresetButton("当前", icon: "viewfinder") {
                     addCameraMotionAtPlayhead()
@@ -472,7 +472,7 @@ extension EditorInspectorView {
             .appDialog(isPresented: $isNamingLayoutPreset) {
                 AppDialog(
                     title: "保存布局预设",
-                    message: "记录摄像头与画面的构图，之后可在播放头位置复用。同名预设会被替换。",
+                    message: "记录摄像头与画面的构图，之后可在当前位置复用。同名预设会被替换。",
                     symbol: "rectangle.3.group", input: layoutPresetName,
                     actions: [
                         .init(id: "cancel", title: "取消", role: .cancel),
@@ -560,7 +560,7 @@ extension EditorInspectorView {
             }
 
             if cameraAnchorSourceTime == nil {
-                EditorSymbolLabel("当前播放头无法映射到源素材", systemImage: "exclamationmark.triangle")
+                EditorSymbolLabel("当前位置无法映射到源素材", systemImage: "exclamationmark.triangle")
                     .font(.appUI(size: 10))
                     .foregroundStyle(.secondary)
             } else if hasCameraAnchorAtPlayhead {
@@ -570,7 +570,7 @@ extension EditorInspectorView {
                     onAdvance: { adjustCameraAnchor(by: 0.010) }
                 )
 
-                Button("删除播放头同步点", role: .destructive) {
+                Button("删除当前位置同步点", role: .destructive) {
                     removeCameraAnchorAtPlayhead()
                 }
                 .buttonStyle(.editorDestructive)
@@ -579,7 +579,7 @@ extension EditorInspectorView {
                 Button {
                     adjustCameraAnchor(by: 0)
                 } label: {
-                    EditorSymbolLabel("在播放头固定同步点", systemImage: "mappin.and.ellipse")
+                    EditorSymbolLabel("在当前位置固定同步点", systemImage: "mappin.and.ellipse")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.editorQuiet)
@@ -751,7 +751,11 @@ extension EditorInspectorView {
         VStack(alignment: .leading, spacing: usesCompactSelectedAudioLayout ? 8 : 14) {
             if let segmentID = selectedPrimarySegmentForAudio {
                 selectedAudioContext(segmentID)
-                EditorInspectorSection("片段声音", showsTitle: !usesCompactSelectedAudioLayout) {
+                EditorInspectorSection(
+                    "片段声音",
+                    showsTitle: !usesCompactSelectedAudioLayout,
+                    headerAccessory: segmentAudioResetAccessory(segmentID)
+                ) {
                     HStack(alignment: .top, spacing: 10) {
                     if sourceHasAudio {
                         audioVolumeRow(
@@ -789,7 +793,7 @@ extension EditorInspectorView {
                     }
                 }
             } else if sourceHasAudio || microphoneHasAudio {
-                EditorInspectorSection("调音台") {
+                EditorInspectorSection("调音台", headerAccessory: audioResetAccessory) {
                     HStack(alignment: .top, spacing: 10) {
                     if sourceHasAudio {
                         audioVolumeRow(
@@ -842,6 +846,55 @@ extension EditorInspectorView {
         icon: AppLineIcon.Kind
     ) -> some View {
         EditorMixerGhostStrip(title: title, icon: icon)
+    }
+
+    private var audioResetAccessory: AnyView {
+        let defaults = AudioStyle()
+        let audio = editorStore.previewProject.audio
+        let systemMatches = !sourceHasAudio || (
+            abs(audio.systemVolume - defaults.systemVolume) < 0.0001
+                && audio.isSystemMuted == defaults.isSystemMuted
+        )
+        let microphoneMatches = !microphoneHasAudio || (
+            abs(audio.microphoneVolume - defaults.microphoneVolume) < 0.0001
+                && audio.isMicrophoneMuted == defaults.isMicrophoneMuted
+        )
+        return AnyView(
+            EditorInspectorResetButton(
+                isDisabled: systemMatches && microphoneMatches,
+                action: {
+                    var resetAudio = editorStore.project.audio
+                    if sourceHasAudio {
+                        resetAudio.systemVolume = defaults.systemVolume
+                        resetAudio.isSystemMuted = defaults.isSystemMuted
+                    }
+                    if microphoneHasAudio {
+                        resetAudio.microphoneVolume = defaults.microphoneVolume
+                        resetAudio.isMicrophoneMuted = defaults.isMicrophoneMuted
+                    }
+                    performEditorCommand {
+                        try editorStore.replaceAudio(with: resetAudio, actionName: "还原调音台")
+                    }
+                }
+            )
+        )
+    }
+
+    private func segmentAudioResetAccessory(_ segmentID: UUID) -> AnyView {
+        let overrides = editorStore.previewProject.timeline.primarySegmentAudioOverrides[segmentID]
+        let isDefault = overrides?.isEmpty ?? true
+        return AnyView(
+            EditorInspectorResetButton(
+                isDisabled: isDefault,
+                action: {
+                    var timeline = editorStore.project.timeline
+                    timeline.primarySegmentAudioOverrides.removeValue(forKey: segmentID)
+                    performEditorCommand {
+                        try editorStore.replaceTimeline(with: timeline, actionName: "恢复片段继承声音")
+                    }
+                }
+            )
+        )
     }
 
     /// The channel glyph on its own tile: a drawn line icon, a diagonal
@@ -1134,7 +1187,7 @@ struct CursorClickEffectStylePicker: View {
                         hoveredStyle = isHovering ? style : (hoveredStyle == style ? nil : hoveredStyle)
                     }
                     .help(appLocalized(style.displayName))
-                    .accessibilityLabel("\(appLocalized("点击动画"))：\(appLocalized(style.displayName))")
+                    .accessibilityLabel(String(format: appLocalized("点击动画：%@"), appLocalized(style.displayName)))
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }

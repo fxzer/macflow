@@ -415,7 +415,7 @@ struct EditorMixerStrip: View {
     }
 
     private func scale(level: Double) -> some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 4) {
             ForEach((0..<segments).reversed(), id: \.self) { index in
                 let lit = Double(index + 1) / Double(segments) <= level + 0.0001
                 RoundedRectangle(cornerRadius: 1.5, style: .continuous)
@@ -428,15 +428,16 @@ struct EditorMixerStrip: View {
 
     private func fader(level: Double, muted: Bool) -> some View {
         let travel = faderHeight - capHeight
+        let trackInset: CGFloat = 7
         return ZStack(alignment: .bottom) {
             Capsule(style: .continuous)
                 .fill(EditorTheme.chrome(0.10))
-                .frame(width: 5, height: faderHeight - 12)
+                .frame(width: 5, height: faderHeight - trackInset * 2)
                 .frame(maxHeight: .infinity)
             Capsule(style: .continuous)
                 .fill((palette?.fill ?? EditorTheme.primaryText).opacity(muted ? 0.25 : 1))
-                .frame(width: 5, height: max(level * travel + capHeight / 2 - 6, 0))
-                .padding(.bottom, 6)
+                .frame(width: 5, height: max(level * travel + capHeight / 2 - trackInset, 0))
+                .padding(.bottom, trackInset)
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(EditorChoiceStyle.thumb)
                 .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(EditorTheme.chrome(0.08), lineWidth: 0.5) }
