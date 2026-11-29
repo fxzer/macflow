@@ -19,12 +19,12 @@ enum CaptureSelectionStyle {
     static let borderShadowNSColor = NSColor(calibratedWhite: 0, alpha: 0.28)
     static let borderShadowRadius: CGFloat = 3
     static let hintBottomPadding: CGFloat = 72
-    static let hintCapsuleHeight: CGFloat = 46
-    static let hintCapsuleCornerRadius: CGFloat = 23
-    static let hintActionHeight: CGFloat = 32
-    static let hintActionCornerRadius: CGFloat = 16
-    static let hintCapsuleInset: CGFloat = 7
-    static let hintActionSpacing: CGFloat = 6
+    static let hintCapsuleHeight: CGFloat = 42
+    static let hintCapsuleCornerRadius: CGFloat = 21
+    static let hintActionHeight: CGFloat = 26
+    static let hintActionCornerRadius: CGFloat = 13
+    static let hintCapsuleInset: CGFloat = 8
+    static let hintActionSpacing: CGFloat = 5
 
     /// 录制角标画在选区外侧，既不吃掉 1px 画面边缘，也能在贴近屏幕边缘时夹紧保留可见 L 角。
     static func recordingOuterFrame(
@@ -238,32 +238,35 @@ struct CaptureSpotlightHintCapsule: View {
                 }
             }
             if let onCancel {
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     Text(appLocalized("取消"))
-                        .font(.appUI(size: 12.5, weight: .semibold))
+                        .font(.appUI(size: 12, weight: .medium))
                         .foregroundStyle(RecorderStyle.ink)
-                    RecorderKeyHint(key: "ESC")
+                    Text("ESC")
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .foregroundStyle(RecorderStyle.ink.opacity(0.55))
+                        .accessibilityHidden(true)
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 10)
                 .frame(height: CaptureSelectionStyle.hintActionHeight)
                 .background(
-                    RecorderStyle.chrome.opacity(0.08),
+                    RecorderStyle.chrome.opacity(0.065),
                     in: Capsule()
                 )
                 .overlay {
                     CaptureSpotlightCancelTarget(onCancel: onCancel)
                 }
             } else {
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     Text(appLocalized("取消"))
-                        .font(.appUI(size: 12.5, weight: .semibold))
+                        .font(.appUI(size: 12, weight: .medium))
                         .foregroundStyle(RecorderStyle.muted)
                     RecorderKeyHint(key: "ESC")
                 }
             }
         }
-        .padding(.leading, 16)
-        .padding(.trailing, onCancel == nil ? 16 : CaptureSelectionStyle.hintCapsuleInset)
+        .padding(.leading, 15)
+        .padding(.trailing, onCancel == nil ? 15 : CaptureSelectionStyle.hintCapsuleInset)
         .frame(height: CaptureSelectionStyle.hintCapsuleHeight)
         .foregroundStyle(RecorderStyle.ink)
         .fixedSize()

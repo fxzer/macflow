@@ -48,14 +48,14 @@ final class EscapeHintContentView: NSView {
     func preferredWidth(for scale: CGFloat) -> CGFloat {
         let line = makeTitleLine(for: scale)
         let titleWidth = metrics(for: line).width
-        return ceil(16 * scale + glyphSize * scale + 7 * scale + titleWidth + 12 * scale)
+        return ceil(15 * scale + glyphSize * scale + 7 * scale + titleWidth + 11 * scale)
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let scale = interfaceScale
         let iconDimension = glyphSize * scale
-        let leadingPad = 16 * scale
+        let leadingPad = 15 * scale
         let glyphRect = CGRect(
             x: leadingPad,
             y: floor((bounds.height - iconDimension) / 2),
@@ -167,14 +167,14 @@ final class AreaHintPillButton: CaptureSelectionNativeButton {
         }
         let titleWidth = ceil((titleLabel.cell?.cellSize ?? titleLabel.intrinsicContentSize).width)
         let keyWidth = ceil((keyLabel.cell?.cellSize ?? keyLabel.intrinsicContentSize).width)
-        return ceil(12 * scale) + titleWidth + ceil(5 * scale) + keyWidth + ceil(12 * scale)
+        return ceil(10 * scale) + titleWidth + ceil(4 * scale) + keyWidth + ceil(10 * scale)
     }
 
     private func applyFonts(scale: CGFloat) {
-        titleLabel.font = .systemFont(ofSize: 12.5 * scale, weight: .semibold)
-        let baseFont = NSFont.systemFont(ofSize: 10.5 * scale, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: 12 * scale, weight: .medium)
+        let baseFont = NSFont.systemFont(ofSize: 10 * scale, weight: .semibold)
         let roundedDescriptor = baseFont.fontDescriptor.withDesign(.rounded) ?? baseFont.fontDescriptor
-        keyLabel.font = NSFont(descriptor: roundedDescriptor, size: 10.5 * scale) ?? baseFont
+        keyLabel.font = NSFont(descriptor: roundedDescriptor, size: 10 * scale) ?? baseFont
     }
 
     override func captureInteractionDidChange(hovering: Bool, pressed: Bool) {
@@ -190,11 +190,9 @@ final class AreaHintPillButton: CaptureSelectionNativeButton {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let ink = NSColor(cgColor: captureSelectionInkNSColor.cgColor) ?? .white
             titleLabel.textColor = ink
-            keyLabel.textColor = ink.withAlphaComponent(0.58)
-            layer?.backgroundColor = (pressed
-                ? RecorderStyle.chromeNSColor.withAlphaComponent(0.18)
-                : hovering ? RecorderStyle.chromeNSColor.withAlphaComponent(0.12)
-                : RecorderStyle.selectionNSColor).cgColor
+            keyLabel.textColor = ink.withAlphaComponent(0.55)
+            layer?.backgroundColor = RecorderStyle.chromeNSColor
+                .withAlphaComponent(pressed ? 0.17 : hovering ? 0.11 : 0.065).cgColor
         }
     }
 
@@ -213,7 +211,7 @@ final class AreaHintPillButton: CaptureSelectionNativeButton {
         let keyWidth = ceil(keySize.width)
         let titleHeight = min(bounds.height, ceil(titleSize.height))
         let keyHeight = min(bounds.height, ceil(keySize.height))
-        let gap = 5 * layoutScale
+        let gap = 4 * layoutScale
         let startX = floor((bounds.width - titleWidth - gap - keyWidth) / 2)
         titleLabel.frame = CGRect(
             x: startX,
