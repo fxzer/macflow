@@ -1,39 +1,9 @@
 import AppKit
 import CoreText
 
-private enum AreaHintTextRenderer {
-    static func makeLine(_ string: String, font: NSFont, color: NSColor) -> CTLine {
-        CTLineCreateWithAttributedString(NSAttributedString(
-            string: string,
-            attributes: [
-                .font: font,
-                .foregroundColor: color,
-            ]
-        ))
-    }
-
-    static func metrics(_ line: CTLine) -> (width: CGFloat, ascent: CGFloat, descent: CGFloat) {
-        var ascent: CGFloat = 0
-        var descent: CGFloat = 0
-        var leading: CGFloat = 0
-        let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
-        return (width, ascent, descent)
-    }
-
-    static func draw(_ line: CTLine, centeredIn rect: CGRect, context: CGContext) {
-        let info = metrics(line)
-        context.saveGState()
-        context.textMatrix = .identity
-        context.textPosition = CGPoint(
-            x: floor(rect.midX - info.width / 2),
-            y: floor(rect.midY - (info.ascent + info.descent) / 2 + info.descent)
-        )
-        CTLineDraw(line, context)
-        context.restoreGState()
-    }
-}
-
+/// 区域选择底部胶囊左侧的信息提示视图（与显示器/窗口胶囊共享图形比例与字体规范）。
 final class EscapeHintContentView: NSView {
+    private let glyphSize: CGFloat = 15
     var showsStartShortcut = false {
         didSet { if showsStartShortcut != oldValue { refreshLanguage() } }
     }
@@ -57,112 +27,175 @@ final class EscapeHintContentView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    private func lines(for scale: CGFloat) -> (title: CTLine, dot: CTLine) {
-        (
-            AreaHintTextRenderer.makeLine(
-                appLocalized(showsStartShortcut ? "回车录制" : "拖动选择"),
-                font: .systemFont(ofSize: 12.5 * scale, weight: .semibold),
-                color: captureSelectionInkNSColor
-            ),
-            AreaHintTextRenderer.makeLine(
-                "·",
-                font: .systemFont(ofSize: 12.5 * scale, weight: .medium),
-                color: captureSelectionInkNSColor.withAlphaComponent(0.32)
-            )
-        )
+    private func makeTitleLine(for scale: CGFloat) -> CTLine {
+        CTLineCreateWithAttributedString(NSAttributedString(
+            string: appLocalized(showsStartShortcut ? "回车录制" : "拖动选择"),
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 13 * scale, weight: .semibold),
+                .foregroundColor: captureSelectionInkNSColor,
+            ]
+        ))
+    }
+
+    private func metrics(for line: CTLine) -> (width: CGFloat, ascent: CGFloat, descent: CGFloat) {
+        var ascent: CGFloat = 0
+        var descent: CGFloat = 0
+        var leading: CGFloat = 0
+        let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+        return (width, ascent, descent)
     }
 
     func preferredWidth(for scale: CGFloat) -> CGFloat {
-        let content = lines(for: scale)
-        let titleWidth = AreaHintTextRenderer.metrics(content.title).width
-        let dotWidth = AreaHintTextRenderer.metrics(content.dot).width
-        return ceil(16 * scale + titleWidth + 6 * scale + dotWidth + 2 * scale)
+        let line = makeTitleLine(for: scale)
+        let titleWidth = metrics(for: line).width
+        return ceil(16 * scale + glyphSize * scale + 7 * scale + titleWidth + 12 * scale)
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let content = lines(for: interfaceScale)
-        let titleWidth = AreaHintTextRenderer.metrics(content.title).width
-        let dotWidth = AreaHintTextRenderer.metrics(content.dot).width
-        let leadingPad = 16 * interfaceScale
-        let gap = 6 * interfaceScale
-        AreaHintTextRenderer.draw(
-            content.title,
-            centeredIn: CGRect(x: leadingPad, y: 0, width: titleWidth, height: bounds.height),
-            context: context
+        let scale = interfaceScale
+        let iconDimension = glyphSize * scale
+        let leadingPad = 16 * scale
+        let glyphRect = CGRect(
+            x: leadingPad,
+            y: floor((bounds.height - iconDimension) / 2),
+            width: iconDimension,
+            height: iconDimension
         )
-        AreaHintTextRenderer.draw(
-            content.dot,
-            centeredIn: CGRect(x: leadingPad + titleWidth + gap, y: 0, width: dotWidth, height: bounds.height),
-            context: context
+        drawAreaGlyph(in: glyphRect, context: context, scale: scale)
+
+        let line = makeTitleLine(for: scale)
+        let info = metrics(for: line)
+        context.saveGState()
+        context.textMatrix = .identity
+        context.textPosition = CGPoint(
+            x: leadingPad + iconDimension + 7 * scale,
+            y: floor(bounds.midY - (info.ascent + info.descent) / 2 + info.descent)
         )
+        CTLineDraw(line, context)
+        context.restoreGState()
+    }
+
+    private func drawAreaGlyph(in rect: CGRect, context: CGContext, scale: CGFloat) {
+        let u = rect.width / 18
+        let insetRect = rect.insetBy(dx: 2 * u, dy: 2 * u)
+        let arm = 4.4 * u
+        let cornerRadius = 2.4 * u
+        let path = CGMutablePath()
+        let corners: [(CGPoint, CGFloat, CGFloat)] = [
+            (CGPoint(x: insetRect.minX, y: insetRect.minY), 1, 1),
+            (CGPoint(x: insetRect.maxX, y: insetRect.minY), -1, 1),
+            (CGPoint(x: insetRect.maxX, y: insetRect.maxY), -1, -1),
+            (CGPoint(x: insetRect.minX, y: insetRect.maxY), 1, -1),
+        ]
+        for (corner, dx, dy) in corners {
+            let start = CGPoint(x: corner.x, y: corner.y + arm * dy)
+            let end = CGPoint(x: corner.x + arm * dx, y: corner.y)
+            path.move(to: start)
+            path.addArc(tangent1End: corner, tangent2End: end, radius: cornerRadius)
+            path.addLine(to: end)
+        }
+        context.saveGState()
+        context.setStrokeColor(captureSelectionInkNSColor.cgColor)
+        context.setLineWidth(rect.width / 11)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        context.addPath(path)
+        context.strokePath()
+        context.restoreGState()
     }
 }
 
-final class AreaEscapeCancelButton: CaptureSelectionNativeButton {
-    private let keyLabel = MousePassthroughLabel("ESC")
+/// 底部提示胶囊共用的等高实体浅灰药丸按钮（如 `[ 恢复上次 R ]`、`[ 取消 ESC ]`）。
+final class AreaHintPillButton: CaptureSelectionNativeButton {
+    private let localizationKey: String
+    private let keyLegend: String
     private let titleLabel = MousePassthroughLabel("")
-    var interfaceScale: CGFloat = 1 {
-        didSet {
-            captureKeyboardFocusLineWidth = 1.5 * interfaceScale
-            applyFonts(scale: interfaceScale)
-            needsLayout = true
-        }
-    }
+    private let keyLabel = MousePassthroughLabel("")
+    private var layoutScale: CGFloat = 1
 
-    init(target: AnyObject?, action: Selector?) {
+    init(
+        titleKey: String,
+        keyLegend: String,
+        accessibilityID: String,
+        helpKey: String,
+        target: AnyObject?,
+        action: Selector?
+    ) {
+        localizationKey = titleKey
+        self.keyLegend = keyLegend
         super.init(frame: .zero)
         self.title = ""
         self.target = target
         self.action = action
         isBordered = false
         focusRingType = .none
+        wantsLayer = true
+        layer?.cornerCurve = .continuous
         captureKeyboardFocusColor = RecorderStyle.chromeNSColor.withAlphaComponent(0.65)
-        setAccessibilityIdentifier("capture.area.escape-cancel")
-        addSubview(keyLabel)
+        setAccessibilityIdentifier(accessibilityID)
+        setAccessibilityHelp(appLocalized(helpKey))
+
+        keyLabel.stringValue = keyLegend
         addSubview(titleLabel)
+        addSubview(keyLabel)
         applyFonts(scale: 1)
-        updateLabelColors()
         refreshLanguage()
+        updateAppearance(hovering: false, pressed: false)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func refreshLanguage() {
-        let cancelText = appLocalized("取消")
-        titleLabel.stringValue = cancelText
-        setAccessibilityLabel(cancelText)
-        setAccessibilityHelp(appLocalized("按 Esc 取消"))
+        let localizedTitle = appLocalized(localizationKey)
+        titleLabel.stringValue = localizedTitle
+        setAccessibilityLabel(localizedTitle)
+        updateAppearance(hovering: isPointerInside, pressed: isHighlighted)
         needsLayout = true
     }
 
+    func updateScale(_ scale: CGFloat) {
+        layoutScale = scale
+        captureKeyboardFocusLineWidth = 1.5 * scale
+        applyFonts(scale: scale)
+        needsLayout = true
+    }
+
+    func preferredWidth(for scale: CGFloat) -> CGFloat {
+        if layoutScale != scale {
+            applyFonts(scale: scale)
+        }
+        let titleWidth = ceil((titleLabel.cell?.cellSize ?? titleLabel.intrinsicContentSize).width)
+        let keyWidth = ceil((keyLabel.cell?.cellSize ?? keyLabel.intrinsicContentSize).width)
+        return ceil(12 * scale) + titleWidth + ceil(5 * scale) + keyWidth + ceil(12 * scale)
+    }
+
     private func applyFonts(scale: CGFloat) {
+        titleLabel.font = .systemFont(ofSize: 12.5 * scale, weight: .semibold)
         let baseFont = NSFont.systemFont(ofSize: 10.5 * scale, weight: .semibold)
         let roundedDescriptor = baseFont.fontDescriptor.withDesign(.rounded) ?? baseFont.fontDescriptor
         keyLabel.font = NSFont(descriptor: roundedDescriptor, size: 10.5 * scale) ?? baseFont
-        titleLabel.font = .systemFont(ofSize: 12 * scale, weight: .medium)
     }
 
-    private func updateLabelColors() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            let ink = NSColor(cgColor: captureSelectionInkNSColor.cgColor) ?? .white
-            keyLabel.textColor = ink.withAlphaComponent(0.62)
-            titleLabel.textColor = ink.withAlphaComponent(0.65)
-        }
+    override func captureInteractionDidChange(hovering: Bool, pressed: Bool) {
+        updateAppearance(hovering: hovering, pressed: pressed)
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        updateLabelColors()
+        updateAppearance(hovering: isPointerInside, pressed: isHighlighted)
     }
 
-    func preferredWidth(for scale: CGFloat) -> CGFloat {
-        if interfaceScale != scale {
-            applyFonts(scale: scale)
+    private func updateAppearance(hovering: Bool, pressed: Bool) {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let ink = NSColor(cgColor: captureSelectionInkNSColor.cgColor) ?? .white
+            titleLabel.textColor = ink
+            keyLabel.textColor = ink.withAlphaComponent(0.58)
+            layer?.backgroundColor = (pressed
+                ? RecorderStyle.chromeNSColor.withAlphaComponent(0.18)
+                : hovering ? RecorderStyle.chromeNSColor.withAlphaComponent(0.12)
+                : RecorderStyle.selectionNSColor).cgColor
         }
-        let keyWidth = ceil((keyLabel.cell?.cellSize ?? keyLabel.intrinsicContentSize).width)
-        let titleWidth = ceil((titleLabel.cell?.cellSize ?? titleLabel.intrinsicContentSize).width)
-        return keyWidth + ceil(4 * scale) + titleWidth + ceil(14 * scale)
     }
 
     override func layout() {
@@ -170,29 +203,29 @@ final class AreaEscapeCancelButton: CaptureSelectionNativeButton {
         layer?.cornerCurve = .continuous
         super.layout()
         guard bounds.width > 0, bounds.height > 0 else {
-            keyLabel.frame = .zero
             titleLabel.frame = .zero
+            keyLabel.frame = .zero
             return
         }
-        let keySize = keyLabel.cell?.cellSize ?? keyLabel.intrinsicContentSize
         let titleSize = titleLabel.cell?.cellSize ?? titleLabel.intrinsicContentSize
-        let keyWidth = ceil(keySize.width)
+        let keySize = keyLabel.cell?.cellSize ?? keyLabel.intrinsicContentSize
         let titleWidth = ceil(titleSize.width)
-        let keyHeight = min(bounds.height, ceil(keySize.height))
+        let keyWidth = ceil(keySize.width)
         let titleHeight = min(bounds.height, ceil(titleSize.height))
-        let gap = 4 * interfaceScale
-        let startX = floor((bounds.width - keyWidth - gap - titleWidth) / 2)
-        keyLabel.frame = CGRect(
-            x: startX,
-            y: floor(bounds.midY - keyHeight / 2),
-            width: keyWidth,
-            height: keyHeight
-        )
+        let keyHeight = min(bounds.height, ceil(keySize.height))
+        let gap = 5 * layoutScale
+        let startX = floor((bounds.width - titleWidth - gap - keyWidth) / 2)
         titleLabel.frame = CGRect(
-            x: startX + keyWidth + gap,
+            x: startX,
             y: floor(bounds.midY - titleHeight / 2),
             width: titleWidth,
             height: titleHeight
+        )
+        keyLabel.frame = CGRect(
+            x: startX + titleWidth + gap,
+            y: floor(bounds.midY - keyHeight / 2),
+            width: keyWidth,
+            height: keyHeight
         )
     }
 

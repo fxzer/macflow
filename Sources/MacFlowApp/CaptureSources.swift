@@ -19,6 +19,12 @@ enum CaptureSelectionStyle {
     static let borderShadowNSColor = NSColor(calibratedWhite: 0, alpha: 0.28)
     static let borderShadowRadius: CGFloat = 3
     static let hintBottomPadding: CGFloat = 72
+    static let hintCapsuleHeight: CGFloat = 46
+    static let hintCapsuleCornerRadius: CGFloat = 23
+    static let hintActionHeight: CGFloat = 32
+    static let hintActionCornerRadius: CGFloat = 16
+    static let hintCapsuleInset: CGFloat = 7
+    static let hintActionSpacing: CGFloat = 6
 
     /// 录制角标画在选区外侧，既不吃掉 1px 画面边缘，也能在贴近屏幕边缘时夹紧保留可见 L 角。
     static func recordingOuterFrame(
@@ -195,65 +201,73 @@ struct CaptureSpotlightHintCapsule: View {
     var onCancel: (() -> Void)? = nil
 
     var body: some View {
-        let cancelChip = HStack(spacing: 4) {
-            RecorderKeyHint(key: "ESC")
-            Text(appLocalized("取消"))
-                .font(.appUI(size: 12, weight: .medium))
-                .foregroundStyle(RecorderStyle.muted)
-        }
-        .padding(.horizontal, onCancel == nil ? 0 : 7)
-        .padding(.vertical, onCancel == nil ? 0 : 4)
-        .overlay {
-            if let onCancel {
-                CaptureSpotlightCancelTarget(onCancel: onCancel)
-            }
-        }
-
-        HStack(spacing: 10) {
-            HStack(spacing: 7) {
-                switch icon {
-                case let .mode(source):
-                    RecorderModeGlyph(mode: source, size: 15)
-                        .foregroundStyle(RecorderStyle.ink)
-                case let .appIcon(image):
-                    Image(nsImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 17, height: 17)
-                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        HStack(spacing: 12) {
+            HStack(spacing: 10) {
+                HStack(spacing: 7) {
+                    switch icon {
+                    case let .mode(source):
+                        RecorderModeGlyph(mode: source, size: 15)
+                            .foregroundStyle(RecorderStyle.ink)
+                    case let .appIcon(image):
+                        Image(nsImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 17, height: 17)
+                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    }
+                    Text(title)
+                        .font(.appUI(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: 260, alignment: .leading)
+                        .fixedSize(horizontal: true, vertical: false)
+                    if let detail, !detail.isEmpty {
+                        Text(verbatim: detail)
+                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(RecorderStyle.muted)
+                    }
                 }
-                Text(title)
-                    .font(.appUI(size: 13, weight: .semibold))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: 260, alignment: .leading)
-                    .fixedSize(horizontal: true, vertical: false)
-                if let detail, !detail.isEmpty {
-                    Text(verbatim: detail)
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                        .monospacedDigit()
+                if let actionText, !actionText.isEmpty {
+                    Rectangle()
+                        .fill(RecorderStyle.line)
+                        .frame(width: 1, height: 14)
+                    Text(appLocalized(actionText))
+                        .font(.appUI(size: 12.5, weight: .semibold))
                         .foregroundStyle(RecorderStyle.muted)
                 }
             }
-            Rectangle()
-                .fill(RecorderStyle.line)
-                .frame(width: 1, height: 14)
-            HStack(spacing: onCancel == nil ? 8 : 4) {
-                if let actionText, !actionText.isEmpty {
-                    Text(appLocalized(actionText))
-                        .font(.appUI(size: 12, weight: .semibold))
-                    Text("·")
-                        .foregroundStyle(RecorderStyle.faint)
+            if let onCancel {
+                HStack(spacing: 5) {
+                    Text(appLocalized("取消"))
+                        .font(.appUI(size: 12.5, weight: .semibold))
+                        .foregroundStyle(RecorderStyle.ink)
+                    RecorderKeyHint(key: "ESC")
                 }
-                cancelChip
+                .padding(.horizontal, 12)
+                .frame(height: CaptureSelectionStyle.hintActionHeight)
+                .background(
+                    RecorderStyle.chrome.opacity(0.08),
+                    in: Capsule()
+                )
+                .overlay {
+                    CaptureSpotlightCancelTarget(onCancel: onCancel)
+                }
+            } else {
+                HStack(spacing: 5) {
+                    Text(appLocalized("取消"))
+                        .font(.appUI(size: 12.5, weight: .semibold))
+                        .foregroundStyle(RecorderStyle.muted)
+                    RecorderKeyHint(key: "ESC")
+                }
             }
         }
-        .padding(.leading, 18)
-        .padding(.trailing, onCancel == nil ? 18 : 11)
-        .frame(height: 42)
+        .padding(.leading, 16)
+        .padding(.trailing, onCancel == nil ? 16 : CaptureSelectionStyle.hintCapsuleInset)
+        .frame(height: CaptureSelectionStyle.hintCapsuleHeight)
         .foregroundStyle(RecorderStyle.ink)
         .fixedSize()
-        .recorderSurface(radius: 21, castsShadow: true)
+        .recorderSurface(radius: CaptureSelectionStyle.hintCapsuleCornerRadius, castsShadow: true)
     }
 }
 
@@ -333,6 +347,8 @@ class CaptureSelectionNativeButton: NSButton {
             updateCaptureKeyboardFocusTracking()
         }
     }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()

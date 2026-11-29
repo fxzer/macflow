@@ -101,7 +101,7 @@ final class WindowSelectionOverlayView: NSView {
         }
         cancelButton.title = appLocalized("取消")
         cancelButton.contentTintColor = captureSelectionInkNSColor
-        cancelButton.layer?.backgroundColor = NSColor.clear.cgColor
+        cancelButton.layer?.backgroundColor = RecorderStyle.selectionNSColor.cgColor
         // Locking is shown by the frame and by the action lighting up.
         checkmark.isHidden = true
         separator.isHidden = true
@@ -143,6 +143,7 @@ final class WindowSelectionOverlayView: NSView {
             card.layer?.borderColor = RecorderStyle.chromeNSColor.withAlphaComponent(0.12).cgColor
             card.layer?.shadowOpacity = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.38 : 0.16
             separator.layer?.backgroundColor = captureSelectionInkNSColor.withAlphaComponent(0.08).cgColor
+            cancelButton.layer?.backgroundColor = RecorderStyle.selectionNSColor.cgColor
             updateStartAppearance()
             CATransaction.commit()
         }
@@ -395,7 +396,7 @@ private final class WindowSpotlightHintState: ObservableObject {
                 nextDetail = nil
             }
         } else {
-            nextTitle = appLocalized("移动鼠标选择窗口")
+            nextTitle = appLocalized("选择窗口")
             nextDetail = nil
         }
 

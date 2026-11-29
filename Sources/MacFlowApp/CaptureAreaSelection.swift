@@ -33,7 +33,7 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
         rememberedNormalizedRect = normalizedRectOnThisDisplay?.constrained()
         if let pixelSize, pixelSize.width >= 24, pixelSize.height >= 24 {
             rememberedPixelSize = pixelSize
-            restoreLastButton.updateTitle(appLocalized("恢复上次"))
+            restoreLastButton.refreshLanguage()
             let tooltip = rememberedAreaTooltip(for: pixelSize)
             restoreLastButton.toolTip = tooltip
             restoreLastButton.setAccessibilityHelp(tooltip)
@@ -202,22 +202,22 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
     private let presetSelection = AreaPresetSelectionView()
     let escapeHintCard = NSView()
     private let escapeHintContent = EscapeHintContentView()
-    private lazy var escapeCancelButton = AreaEscapeCancelButton(
+    private lazy var restoreLastButton = AreaHintPillButton(
+        titleKey: "恢复上次",
+        keyLegend: "R",
+        accessibilityID: "capture.area.restore-last",
+        helpKey: "点击或按 R 恢复上次录制区域",
+        target: self,
+        action: #selector(restoreLastSelectionClicked(_:))
+    )
+    private lazy var escapeCancelButton = AreaHintPillButton(
+        titleKey: "取消",
+        keyLegend: "ESC",
+        accessibilityID: "capture.area.escape-cancel",
+        helpKey: "按 Esc 取消",
         target: self,
         action: #selector(cancelSelection(_:))
     )
-    private let escapeHintDivider = NSView()
-    private lazy var restoreLastButton: AreaActionButton = {
-        let button = AreaActionButton(
-            title: "恢复上次",
-            primary: false,
-            target: self,
-            action: #selector(restoreLastSelectionClicked(_:))
-        )
-        button.setAccessibilityIdentifier("capture.area.restore-last")
-        button.setAccessibilityHelp(appLocalized("点击或按 R 恢复上次录制区域"))
-        return button
-    }()
     let sizeFeedbackCard = NSView()
     let sizeFeedbackLabel = NSTextField(labelWithString: "")
     var sizeFeedbackMessage: String?
@@ -375,7 +375,7 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
             sizeWell.layer?.borderColor = sizeFeedbackMessage == nil
                 ? nil : NSColor.systemRed.withAlphaComponent(0.75).cgColor
             sizeFeedbackLabel.textColor = NSColor(cgColor: captureSelectionInkNSColor.cgColor) ?? .white
-            for divider in controlDividers + [escapeHintDivider] {
+            for divider in controlDividers {
                 divider.layer?.backgroundColor = captureSelectionInkNSColor.withAlphaComponent(0.08).cgColor
             }
             let ink = NSColor(cgColor: captureSelectionInkNSColor.cgColor)!
@@ -498,9 +498,9 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
         cancelButton.setAccessibilityHelp(appLocalized("按 Esc 取消区域选择"))
         confirmButton.setAccessibilityHelp(appLocalized("按 Return 开始录制"))
         presetButtons.forEach { $0.refreshLanguage() }
-        [applySizeButton, cancelButton, confirmButton, restoreLastButton].forEach { $0.refreshLanguage() }
+        [applySizeButton, cancelButton, confirmButton].forEach { $0.refreshLanguage() }
         escapeHintContent.refreshLanguage()
-        escapeCancelButton.refreshLanguage()
+        [restoreLastButton, escapeCancelButton].forEach { $0.refreshLanguage() }
         if let rememberedPixelSize {
             let tooltip = rememberedAreaTooltip(for: rememberedPixelSize)
             restoreLastButton.toolTip = tooltip
@@ -516,14 +516,10 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
     }
 
     private func configureEscapeHint() {
-        escapeHintDivider.wantsLayer = true
-        escapeHintDivider.layer?.backgroundColor = captureSelectionInkNSColor.withAlphaComponent(0.12).cgColor
         escapeHintCard.addSubview(escapeHintContent)
-        escapeHintCard.addSubview(escapeCancelButton)
-        escapeHintCard.addSubview(escapeHintDivider)
         escapeHintCard.addSubview(restoreLastButton)
+        escapeHintCard.addSubview(escapeCancelButton)
         restoreLastButton.isHidden = true
-        escapeHintDivider.isHidden = true
     }
 
     @objc private func restoreLastSelectionClicked(_ sender: Any?) {
@@ -586,11 +582,11 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
         }
         if !escapeHintCard.isHidden, escapeHintCard.frame.contains(point) {
             let hintPoint = escapeHintCard.convert(point, from: self)
-            if !escapeCancelButton.isHidden, escapeCancelButton.frame.contains(hintPoint) {
-                return escapeCancelButton
-            }
             if !restoreLastButton.isHidden, restoreLastButton.frame.contains(hintPoint) {
                 return restoreLastButton
+            }
+            if !escapeCancelButton.isHidden, escapeCancelButton.frame.contains(hintPoint) {
+                return escapeCancelButton
             }
         }
         // Hint text and its empty background remain part of the drawing canvas.
@@ -754,79 +750,69 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
 
         let showsRestore = !ready && rememberedPixelSize != nil && onRestoreRememberedSelection != nil
         escapeHintContent.interfaceScale = scale
-        escapeCancelButton.interfaceScale = scale
+        restoreLastButton.updateScale(scale)
+        escapeCancelButton.updateScale(scale)
         let contentWidth = escapeHintContent.preferredWidth(for: scale)
         let cancelWidth = escapeCancelButton.preferredWidth(for: scale)
-        let cancelHeight = 28 * scale
-        let hintHeight: CGFloat = 44 * scale
+        let restoreWidth = restoreLastButton.preferredWidth(for: scale)
+        let buttonHeight = CaptureSelectionStyle.hintActionHeight * scale
+        let hintHeight = CaptureSelectionStyle.hintCapsuleHeight * scale
+        let trailingInset = CaptureSelectionStyle.hintCapsuleInset * scale
+        let buttonGap = CaptureSelectionStyle.hintActionSpacing * scale
+        let buttonY = floor((hintHeight - buttonHeight) / 2)
         let available = controlsAvailableBounds
+        let hintY = min(
+            max(available.minY + 8 * scale, available.minY + CaptureSelectionStyle.hintBottomPadding * scale),
+            max(available.minY, available.maxY - hintHeight - 8 * scale)
+        )
 
         if showsRestore {
             restoreLastButton.isHidden = false
-            escapeHintDivider.isHidden = false
-            restoreLastButton.updateScale(scale)
-            let buttonLabelSize = NSAttributedString(
-                string: appLocalized("恢复上次"),
-                attributes: [.font: NSFont.systemFont(ofSize: 13 * scale, weight: .semibold)]
-            ).size()
-            let buttonWidth = ceil(buttonLabelSize.width + 26 * scale)
-            let buttonHeight = 30 * scale
-            let dividerWidth = max(1, scale)
-            let dividerLeftGap = 4 * scale
-            let dividerRightGap = 8 * scale
-            let trailingGap = 8 * scale
-            let fixedTrailing = cancelWidth + dividerLeftGap + dividerWidth + dividerRightGap + buttonWidth + trailingGap
-            let totalWidth = min(contentWidth + fixedTrailing, available.width - 16 * scale)
+            let actionGroupWidth = restoreWidth + buttonGap + cancelWidth + trailingInset
+            let totalWidth = min(contentWidth + actionGroupWidth, available.width - 16 * scale)
             let hintFrame = CGRect(
                 x: available.midX - totalWidth / 2,
-                y: available.midY - hintHeight / 2,
+                y: hintY,
                 width: totalWidth,
                 height: hintHeight
             )
             escapeHintCard.frame = hintFrame
             escapeHintCard.layer?.cornerRadius = hintHeight / 2
             escapeHintCard.layer?.cornerCurve = .continuous
-            let clampedContentWidth = max(0, totalWidth - fixedTrailing)
+            let clampedContentWidth = max(0, totalWidth - actionGroupWidth)
             escapeHintContent.frame = CGRect(x: 0, y: 0, width: clampedContentWidth, height: hintHeight)
-            escapeCancelButton.frame = CGRect(
-                x: clampedContentWidth,
-                y: floor((hintHeight - cancelHeight) / 2),
-                width: cancelWidth,
-                height: cancelHeight
-            )
-            escapeHintDivider.frame = CGRect(
-                x: escapeCancelButton.frame.maxX + dividerLeftGap,
-                y: floor((hintHeight - 16 * scale) / 2),
-                width: dividerWidth,
-                height: 16 * scale
-            )
             restoreLastButton.frame = CGRect(
-                x: escapeHintDivider.frame.maxX + dividerRightGap,
-                y: floor((hintHeight - buttonHeight) / 2),
-                width: buttonWidth,
+                x: clampedContentWidth,
+                y: buttonY,
+                width: restoreWidth,
+                height: buttonHeight
+            )
+            escapeCancelButton.frame = CGRect(
+                x: restoreLastButton.frame.maxX + buttonGap,
+                y: buttonY,
+                width: cancelWidth,
                 height: buttonHeight
             )
         } else {
             restoreLastButton.isHidden = true
-            escapeHintDivider.isHidden = true
-            let trailingPad = 11 * scale
-            let totalWidth = min(contentWidth + cancelWidth + trailingPad, available.width - 16 * scale)
+            let actionGroupWidth = cancelWidth + trailingInset
+            let totalWidth = min(contentWidth + actionGroupWidth, available.width - 16 * scale)
             let hintFrame = CGRect(
                 x: available.midX - totalWidth / 2,
-                y: available.midY - hintHeight / 2,
+                y: hintY,
                 width: totalWidth,
                 height: hintHeight
             )
             escapeHintCard.frame = hintFrame
             escapeHintCard.layer?.cornerRadius = hintHeight / 2
             escapeHintCard.layer?.cornerCurve = .continuous
-            let clampedContentWidth = max(0, totalWidth - cancelWidth - trailingPad)
+            let clampedContentWidth = max(0, totalWidth - actionGroupWidth)
             escapeHintContent.frame = CGRect(x: 0, y: 0, width: clampedContentWidth, height: hintHeight)
             escapeCancelButton.frame = CGRect(
                 x: clampedContentWidth,
-                y: floor((hintHeight - cancelHeight) / 2),
+                y: buttonY,
                 width: cancelWidth,
-                height: cancelHeight
+                height: buttonHeight
             )
         }
         window?.invalidateCursorRects(for: self)
