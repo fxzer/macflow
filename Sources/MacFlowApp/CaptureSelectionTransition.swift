@@ -79,7 +79,7 @@ final class CaptureSelectionTransition {
         let id = UUID()
         transitions[key] = Transition(id: id, window: window)
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = retiring ? SpringMotion.Kind.removal.duration : SpringMotion.Kind.insertion.duration
+            context.duration = retiring ? 0.10 : 0.10
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             window.animator().alphaValue = target
         } completionHandler: { [weak self, window] in

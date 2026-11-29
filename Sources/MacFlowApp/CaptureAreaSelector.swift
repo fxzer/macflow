@@ -16,6 +16,9 @@ final class CaptureAreaSelector {
     private var hasDraft = false
     private var activeSelectionChanged: ((NormalizedRect?) -> Void)?
     private let transition = CaptureSelectionTransition()
+    private var reusableWindows: [UInt32: CaptureAreaSelectionWindow] = [:]
+    private var rememberedSelection: CaptureAreaInitialSelection?
+    private var rememberedPixelSize: CGSize?
     var onSelectionChanged: ((NormalizedRect?) -> Void)?
 
     func start(
@@ -35,6 +38,8 @@ final class CaptureAreaSelector {
         activeToken = token
         self.completion = completion
         activeSelectionChanged = onSelectionChanged ?? self.onSelectionChanged
+        rememberedSelection = initialSelection
+        rememberedPixelSize = resolvedRememberedPixelSize(for: initialSelection)
         for screen in NSScreen.screens { addWindow(on: screen, token: token) }
         escapeKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, !RecorderPopoverPresenter.shared.isPresented else { return event }
@@ -47,6 +52,13 @@ final class CaptureAreaSelector {
                event.window?.identifier == recorderMainWindowIdentifier,
                !(event.window?.firstResponder is NSTextView) {
                 self.confirmCurrentSelection()
+                return nil
+            }
+            let cleanModifiers = event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+            if !self.hasDraft, cleanModifiers, self.rememberedSelection != nil,
+               !(event.window?.firstResponder is NSTextView),
+               (event.keyCode == 15 || (event.keyCode == 49 && !event.isARepeat)) {
+                self.restoreRememberedSelection(token: token)
                 return nil
             }
             return event
@@ -67,37 +79,38 @@ final class CaptureAreaSelector {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.reconcileScreens() }
         }
-        if !applyInitialOrDefaultSelection(initialSelection, preferredDisplayID: displayID) {
-            followPointer()
-        }
+        // 方案 A：默认以空白自由十字准星启动，有历史区域则通过幽灵虚线与中央按钮随时一键召回。
+        hasDraft = false
+        followPointer(preferredDisplayID: displayID)
     }
 
-    private func applyInitialOrDefaultSelection(
-        _ initialSelection: CaptureAreaInitialSelection?,
-        preferredDisplayID: UInt32?
-    ) -> Bool {
-        if let initialSelection,
-           let window = selectionWindows[initialSelection.displayID],
-           let screen = NSScreen.screens.first(where: { $0.frame == window.frame }),
-           let display = AppKitCaptureDisplayResolver.identity(for: screen),
-           let view = window.contentView as? CaptureAreaSelectionView,
-           let applied = view.setInitialSelection(normalizedRect: initialSelection.rect) {
-            activateInitialSelection(on: display, window: window, rect: applied)
-            return true
+    private func resolvedRememberedPixelSize(for initialSelection: CaptureAreaInitialSelection?) -> CGSize? {
+        guard let initialSelection,
+              let screen = AppKitCaptureDisplayResolver.resolveScreen(requestedID: initialSelection.displayID) else {
+            return nil
         }
-        let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
-            ?? preferredDisplayID.flatMap { AppKitCaptureDisplayResolver.resolveScreen(requestedID: $0) }
-            ?? NSScreen.main
-            ?? NSScreen.screens.first
-        guard let targetScreen,
-              let display = AppKitCaptureDisplayResolver.identity(for: targetScreen),
-              let window = selectionWindows[display.id],
+        let scale = max(screen.backingScaleFactor, 1)
+        let clamped = initialSelection.rect.constrained()
+        let pixelWidth = (screen.frame.width * clamped.width * scale).rounded()
+        let pixelHeight = (screen.frame.height * clamped.height * scale).rounded()
+        guard pixelWidth >= 24, pixelHeight >= 24 else { return nil }
+        return CGSize(width: pixelWidth, height: pixelHeight)
+    }
+
+    private func restoreRememberedSelection(token: CaptureSelectionToken) {
+        guard activeToken == token,
+              let rememberedSelection,
+              let window = selectionWindows[rememberedSelection.displayID],
+              let screen = NSScreen.screens.first(where: { $0.frame == window.frame }),
+              let display = AppKitCaptureDisplayResolver.identity(for: screen),
               let view = window.contentView as? CaptureAreaSelectionView,
-              let applied = view.setDefaultSelection() else {
-            return false
+              let applied = view.setInitialSelection(normalizedRect: rememberedSelection.rect) else {
+            return
+        }
+        for (id, otherWindow) in selectionWindows where id != display.id {
+            (otherWindow.contentView as? CaptureAreaSelectionView)?.clearSelection()
         }
         activateInitialSelection(on: display, window: window, rect: applied)
-        return true
     }
 
     private func activateInitialSelection(
@@ -115,34 +128,55 @@ final class CaptureAreaSelector {
 
     private func addWindow(on screen: NSScreen, token: CaptureSelectionToken) {
         guard let display = AppKitCaptureDisplayResolver.identity(for: screen) else { return }
-        let view = CaptureAreaSelectionView(frame: CGRect(origin: .zero, size: screen.frame.size))
-        let window = CaptureAreaSelectionWindow(
-            contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
-        )
-        window.setFrame(screen.frame, display: false)
-        window.animationBehavior = .none
-        window.isReleasedWhenClosed = false
-        window.contentView = view
-        view.autoresizingMask = [.width, .height]
+        let view: CaptureAreaSelectionView
+        let window: CaptureAreaSelectionWindow
+        if let reused = reusableWindows.removeValue(forKey: display.id),
+           reused.frame == screen.frame,
+           let reusedView = reused.contentView as? CaptureAreaSelectionView {
+            view = reusedView
+            window = reused
+            window.retiring = false
+            window.ignoresMouseEvents = false
+            view.resetForReuse(frame: CGRect(origin: .zero, size: screen.frame.size))
+        } else {
+            view = CaptureAreaSelectionView(frame: CGRect(origin: .zero, size: screen.frame.size))
+            window = CaptureAreaSelectionWindow(
+                contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
+            )
+            window.setFrame(screen.frame, display: false)
+            window.animationBehavior = .none
+            window.isReleasedWhenClosed = false
+            window.contentView = view
+            view.autoresizingMask = [.width, .height]
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.hasShadow = false
+            window.ignoresMouseEvents = false
+            window.hidesOnDeactivate = false
+            window.acceptsMouseMovedEvents = true
+            window.level = CaptureWindowLevelPolicy.level(for: .selectionOverlay)
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            window.sharingType = .readOnly
+        }
         view.onInteractionBegan = { [weak self] in self?.beginSelection(on: display, token: token) }
         view.onSelectionChanged = { [weak self] rect in
             guard let self, activeToken == token, activeDisplay?.id == display.id else { return }
             hasDraft = rect != nil
+            updateHints()
             activeSelectionChanged?(rect)
         }
         view.onComplete = { [weak self] rect in
             guard let self, activeToken == token, activeDisplay?.id == display.id else { return }
             complete(with: rect, token: token)
         }
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.hasShadow = false
-        window.ignoresMouseEvents = false
-        window.hidesOnDeactivate = false
-        window.acceptsMouseMovedEvents = true
-        window.level = CaptureWindowLevelPolicy.level(for: .selectionOverlay)
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        window.sharingType = .readOnly
+        view.onRestoreRememberedSelection = { [weak self] in
+            self?.restoreRememberedSelection(token: token)
+        }
+        let rectOnThisDisplay = rememberedSelection?.displayID == display.id ? rememberedSelection?.rect : nil
+        view.setRememberedAreaHint(
+            normalizedRectOnThisDisplay: rectOnThisDisplay,
+            pixelSize: rememberedPixelSize
+        )
         selectionWindows[display.id] = window
         transition.present(window)
     }
@@ -160,9 +194,18 @@ final class CaptureAreaSelector {
         updateHints()
     }
 
-    private func followPointer() {
-        guard !hasDraft, NSEvent.pressedMouseButtons == 0,
-              let (_, window) = selectionWindows.first(where: { $0.value.frame.contains(NSEvent.mouseLocation) }),
+    private func followPointer(preferredDisplayID: UInt32? = nil) {
+        guard !hasDraft, NSEvent.pressedMouseButtons == 0 else { return }
+        let hoveredWindow = selectionWindows.values.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+        let fallbackScreen = preferredDisplayID.flatMap { AppKitCaptureDisplayResolver.resolveScreen(requestedID: $0) }
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+        let targetWindow = hoveredWindow
+            ?? fallbackScreen.flatMap { screen in
+                AppKitCaptureDisplayResolver.identity(for: screen).flatMap { selectionWindows[$0.id] }
+            }
+            ?? selectionWindows.values.first
+        guard let window = targetWindow,
               let screen = NSScreen.screens.first(where: { $0.frame == window.frame }),
               let display = AppKitCaptureDisplayResolver.identity(for: screen) else { return }
         activeDisplay = display
@@ -190,7 +233,13 @@ final class CaptureAreaSelector {
             return
         }
         for id in Array(selectionWindows.keys) where !connected.contains(id) {
-            if let window = selectionWindows.removeValue(forKey: id) { retire(window) }
+            if let window = selectionWindows.removeValue(forKey: id) { retire(window, closePermanently: true) }
+        }
+        for id in Array(reusableWindows.keys) where !connected.contains(id) {
+            if let window = reusableWindows.removeValue(forKey: id) {
+                window.orderOut(nil)
+                window.close()
+            }
         }
         for screen in screens {
             guard let display = AppKitCaptureDisplayResolver.identity(for: screen) else { continue }
@@ -221,10 +270,19 @@ final class CaptureAreaSelector {
         transition.finishImmediately()
     }
 
-    private func retire(_ window: CaptureAreaSelectionWindow) {
+    private func retire(_ window: CaptureAreaSelectionWindow, displayID: UInt32? = nil, closePermanently: Bool = false) {
         (window.contentView as? CaptureAreaSelectionView)?.prepareForRetirement()
         window.retiring = true
-        transition.retire([window], animated: false)
+        if !closePermanently, let displayID, reusableWindows[displayID] == nil {
+            window.ignoresMouseEvents = true
+            window.makeFirstResponder(nil)
+            window.resignKey()
+            window.resignMain()
+            window.orderOut(nil)
+            reusableWindows[displayID] = window
+        } else {
+            transition.retire([window], animated: false)
+        }
     }
 
     private func clearSession(keeping retainedID: UInt32? = nil) {
@@ -242,8 +300,12 @@ final class CaptureAreaSelector {
         completion = nil
         activeDisplay = nil
         activeSelectionChanged = nil
+        rememberedSelection = nil
+        rememberedPixelSize = nil
         hasDraft = false
-        for (id, window) in windows where id != retainedID { retire(window) }
+        for (id, window) in windows where id != retainedID {
+            retire(window, displayID: id)
+        }
     }
 
     private func complete(with selection: NormalizedRect?, token: CaptureSelectionToken) {

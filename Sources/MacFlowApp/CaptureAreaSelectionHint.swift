@@ -35,7 +35,7 @@ final class EscapeHintContentView: NSView {
 
     func preferredWidth(for scale: CGFloat) -> CGFloat {
         let content = lines(for: scale)
-        return ceil(lineMetrics(content.title).width + lineMetrics(content.key).width + 56 * scale)
+        return ceil(lineMetrics(content.title).width + lineMetrics(content.key).width + 44 * scale)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -43,7 +43,7 @@ final class EscapeHintContentView: NSView {
         let content = lines(for: interfaceScale)
         let titleWidth = lineMetrics(content.title).width
         let keyWidth = lineMetrics(content.key).width
-        let gap = 12 * interfaceScale
+        let gap = 10 * interfaceScale
         let startX = floor((bounds.width - titleWidth - keyWidth - gap) / 2)
         drawLine(content.title, centeredIn: CGRect(x: startX, y: 0, width: titleWidth, height: bounds.height), context: context)
         drawLine(content.key, centeredIn: CGRect(x: startX + titleWidth + gap, y: 0, width: keyWidth, height: bounds.height), context: context)

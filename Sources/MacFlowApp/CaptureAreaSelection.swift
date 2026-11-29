@@ -9,12 +9,75 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
     /// Publishes or invalidates the region draft as the user edits the selection.
     var onSelectionChanged: ((NormalizedRect?) -> Void)?
     var onInteractionBegan: (() -> Void)?
+    var onRestoreRememberedSelection: (() -> Void)?
     private var pointerHintVisible = true
 
     func showPointerHint(_ visible: Bool) {
         guard pointerHintVisible != visible else { return }
         pointerHintVisible = visible
         needsLayout = true
+    }
+
+    private func rememberedAreaTooltip(for pixelSize: CGSize) -> String {
+        String(
+            format: appLocalized("恢复上次 %d×%d（快捷键 R）"),
+            Int(pixelSize.width.rounded()),
+            Int(pixelSize.height.rounded())
+        )
+    }
+
+    func setRememberedAreaHint(
+        normalizedRectOnThisDisplay: NormalizedRect?,
+        pixelSize: CGSize?
+    ) {
+        rememberedNormalizedRect = normalizedRectOnThisDisplay?.constrained()
+        if let pixelSize, pixelSize.width >= 24, pixelSize.height >= 24 {
+            rememberedPixelSize = pixelSize
+            restoreLastButton.updateTitle(appLocalized("恢复上次"))
+            let tooltip = rememberedAreaTooltip(for: pixelSize)
+            restoreLastButton.toolTip = tooltip
+            restoreLastButton.setAccessibilityHelp(tooltip)
+        } else {
+            rememberedPixelSize = nil
+            restoreLastButton.toolTip = nil
+            restoreLastButton.setAccessibilityHelp(appLocalized("点击或按 R 恢复上次录制区域"))
+        }
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    func resetForReuse(frame: NSRect) {
+        self.frame = frame
+        acceptsSelectionInput = true
+        recordingHighlight = false
+        pointerHintVisible = true
+        selectionRect = nil
+        rememberedNormalizedRect = nil
+        rememberedPixelSize = nil
+        restoreLastButton.toolTip = nil
+        restoreLastButton.setAccessibilityHelp(appLocalized("点击或按 R 恢复上次录制区域"))
+        selectionBeforeCreation = nil
+        pendingSizeField = nil
+        dragOperation = nil
+        presentedSelectionRect = nil
+        presentedControlCardFrame = nil
+        selectedPreset = .free
+        dimensionLinkEnabled = false
+        lockedAspectRatio = nil
+        stopSizeTransition()
+        clearSizeFeedback()
+        controlCardTransition.stop()
+        controlCard.isHidden = true
+        controlCard.alphaValue = 0
+        escapeHintCard.isHidden = false
+        presetButtons.forEach { $0.isEnabled = true }
+        [applySizeButton, cancelButton, dimensionLinkButton, restoreLastButton].forEach { $0.isEnabled = true }
+        confirmButton.isEnabled = false
+        widthField.isEditable = true
+        heightField.isEditable = true
+        updatePresetButtons()
+        updateDimensionLink()
+        updateSelectionUI()
     }
 
     func clearSelection() {
@@ -137,6 +200,18 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
     private let presetSelection = AreaPresetSelectionView()
     let escapeHintCard = NSView()
     private let escapeHintContent = EscapeHintContentView()
+    private let escapeHintDivider = NSView()
+    private lazy var restoreLastButton: AreaActionButton = {
+        let button = AreaActionButton(
+            title: "恢复上次",
+            primary: false,
+            target: self,
+            action: #selector(restoreLastSelectionClicked(_:))
+        )
+        button.setAccessibilityIdentifier("capture.area.restore-last")
+        button.setAccessibilityHelp(appLocalized("点击或按 R 恢复上次录制区域"))
+        return button
+    }()
     let sizeFeedbackCard = NSView()
     let sizeFeedbackLabel = NSTextField(labelWithString: "")
     var sizeFeedbackMessage: String?
@@ -204,6 +279,10 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
         case nil: break
         }
         guard bounds.contains(point) else { return .arrow }
+        if !escapeHintCard.isHidden, !restoreLastButton.isHidden,
+           restoreLastButton.convert(restoreLastButton.bounds, to: self).contains(point) {
+            return .arrow
+        }
         switch hitRegion(at: point) {
         case .create: return .crosshair
         case .move: return .openHand
@@ -223,6 +302,8 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
     var isApplyingManualSize = false
     private var dragOperation: DragOperation?
     var selectionRect: CGRect?
+    private var rememberedNormalizedRect: NormalizedRect?
+    private var rememberedPixelSize: CGSize?
     private var presentedSelectionRect: CGRect?
     private var presentedControlCardFrame: CGRect?
     private let sizeTransition = CaptureAreaSelectionMotion()
@@ -283,7 +364,7 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
             sizeWell.layer?.borderColor = sizeFeedbackMessage == nil
                 ? nil : NSColor.systemRed.withAlphaComponent(0.75).cgColor
             sizeFeedbackLabel.textColor = NSColor(cgColor: captureSelectionInkNSColor.cgColor) ?? .white
-            for divider in controlDividers {
+            for divider in controlDividers + [escapeHintDivider] {
                 divider.layer?.backgroundColor = captureSelectionInkNSColor.withAlphaComponent(0.08).cgColor
             }
             let ink = NSColor(cgColor: captureSelectionInkNSColor.cgColor)!
@@ -406,18 +487,33 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
         cancelButton.setAccessibilityHelp(appLocalized("按 Esc 取消区域选择"))
         confirmButton.setAccessibilityHelp(appLocalized("按 Return 开始录制"))
         presetButtons.forEach { $0.refreshLanguage() }
-        [applySizeButton, cancelButton, confirmButton].forEach { $0.refreshLanguage() }
+        [applySizeButton, cancelButton, confirmButton, restoreLastButton].forEach { $0.refreshLanguage() }
+        if let rememberedPixelSize {
+            let tooltip = rememberedAreaTooltip(for: rememberedPixelSize)
+            restoreLastButton.toolTip = tooltip
+            restoreLastButton.setAccessibilityHelp(tooltip)
+        } else {
+            restoreLastButton.toolTip = nil
+            restoreLastButton.setAccessibilityHelp(appLocalized("点击或按 R 恢复上次录制区域"))
+        }
         dimensionLinkButton.refreshLanguage()
-        updateDimensionLink()
-        escapeHintContent.refreshLanguage()
-        // Refit the hint text only; never rewrite the user's dimension fields
-        // or selection identity as part of a language change.
+        refreshControlAppearance()
         needsLayout = true
         needsDisplay = true
     }
 
     private func configureEscapeHint() {
+        escapeHintDivider.wantsLayer = true
+        escapeHintDivider.layer?.backgroundColor = captureSelectionInkNSColor.withAlphaComponent(0.12).cgColor
         escapeHintCard.addSubview(escapeHintContent)
+        escapeHintCard.addSubview(escapeHintDivider)
+        escapeHintCard.addSubview(restoreLastButton)
+        restoreLastButton.isHidden = true
+        escapeHintDivider.isHidden = true
+    }
+
+    @objc private func restoreLastSelectionClicked(_ sender: Any?) {
+        onRestoreRememberedSelection?()
     }
 
     func prepareForRetirement() {
@@ -427,11 +523,12 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
         onComplete = nil
         onSelectionChanged = nil
         onInteractionBegan = nil
+        onRestoreRememberedSelection = nil
         dragOperation = nil
         cursorFeedback.refresh()
         controlCardTransition.stop()
         presetButtons.forEach { $0.isEnabled = false }
-        [applySizeButton, cancelButton, confirmButton, dimensionLinkButton].forEach {
+        [applySizeButton, cancelButton, confirmButton, dimensionLinkButton, restoreLastButton].forEach {
             $0.isEnabled = false
         }
         widthField.isEditable = false
@@ -473,9 +570,11 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
                 y: point.y - visibleFrame.minY + controlCard.frame.minY
             )) ?? self
         }
-        if !escapeHintCard.isHidden, escapeHintCard.frame.contains(point),
-           let target = escapeHintContent.hitTest(escapeHintContent.convert(point, from: self)) {
-            return target
+        if !escapeHintCard.isHidden, escapeHintCard.frame.contains(point) {
+            let hintPoint = escapeHintCard.convert(point, from: self)
+            if !restoreLastButton.isHidden, restoreLastButton.frame.contains(hintPoint) {
+                return restoreLastButton
+            }
         }
         // Hint text and its empty background remain part of the drawing canvas.
         return self
@@ -635,20 +734,64 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
         // 已有选框且控制条可见时不再叠放中央/顶部引导条，保持画面干净。
         escapeHintCard.isHidden = dragOperation != nil || !pointerHintVisible || (ready && !controlCard.isHidden)
         guard !escapeHintCard.isHidden else { return }
-        let escapeHintWidth = escapeHintContent.preferredWidth(for: scale)
+
+        let showsRestore = !ready && rememberedPixelSize != nil && onRestoreRememberedSelection != nil
+        escapeHintContent.interfaceScale = scale
+        let contentWidth = escapeHintContent.preferredWidth(for: scale)
         let hintHeight: CGFloat = 44 * scale
         let available = controlsAvailableBounds
-        let hintFrame = CGRect(
-            x: available.midX - min(escapeHintWidth, available.width) / 2,
-            y: available.midY - hintHeight / 2,
-            width: min(escapeHintWidth, available.width),
-            height: hintHeight
-        )
-        escapeHintCard.frame = hintFrame
-        escapeHintCard.layer?.cornerRadius = hintHeight / 2
-        escapeHintCard.layer?.cornerCurve = .continuous
-        escapeHintContent.frame = escapeHintCard.bounds
-        escapeHintContent.interfaceScale = scale
+
+        if showsRestore {
+            restoreLastButton.isHidden = false
+            escapeHintDivider.isHidden = false
+            restoreLastButton.updateScale(scale)
+            let buttonLabelSize = NSAttributedString(
+                string: appLocalized("恢复上次"),
+                attributes: [.font: NSFont.systemFont(ofSize: 13 * scale, weight: .semibold)]
+            ).size()
+            let buttonWidth = ceil(buttonLabelSize.width + 26 * scale)
+            let buttonHeight = 30 * scale
+            let dividerWidth = max(1, scale)
+            let trailingGap = 10 * scale
+            let totalWidth = min(contentWidth + dividerWidth + trailingGap * 2 + buttonWidth, available.width - 16 * scale)
+            let hintFrame = CGRect(
+                x: available.midX - totalWidth / 2,
+                y: available.midY - hintHeight / 2,
+                width: totalWidth,
+                height: hintHeight
+            )
+            escapeHintCard.frame = hintFrame
+            escapeHintCard.layer?.cornerRadius = hintHeight / 2
+            escapeHintCard.layer?.cornerCurve = .continuous
+            let clampedContentWidth = max(0, totalWidth - dividerWidth - trailingGap * 2 - buttonWidth)
+            escapeHintContent.frame = CGRect(x: 0, y: 0, width: clampedContentWidth, height: hintHeight)
+            escapeHintDivider.frame = CGRect(
+                x: clampedContentWidth,
+                y: floor((hintHeight - 16 * scale) / 2),
+                width: dividerWidth,
+                height: 16 * scale
+            )
+            restoreLastButton.frame = CGRect(
+                x: clampedContentWidth + dividerWidth + trailingGap,
+                y: floor((hintHeight - buttonHeight) / 2),
+                width: buttonWidth,
+                height: buttonHeight
+            )
+        } else {
+            restoreLastButton.isHidden = true
+            escapeHintDivider.isHidden = true
+            let totalWidth = min(contentWidth, available.width - 16 * scale)
+            let hintFrame = CGRect(
+                x: available.midX - totalWidth / 2,
+                y: available.midY - hintHeight / 2,
+                width: totalWidth,
+                height: hintHeight
+            )
+            escapeHintCard.frame = hintFrame
+            escapeHintCard.layer?.cornerRadius = hintHeight / 2
+            escapeHintCard.layer?.cornerCurve = .continuous
+            escapeHintContent.frame = escapeHintCard.bounds
+        }
         window?.invalidateCursorRects(for: self)
     }
 
@@ -754,12 +897,22 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
 
     override func keyDown(with event: NSEvent) {
         guard acceptsSelectionInput else { return }
+        let cleanModifiers = event.modifierFlags.intersection([.command, .control, .option]).isEmpty
         if event.keyCode == 53 {
             onComplete?(nil)
         } else if event.keyCode == 36 {
             confirmSelection(nil)
+        } else if !hasValidSelection, dragOperation == nil, cleanModifiers,
+                  onRestoreRememberedSelection != nil,
+                  (event.keyCode == 15 || (event.keyCode == 49 && !event.isARepeat)) {
+            onRestoreRememberedSelection?()
+        } else if hasValidSelection, dragOperation == nil, cleanModifiers,
+                  !(window?.firstResponder is NSTextView),
+                  (event.keyCode == 51 || event.keyCode == 117) {
+            clearSelection()
+            onSelectionChanged?(nil)
         } else if event.keyCode == 49, !event.isARepeat,
-                  event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+                  cleanModifiers,
                   window?.firstResponder === self, hasValidSelection, dragOperation == nil {
             // Only the drawing canvas owns this shortcut. Space in a size
             // field or a focused native button retains its normal behavior.
@@ -811,7 +964,18 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
         context.setFillColor(NSColor.black.withAlphaComponent(CaptureSelectionStyle.dimmingAlpha).cgColor)
         context.fill(bounds)
 
-        guard let selectionRect = visibleSelectionRect else { return }
+        guard let selectionRect = visibleSelectionRect else {
+            if let ghost = rememberedRectOnBounds() {
+                let scale = interfaceScale
+                context.saveGState()
+                context.setStrokeColor(NSColor.white.withAlphaComponent(0.22).cgColor)
+                context.setLineWidth(1.0 * scale)
+                context.setLineDash(phase: 0, lengths: [6 * scale, 4 * scale])
+                context.stroke(ghost.insetBy(dx: 0.5 * scale, dy: 0.5 * scale))
+                context.restoreGState()
+            }
+            return
+        }
         context.clear(selectionRect)
         // WindowServer 会把完全透明的像素排除出窗口鼠标命中区域。
         // 选择态保留近乎透明的底层，确保内部拖动交给选框而不是下层应用。
@@ -887,6 +1051,18 @@ final class CaptureAreaSelectionView: NSView, NSTextFieldDelegate {
             targetRect: selectionRect,
             context: context
         )
+    }
+
+    private func rememberedRectOnBounds() -> CGRect? {
+        guard let rememberedNormalizedRect, bounds.width > 0, bounds.height > 0 else { return nil }
+        let clamped = rememberedNormalizedRect.constrained()
+        let rect = CGRect(
+            x: bounds.width * clamped.x,
+            y: bounds.height * (1 - clamped.y - clamped.height),
+            width: bounds.width * clamped.width,
+            height: bounds.height * clamped.height
+        ).integral.intersection(bounds)
+        return rect.width >= 24 && rect.height >= 24 ? rect : nil
     }
 
     // Compact only the toolbar; region geometry and drag handles retain their

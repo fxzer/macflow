@@ -2210,3 +2210,6 @@
 "保存当前外观配置，不影响时间线剪辑。" = "Saves your current appearance settings without affecting timeline edits.";
 "该名称已存在，请换一个名称。" = "A preset with this name already exists. Please choose another.";
 "预计大小 · 最多约 %@" = "Est. Size · up to %@";
+"恢复上次 %d×%d（快捷键 R）" = "Use Last %d×%d (Shortcut R)";
+"恢复上次" = "Use Last";
+"点击或按 R 恢复上次录制区域" = "Click or press R to restore the last recorded area";

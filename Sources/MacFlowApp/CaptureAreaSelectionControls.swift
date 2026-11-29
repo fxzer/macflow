@@ -221,6 +221,12 @@ final class AreaActionButton: CaptureSelectionNativeButton {
         needsLayout = true
     }
 
+    func updateTitle(_ localizedTitle: String) {
+        buttonTitleLabel.stringValue = localizedTitle
+        setAccessibilityLabel(localizedTitle)
+        needsLayout = true
+    }
+
     func refreshLanguage() {
         let caption = appLocalized(localizationKey)
         buttonTitleLabel.stringValue = caption
