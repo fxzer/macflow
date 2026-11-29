@@ -19,8 +19,11 @@ final class WindowSelectionOverlayView: NSView {
     private let cancelButton = CaptureSelectionNativeButton()
     private let startButton = CaptureSelectionNativeButton()
     private let hintState = WindowSpotlightHintState()
-    private lazy var hintHost = NonInteractiveWindowHintHostingView(
-        rootView: WindowSpotlightHintOverlay(state: hintState)
+    private lazy var hintHost = InteractiveCancelWindowHintHostingView(
+        rootView: WindowSpotlightHintOverlay(
+            state: hintState,
+            onCancel: { [weak self] in self?.cancelFromSpotlightHint() }
+        )
     )
     private var cutoutFrame: CGRect?
     private var windowIdentity: UInt32?
@@ -207,6 +210,7 @@ final class WindowSelectionOverlayView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard acceptsSelectionInput, !recordingHighlight else { return nil }
+        if let cancelHit = hintHost.hitTest(point) { return cancelHit }
         guard showsControls else { return self }
         let visibleFrame = cardTransition.visibleFrame(of: card)
         guard visibleFrame.contains(point) else { return self }
@@ -250,6 +254,10 @@ final class WindowSelectionOverlayView: NSView {
     }
     @objc private func cancelSelection(_ sender: Any?) {
         guard acceptsSelectionInput, showsControls else { return }
+        onCancel?()
+    }
+    @objc private func cancelFromSpotlightHint() {
+        guard acceptsSelectionInput, !recordingHighlight else { return }
         onCancel?()
     }
 
@@ -399,12 +407,16 @@ private final class WindowSpotlightHintState: ObservableObject {
     }
 }
 
-private final class NonInteractiveWindowHintHostingView<Content: View>: NSHostingView<Content> {
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+private final class InteractiveCancelWindowHintHostingView<Content: View>: NSHostingView<Content> {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point), hit is CaptureSpotlightCancelButton else { return nil }
+        return hit
+    }
 }
 
 private struct WindowSpotlightHintOverlay: View {
     @ObservedObject var state: WindowSpotlightHintState
+    let onCancel: () -> Void
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -416,7 +428,8 @@ private struct WindowSpotlightHintOverlay: View {
                         : .mode(.window),
                     title: state.title,
                     detail: state.detail,
-                    actionText: state.hasWindow ? "单击录制" : nil
+                    actionText: state.hasWindow ? "单击录制" : nil,
+                    onCancel: onCancel
                 )
                 .padding(.bottom, CaptureSelectionStyle.hintBottomPadding)
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -424,7 +437,6 @@ private struct WindowSpotlightHintOverlay: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
-        .allowsHitTesting(false)
         .animation(SpringMotion.crossfade, value: state.visible)
     }
 }

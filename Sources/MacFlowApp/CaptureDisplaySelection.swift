@@ -303,7 +303,8 @@ private final class DisplaySelectionPanel: NSPanel {
         hostingView = NSHostingView(
             rootView: DisplaySelectionOverlay(
                 presentation: presentation,
-                display: display
+                display: display,
+                onCancel: { [weak self] in self?.onCancel?() }
             )
         )
         contentView = hostingView
@@ -319,6 +320,12 @@ private final class DisplaySelectionPanel: NSPanel {
                 return
             }
             if event.type == .leftMouseDown {
+                if let contentView,
+                   let hit = contentView.hitTest(event.locationInWindow),
+                   hit is CaptureSpotlightCancelButton {
+                    super.sendEvent(event)
+                    return
+                }
                 onSelect?()
                 return
             }
@@ -357,6 +364,7 @@ private struct DisplaySelectionOverlay: View {
     @ObservedObject var presentation: DisplaySelectionPresentation
     @State private var arrived = false
     let display: CaptureDisplay
+    let onCancel: () -> Void
 
     var body: some View {
         let shown = arrived
@@ -382,14 +390,14 @@ private struct DisplaySelectionOverlay: View {
                 CaptureSpotlightHintCapsule(
                     icon: .mode(.display),
                     title: display.name,
-                    detail: "\(display.width) × \(display.height)"
+                    detail: "\(display.width) × \(display.height)",
+                    onCancel: onCancel
                 )
                 .compositingGroup()
                 .opacity(shown ? 1 : 0)
                 .offset(y: shown || SpringMotion.reducesMotion ? 0 : 18)
                 .scaleEffect(shown || SpringMotion.reducesMotion ? 1 : 0.96)
                 .padding(.bottom, CaptureSelectionStyle.hintBottomPadding)
-                .allowsHitTesting(false)
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }

@@ -126,14 +126,89 @@ enum CaptureSpotlightHintIcon {
     case appIcon(NSImage)
 }
 
+/// 显示器/窗口提示胶囊右侧“ESC 取消”区域的透明原生点击宿主，复用 SelectionNativeButton 的悬停与按下反馈。
+final class CaptureSpotlightCancelButton: CaptureSelectionNativeButton {
+    var onCancel: (() -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        configure()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        configure()
+    }
+
+    private func configure() {
+        title = ""
+        isBordered = false
+        focusRingType = .none
+        target = self
+        action = #selector(triggerCancel)
+        setAccessibilityIdentifier("capture.spotlight.cancel")
+        refreshLanguage()
+    }
+
+    func refreshLanguage() {
+        setAccessibilityLabel(appLocalized("取消"))
+        setAccessibilityHelp(appLocalized("按 Esc 取消"))
+    }
+
+    override func layout() {
+        layer?.cornerRadius = bounds.height / 2
+        layer?.cornerCurve = .continuous
+        super.layout()
+    }
+
+    override func resetCursorRects() {
+        discardCursorRects()
+        addCursorRect(bounds, cursor: .arrow)
+    }
+
+    @objc private func triggerCancel() {
+        onCancel?()
+    }
+}
+
+private struct CaptureSpotlightCancelTarget: NSViewRepresentable {
+    let onCancel: () -> Void
+
+    func makeNSView(context: Context) -> CaptureSpotlightCancelButton {
+        let button = CaptureSpotlightCancelButton()
+        button.onCancel = onCancel
+        return button
+    }
+
+    func updateNSView(_ nsView: CaptureSpotlightCancelButton, context: Context) {
+        nsView.onCancel = onCancel
+        nsView.refreshLanguage()
+    }
+}
+
 /// 显示器与窗口选择态共用的底部极简毛玻璃提示胶囊。
 struct CaptureSpotlightHintCapsule: View {
     let icon: CaptureSpotlightHintIcon
     let title: String
     var detail: String? = nil
     var actionText: String? = "单击录制"
+    var onCancel: (() -> Void)? = nil
 
     var body: some View {
+        let cancelChip = HStack(spacing: 4) {
+            RecorderKeyHint(key: "ESC")
+            Text(appLocalized("取消"))
+                .font(.appUI(size: 12, weight: .medium))
+                .foregroundStyle(RecorderStyle.muted)
+        }
+        .padding(.horizontal, onCancel == nil ? 0 : 7)
+        .padding(.vertical, onCancel == nil ? 0 : 4)
+        .overlay {
+            if let onCancel {
+                CaptureSpotlightCancelTarget(onCancel: onCancel)
+            }
+        }
+
         HStack(spacing: 10) {
             HStack(spacing: 7) {
                 switch icon {
@@ -163,22 +238,18 @@ struct CaptureSpotlightHintCapsule: View {
             Rectangle()
                 .fill(RecorderStyle.line)
                 .frame(width: 1, height: 14)
-            HStack(spacing: 8) {
+            HStack(spacing: onCancel == nil ? 8 : 4) {
                 if let actionText, !actionText.isEmpty {
                     Text(appLocalized(actionText))
                         .font(.appUI(size: 12, weight: .semibold))
                     Text("·")
                         .foregroundStyle(RecorderStyle.faint)
                 }
-                HStack(spacing: 4) {
-                    RecorderKeyHint(key: "ESC")
-                    Text(appLocalized("取消"))
-                        .font(.appUI(size: 12, weight: .medium))
-                        .foregroundStyle(RecorderStyle.muted)
-                }
+                cancelChip
             }
         }
-        .padding(.horizontal, 18)
+        .padding(.leading, 18)
+        .padding(.trailing, onCancel == nil ? 18 : 11)
         .frame(height: 42)
         .foregroundStyle(RecorderStyle.ink)
         .fixedSize()
