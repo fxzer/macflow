@@ -201,7 +201,7 @@ private struct SettingsEditorMiniature: View {
                 SpringKeyframe(1, duration: 0.5, spring: SpringMotion.layoutSpring)
             }
         }
-        .frame(height: 290)
+        .frame(height: 284)
         .clipShape(frame)
         .overlay {
             frame

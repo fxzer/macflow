@@ -36,7 +36,7 @@ struct SettingsRecordingPage: View {
             )
 
             SettingsGroup {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
                     SettingsControlLine(title: "默认音频输入", titleWidth: 108) {
                         HStack(spacing: 6) {
                             SettingsInputChip(title: "系统声音", onSymbol: "speaker.wave.2.fill", offSymbol: "speaker.slash.fill",
@@ -56,7 +56,7 @@ struct SettingsRecordingPage: View {
                         .foregroundStyle(SettingsTheme.textFaint)
                         .padding(.leading, SettingsLayout.rowPaddingHorizontal + 120)
                         .padding(.trailing, SettingsLayout.rowPaddingHorizontal)
-                        .padding(.bottom, 10)
+                        .padding(.bottom, 8)
                         .transition(.opacity.combined(with: .offset(y: -4)))
                     }
                 }
@@ -280,15 +280,15 @@ private struct SettingsRecordingScene: View {
             // The floating camera.
             SettingsCameraBubble(shape: shape)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .padding(.trailing, 24)
-                .padding(.bottom, 22)
+                .padding(.trailing, 18)
+                .padding(.bottom, 18)
 
             // The recording bar, showing the defaults it will start with.
             SettingsMiniRecorderBar(systemAudio: systemAudio, microphone: microphone)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, 20)
+                .padding(.bottom, 18)
         }
-        .frame(height: 290)
+        .frame(height: 284)
         .clipShape(frame)
         .overlay {
             frame
@@ -300,56 +300,146 @@ private struct SettingsRecordingScene: View {
     }
 }
 
-/// The idle recording bar at a third of its size.
+/// A 1:1 miniature of `RecorderSetupSurface` (561x62 at 0.52x scale).
 private struct SettingsMiniRecorderBar: View {
     let systemAudio: Bool
     let microphone: Bool
 
+    private static let naturalSize = CGSize(width: 561, height: 62)
+    private static let scale: CGFloat = 0.52
+    private static let endcapSize: CGFloat = 36
+    private static let itemSize: CGFloat = 50
+    private static let itemCornerRadius: CGFloat = 14
+
     var body: some View {
-        HStack(spacing: 2) {
-            HStack(spacing: 5) {
-                RecorderModeGlyph(mode: .display, size: 11)
-                Text(appLocalized("显示器"))
-                    .font(.appUI(size: 10, weight: .semibold))
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 5.5, weight: .bold))
-                    .foregroundStyle(RecorderStyle.faint)
-            }
-            .padding(.horizontal, 9)
-            .frame(height: 24)
-            .background(RecorderStyle.well, in: Capsule())
+        HStack(spacing: 0) {
+            // Left dismiss endcap.
+            Image(systemName: "xmark")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(RecorderStyle.muted)
+                .frame(width: Self.endcapSize, height: Self.endcapSize)
+                .background(RecorderStyle.silver, in: Circle())
 
-            glyph(microphone ? "mic.fill" : "mic.slash.fill", on: microphone, ring: true)
-            glyph(systemAudio ? "speaker.wave.2.fill" : "speaker.slash.fill", on: systemAudio)
+            barDivider
 
-            ZStack {
-                Circle().fill(RecorderStyle.recording).frame(width: 22, height: 22)
-                Circle().fill(Color.white).frame(width: 7, height: 7)
+            // Left 4 capture source triggers.
+            HStack(spacing: 2) {
+                sourceItem(.display, title: "显示器")
+                sourceItem(.window, title: "窗口")
+                sourceItem(.area, title: "区域")
+                sourceItem(.device, title: "设备")
             }
-            .frame(width: 28, height: 28)
+
+            barDivider
+
+            // Right 4 controls: microphone, camera, system audio, projects.
+            HStack(spacing: 2) {
+                inputItem(
+                    title: "麦克风",
+                    symbol: microphone ? "mic.fill" : "mic.slash.fill",
+                    active: microphone,
+                    showActiveRing: true
+                )
+                inputItem(
+                    title: "摄像头",
+                    symbol: "video.fill",
+                    active: true,
+                    showActiveRing: false
+                )
+                inputItem(
+                    title: "系统声音",
+                    symbol: systemAudio ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                    active: systemAudio,
+                    showActiveRing: false
+                )
+                inputItem(
+                    title: "项目",
+                    symbol: "folder",
+                    active: true,
+                    mutedWhenActive: true,
+                    showActiveRing: false
+                )
+            }
+
+            barDivider
+
+            // Right more endcap.
+            Image(systemName: "ellipsis")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(RecorderStyle.muted)
+                .frame(width: Self.endcapSize, height: Self.endcapSize)
+                .background(RecorderStyle.silver, in: Circle())
         }
-        .padding(.horizontal, 5)
-        .frame(height: 34)
+        .padding(.horizontal, 13)
+        .frame(width: Self.naturalSize.width, height: Self.naturalSize.height)
         .foregroundStyle(RecorderStyle.ink)
-        .recorderSurface(radius: 17, castsShadow: true)
+        .recorderSurface(radius: 31, castsShadow: true)
+        .scaleEffect(Self.scale, anchor: .center)
+        .frame(
+            width: (Self.naturalSize.width * Self.scale).rounded(),
+            height: (Self.naturalSize.height * Self.scale).rounded()
+        )
     }
 
-    private func glyph(_ symbol: String, on: Bool, ring: Bool = false) -> some View {
-        ZStack {
-            if ring {
-                Circle()
-                    .strokeBorder(SettingsTheme.mint, lineWidth: 1)
-                    .frame(width: 20, height: 20)
-                    .scaleEffect(on ? 1 : 0.6)
-                    .opacity(on ? 1 : 0)
-            }
-            Image(systemName: symbol)
-                .font(.system(size: 10, weight: .medium))
-                .contentTransition(SpringMotion.reducesMotion ? .identity : .symbolEffect(.replace))
-                .foregroundStyle(on ? RecorderStyle.ink : RecorderStyle.faint)
+    private var barDivider: some View {
+        Rectangle()
+            .fill(RecorderStyle.line)
+            .frame(width: 1, height: 22)
+            .padding(.horizontal, 8)
+    }
+
+    private func sourceItem(_ mode: CaptureSource, title: String) -> some View {
+        VStack(spacing: 4) {
+            RecorderModeGlyph(mode: mode, size: 17)
+            Text(appLocalized(title))
+                .font(.appUI(size: 10.5, weight: .medium))
+                .lineLimit(1)
+                .fixedSize()
         }
-        .frame(width: 26, height: 28)
-        .animation(SpringMotion.layout, value: on)
+        .foregroundStyle(RecorderStyle.ink.opacity(0.78))
+        .frame(width: Self.itemSize, height: Self.itemSize)
+        .background(Color.clear, in: RoundedRectangle(cornerRadius: Self.itemCornerRadius, style: .continuous))
+    }
+
+    private func inputItem(
+        title: String,
+        symbol: String,
+        active: Bool,
+        mutedWhenActive: Bool = false,
+        showActiveRing: Bool
+    ) -> some View {
+        VStack(spacing: 3) {
+            ZStack {
+                if showActiveRing {
+                    Circle()
+                        .strokeBorder(SettingsTheme.mint, lineWidth: 1.5)
+                        .frame(width: 22, height: 22)
+                        .scaleEffect(active ? 1 : 0.6)
+                        .opacity(active ? 1 : 0)
+                }
+                Image(systemName: symbol)
+                    .font(.system(size: 15, weight: .medium))
+                    .contentTransition(SpringMotion.reducesMotion ? .identity : .symbolEffect(.replace))
+                    .foregroundStyle(
+                        active
+                            ? (mutedWhenActive ? RecorderStyle.ink.opacity(0.82) : RecorderStyle.ink)
+                            : RecorderStyle.faint
+                    )
+            }
+            .frame(width: 22, height: 22)
+
+            Text(appLocalized(title))
+                .font(.appUI(size: 10.5, weight: active && !mutedWhenActive ? .semibold : .medium))
+                .foregroundStyle(
+                    active
+                        ? (mutedWhenActive ? RecorderStyle.muted : RecorderStyle.ink)
+                        : RecorderStyle.faint
+                )
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .frame(width: Self.itemSize, height: Self.itemSize)
+        .animation(SpringMotion.layout, value: active)
     }
 }
 
@@ -360,13 +450,13 @@ private struct SettingsCameraBubble: View {
 
     var body: some View {
         let size: CGSize = switch shape {
-        case .circle, .roundedSquare: CGSize(width: 62, height: 62)
-        case .sourceAspect: CGSize(width: 100, height: 57)
+        case .circle, .roundedSquare: CGSize(width: 54, height: 54)
+        case .sourceAspect: CGSize(width: 82, height: 48)
         }
         let radius: CGFloat = switch shape {
-        case .circle: 31
-        case .roundedSquare: 15
-        case .sourceAspect: 10
+        case .circle: 27
+        case .roundedSquare: 13
+        case .sourceAspect: 9
         }
         let outline = RoundedRectangle(cornerRadius: radius, style: .continuous)
         outline
@@ -377,7 +467,7 @@ private struct SettingsCameraBubble: View {
                 Portrait()
                     .fill(LinearGradient(colors: [Color(red: 0.24, green: 0.27, blue: 0.34), Color(red: 0.14, green: 0.15, blue: 0.20)],
                                          startPoint: .top, endPoint: .bottom))
-                    .frame(width: 46, height: 46)
+                    .frame(width: 40, height: 40)
             }
             .clipShape(outline)
             .overlay { outline.strokeBorder(Color.white.opacity(0.9), lineWidth: 2) }
