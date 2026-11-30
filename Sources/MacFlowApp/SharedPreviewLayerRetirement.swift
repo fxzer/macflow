@@ -1,6 +1,7 @@
 import AppKit
 import CoreImage
 import Metal
+import os
 import QuartzCore
 
 /// CAMetalLayer is thread-safe for drawable acquisition but is not annotated
@@ -9,10 +10,22 @@ import QuartzCore
 final class PreviewLayerRetirementRequest: @unchecked Sendable {
     weak var layer: CAMetalLayer?
     let generation: UInt64
+    private let currentGeneration: OSAllocatedUnfairLock<UInt64>
 
-    init(layer: CAMetalLayer, generation: UInt64) {
+    init(layer: CAMetalLayer, generation: UInt64, currentGeneration: OSAllocatedUnfairLock<UInt64>) {
         self.layer = layer
         self.generation = generation
+        self.currentGeneration = currentGeneration
+    }
+
+    @discardableResult
+    func performIfCurrent(_ action: () -> Void) -> Bool {
+        // 闭包在渲染队列同步执行，捕获的 Metal 对象无需跨队列传递。
+        currentGeneration.withLockUnchecked { generation in
+            guard self.generation == generation else { return false }
+            action()
+            return true
+        }
     }
 }
 
@@ -65,8 +78,10 @@ extension SharedRenderedPreviewNSView {
     func suspendPreviewBackingLayer() {
         guard wantsLayer else { return }
 
-        previewRetirementGeneration &+= 1
-        let retirementGeneration = previewRetirementGeneration
+        let retirementGeneration = previewRetirementGeneration.withLock { generation in
+            generation &+= 1
+            return generation
+        }
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -79,7 +94,8 @@ extension SharedRenderedPreviewNSView {
             previewLayer.isHidden = true
             let request = PreviewLayerRetirementRequest(
                 layer: previewLayer,
-                generation: retirementGeneration
+                generation: retirementGeneration,
+                currentGeneration: previewRetirementGeneration
             )
             // Queue the retirement behind all already-submitted preview work.
             // The same Metal command queue then guarantees the 2×2 drawable is
@@ -102,13 +118,15 @@ extension SharedRenderedPreviewNSView {
     nonisolated func presentTinyRetirementDrawable(
         _ request: PreviewLayerRetirementRequest
     ) {
-        guard request.generation == previewRetirementGeneration,
-              let previewLayer = request.layer else { return }
+        dispatchPrecondition(condition: .onQueue(renderQueue))
+        guard let previewLayer = request.layer else { return }
+        guard request.performIfCurrent({
+            previewLayer.drawableSize = CGSize(width: 2, height: 2)
+        }) else { return }
         guard let device = previewLayer.device else {
             finishTinyRetirementDrawable(request)
             return
         }
-        previewLayer.drawableSize = CGSize(width: 2, height: 2)
         if queueCommandQueue == nil {
             queueCommandQueue = device.makeCommandQueue()
         }
@@ -137,11 +155,14 @@ extension SharedRenderedPreviewNSView {
             return
         }
         encoder.endEncoding()
-        commandBuffer.present(drawable)
-        commandBuffer.addCompletedHandler { [weak self, request] _ in
-            self?.finishTinyRetirementDrawable(request)
+        // nextDrawable() 可能等到窗口恢复后才返回。只锁定提交，避免主线程等待 drawable 或 GPU。
+        request.performIfCurrent {
+            commandBuffer.present(drawable)
+            commandBuffer.addCompletedHandler { [weak self, request] _ in
+                self?.finishTinyRetirementDrawable(request)
+            }
+            commandBuffer.commit()
         }
-        commandBuffer.commit()
     }
 
     nonisolated func finishTinyRetirementDrawable(
@@ -162,7 +183,7 @@ extension SharedRenderedPreviewNSView {
     ) {
         guard PreviewLayerRetirementPolicy.shouldFinalize(
                   requestedGeneration: generation,
-                  latestGeneration: previewRetirementGeneration,
+                  latestGeneration: previewRetirementGeneration.withLock { $0 },
                   isSuspended: presentationIsSuspended,
                   ownsRequestedLayer: layer === previewLayer
               ) else { return }
@@ -180,7 +201,7 @@ extension SharedRenderedPreviewNSView {
     func installPreviewBackingLayerIfNeeded() {
         // Cancel an in-flight retirement before it can dismantle the layer the
         // returning foreground window is about to reuse.
-        previewRetirementGeneration &+= 1
+        previewRetirementGeneration.withLock { $0 &+= 1 }
         if !wantsLayer {
             wantsLayer = true
         }
@@ -189,9 +210,11 @@ extension SharedRenderedPreviewNSView {
         // A restored window can hand back the very layer that background
         // retirement stripped (`device = nil`, 2×2 drawable, hidden) instead
         // of a fresh `makeBackingLayer()` instance. Re-apply the full Metal
-        // configuration so the first resumed render can acquire a real
-        // drawable; `renderCurrentFrame()` restores the full drawable size.
-        Self.configurePreviewMetalLayer(previewLayer)
+        // configuration only on a stripped layer. The first queued render
+        // restores the full drawable size before acquiring a drawable.
+        if previewLayer.device == nil {
+            Self.configurePreviewMetalLayer(previewLayer)
+        }
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)

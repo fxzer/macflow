@@ -63,6 +63,26 @@ final class PerspectivePatternTests: XCTestCase {
         XCTAssertNotNil(prepared())
     }
 
+    func testPreparedCacheInvalidatesBlurWhenWallpaperRevisionChanges() throws {
+        let rect = CGRect(x: 0, y: 0, width: 128, height: 72)
+        let size = CompositionSize(width: rect.width, height: rect.height)
+        let scene = FrameBackgroundScene(
+            source: .systemImage(absolutePath: "/wallpaper.heic"), blurRadius: 4
+        )
+        var cache = PreviewPreparedBackgroundCache()
+        let before = try XCTUnwrap(cache.image(
+            scene: scene, canvasSize: size,
+            wallpaperSource: CIImage(color: .blue).cropped(to: rect), wallpaperRevision: 1
+        ))
+        let after = try XCTUnwrap(cache.image(
+            scene: scene, canvasSize: size,
+            wallpaperSource: CIImage(color: .red).cropped(to: rect), wallpaperRevision: 2
+        ))
+
+        XCTAssertEqual(cache.wallpaperBlurComputeCount, 2)
+        XCTAssertGreaterThan(difference(raster(before), raster(after)), 0.1)
+    }
+
     func testPerspectiveMotionAndSpotlightRenderIndependently() {
         let rect = CGRect(x: 0, y: 0, width: 640, height: 360)
         let still = FrameBackgroundScene(source: .pattern(.obsidianGrid), blurRadius: 0, patternPerspective3D: true)

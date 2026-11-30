@@ -16,6 +16,7 @@ extension SharedRenderedPreviewNSView {
         submissionCompletion: @escaping @Sendable (Bool) -> Void,
         presentationCompletion: @escaping @Sendable (Bool) -> Void
     ) {
+        dispatchPrecondition(condition: .onQueue(renderQueue))
         let timing = job.diagnostics
         let renderStarted = timing == nil ? 0 : CACurrentMediaTime()
         var didSubmit = false
@@ -45,8 +46,16 @@ extension SharedRenderedPreviewNSView {
             submissionCompletion(false)
             return
         }
-        if self.queueColorContract != job.colorContract {
-            self.queueColorContract = job.colorContract
+        if queueCommandQueue?.device !== device {
+            queueCommandQueue = device.makeCommandQueue()
+            queueContext = nil
+        }
+        guard let commandQueue = queueCommandQueue else {
+            submissionCompletion(false)
+            return
+        }
+        if queueContext == nil || queueColorContract != job.colorContract {
+            queueColorContract = job.colorContract
             // The screen projection, chrome, border and shadow graph changes
             // every animation frame. Context-wide intermediate caching retains
             // those one-frame Metal resources and lets a long preview grow far
@@ -54,35 +63,29 @@ extension SharedRenderedPreviewNSView {
             // their own explicit `insertingIntermediate(cache: true)` boundary,
             // so keep that reuse while allowing all transient frame graphs to
             // be released as soon as their command buffer finishes.
-            guard let commandQueue = device.makeCommandQueue() else {
-                submissionCompletion(false)
-                return
-            }
-            self.queueContext = job.colorProfile.makeMetalContext(
+            // 色彩配置变化时沿用 Metal 队列，恢复帧依旧排在已经提交的退役帧之后。
+            queueContext = job.colorProfile.makeMetalContext(
                 commandQueue: commandQueue,
                 cacheIntermediates: false
             )
-            self.queueCommandQueue = commandQueue
-            self.queuePreparedEffectSignatures.removeAll(keepingCapacity: false)
+            queuePreparedEffectSignatures.removeAll(keepingCapacity: false)
         }
-        guard let context = self.queueContext,
-              let commandQueue = self.queueCommandQueue else {
+        guard let context = queueContext else {
             submissionCompletion(false)
             return
         }
-        guard let rendered = SharedPreviewFramePipeline.render(
-                  plan: job.plan,
-                  resources: job.resources
-              ) else {
+        // 只有已通过背压限制的任务才准备背景，静态 3D 遮罩也在此栅格化。
+        var resources = job.resources
+        resources.preparedBackground = queuePreparedBackgroundCache.image(
+            scene: job.plan.scene.background,
+            canvasSize: job.canvasSize,
+            wallpaperSource: resources.wallpaper,
+            wallpaperRevision: job.wallpaperRevision
+        )
+        guard let rendered = SharedPreviewFramePipeline.render(plan: job.plan, resources: resources) else {
             submissionCompletion(false)
             return
         }
-        // Track visibility changes resize the monitor while a previous paused
-        // frame can still be waiting on this queue. CAMetalLayer hands that old
-        // job a drawable using the *new* live size; rendering the old bounds
-        // into it fills only one side and leaves a persistent black strip.
-        // Reject the mismatched surface and let the main actor immediately
-        // resubmit the newest scene/size contract.
         let expectedTextureWidth = max(
             Int(job.destinationPixelSize.width.rounded()),
             2
@@ -100,6 +103,13 @@ extension SharedRenderedPreviewNSView {
         let scaled = Self.previewDestinationImage(rendered, canvasSize: job.canvasSize,
                                                   bounds: displayBounds)
         let graphFinished = timing == nil ? 0 : CACurrentMediaTime()
+        // 正常尺寸和退役尺寸由同一队列写入，恢复帧在旧退役任务之后取得正确尺寸。
+        if job.metalLayer.drawableSize != job.destinationPixelSize {
+            job.metalLayer.drawableSize = job.destinationPixelSize
+        }
+        if job.metalLayer.colorspace !== job.colorProfile.outputColorSpace {
+            job.metalLayer.colorspace = job.colorProfile.outputColorSpace
+        }
         // Resolve and validate before encoding. The Swift texture-provider
         // callback cannot return nil, whereas a resized/retired CAMetalLayer
         // legitimately may. Do not force-unwrap or allocate a second full-size
@@ -181,6 +191,6 @@ extension SharedRenderedPreviewNSView {
         didSubmit = true
         submissionCompletion(true)
 
-        scheduleEffectPreparation(for: job, context: context, device: device)
+        scheduleEffectPreparation(for: job, resources: resources, context: context, device: device)
     }
 }

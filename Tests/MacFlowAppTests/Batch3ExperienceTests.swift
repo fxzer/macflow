@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import SwiftUI
 import XCTest
 @testable import MacFlowApp
@@ -97,6 +98,41 @@ final class Batch3ExperienceTests: XCTestCase {
         XCTAssertTrue(window.isVisible)
         XCTAssertEqual(window.alphaValue, 1)
         XCTAssertFalse(window.ignoresMouseEvents)
+    }
+
+    func testResumingPreviewRejectsRetirementThatAlreadySetTinySize() async throws {
+        _ = NSApplication.shared
+        let view = SharedRenderedPreviewNSView(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
+        let layer = try XCTUnwrap(view.layer as? CAMetalLayer)
+        let request = PreviewLayerRetirementRequest(
+            layer: layer,
+            generation: view.previewRetirementGeneration.withLock { $0 },
+            currentGeneration: view.previewRetirementGeneration
+        )
+
+        let beganRetirement: Bool = await withCheckedContinuation { continuation in
+            view.renderQueue.async {
+                let accepted = request.performIfCurrent {
+                    request.layer?.drawableSize = CGSize(width: 2, height: 2)
+                }
+                continuation.resume(returning: accepted)
+            }
+        }
+        XCTAssertTrue(beganRetirement)
+        view.installPreviewBackingLayerIfNeeded()
+
+        let resumedSize = CGSize(width: 640, height: 360)
+        let result: (accepted: Bool, size: CGSize?) = await withCheckedContinuation { continuation in
+            view.renderQueue.async {
+                request.layer?.drawableSize = resumedSize
+                let accepted = request.performIfCurrent {
+                    request.layer?.drawableSize = CGSize(width: 2, height: 2)
+                }
+                continuation.resume(returning: (accepted, request.layer?.drawableSize))
+            }
+        }
+        XCTAssertFalse(result.accepted)
+        XCTAssertEqual(result.size, resumedSize)
     }
 
     func testToolbarTitleStaysCenteredAndNeverOverlapsActionsAtMinimumWindowWidth() {

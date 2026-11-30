@@ -150,7 +150,6 @@ final class SharedRenderedPreviewNSView: NSView {
     private var stickerImages: [String: NSImage] = [:]
     private var stickerFrames: [String: CIImage] = [:]
     private var wallpaperRevision: UInt64 = 0
-    private var preparedBackgroundCache = PreviewPreparedBackgroundCache()
     private var ambientAnchorHostTime: CFTimeInterval?
     private var ambientAnchorOutputTime: TimeInterval = 0
     private var ambientLastRenderHostTime: CFTimeInterval = 0
@@ -202,13 +201,13 @@ final class SharedRenderedPreviewNSView: NSView {
         isPlaying: false
     )
     nonisolated(unsafe) var presentationEpochID: UInt64 = 0
-    /// Main actor issues/cancels retirement generations; the render queue reads
-    /// this aligned token before touching a layer whose window may have resumed.
-    nonisolated(unsafe) var previewRetirementGeneration: UInt64 = 0
+    /// 主线程更新退役代次，渲染队列在写入退役尺寸和提交空白帧时各自校验。
+    let previewRetirementGeneration = OSAllocatedUnfairLock(initialState: UInt64(0))
     /// 仅 renderQueue 访问的上下文缓存。
     nonisolated(unsafe) var queueContext: CIContext?
     nonisolated(unsafe) var queueColorContract: FrameColorContract?
     nonisolated(unsafe) var queueCommandQueue: MTLCommandQueue?
+    nonisolated(unsafe) var queuePreparedBackgroundCache = PreviewPreparedBackgroundCache()
     nonisolated(unsafe) var queuePreparedEffectSignatures = Set<
         PreviewEffectPrewarmSignature
     >()
@@ -268,7 +267,6 @@ final class SharedRenderedPreviewNSView: NSView {
         stickerImages = [:]
         stickerFrames = [:]
         wallpaperRevision &+= 1
-        preparedBackgroundCache.reset()
         ambientAnchorHostTime = nil
         ambientAnchorOutputTime = 0
         ambientLastRenderHostTime = 0
@@ -319,6 +317,7 @@ final class SharedRenderedPreviewNSView: NSView {
             queueContext = nil
             queueColorContract = nil
             queueCommandQueue = nil
+            queuePreparedBackgroundCache.reset()
             queuePreparedEffectSignatures.removeAll(keepingCapacity: false)
         }
     }
@@ -467,7 +466,6 @@ final class SharedRenderedPreviewNSView: NSView {
                 wallpaperFrame = Self.ciImage(from: wallpaperImage)
             }
             wallpaperRevision &+= 1
-            preparedBackgroundCache.reset()
             contentRevision &+= 1
         }
         if self.wallpaperVideoURL != wallpaperVideoURL {
@@ -479,7 +477,6 @@ final class SharedRenderedPreviewNSView: NSView {
             // supersedes this poster below.
             wallpaperFrame = Self.ciImage(from: wallpaperImage)
             wallpaperRevision &+= 1
-            preparedBackgroundCache.reset()
             contentRevision &+= 1
         }
         wallpaperVideoPlayback.onFrameAvailable = { [weak self] in
@@ -683,7 +680,6 @@ final class SharedRenderedPreviewNSView: NSView {
             wallpaperFrame = videoWallpaperFrame
             wallpaperVideoHasLiveFrame = true
             wallpaperRevision &+= 1
-            preparedBackgroundCache.reset()
             contentRevision &+= 1
         }
         // Preserve an exact paused decode as the live-output fallback. The
@@ -745,13 +741,7 @@ final class SharedRenderedPreviewNSView: NSView {
             // compositor skip that layer without cloning every scene merely
             // to delete its cursor fields.
             cursor: separatesCursor ? nil : cursorFrame,
-            stickers: stickerFrames,
-            preparedBackground: preparedBackgroundCache.image(
-                scene: semanticScene.background,
-                canvasSize: semanticScene.canvasSize,
-                wallpaperSource: wallpaperFrame,
-                wallpaperRevision: wallpaperRevision
-            )
+            stickers: stickerFrames
         )
 
         // PRE-007: `semanticScene` is already evaluated at the selected raster
@@ -770,12 +760,6 @@ final class SharedRenderedPreviewNSView: NSView {
         let destinationPixelSize = CanvasPreviewRasterPolicy.drawablePixelSize(
             rasterCanvasSize: semanticScene.canvasSize
         )
-        if previewLayer.drawableSize != destinationPixelSize {
-            previewLayer.drawableSize = destinationPixelSize
-        }
-        if previewLayer.colorspace !== colorProfile.outputColorSpace {
-            previewLayer.colorspace = colorProfile.outputColorSpace
-        }
         let signature = PreviewVisualSignature(
             plan: renderPlan,
             separatesCursor: separatesCursor,
@@ -816,6 +800,7 @@ final class SharedRenderedPreviewNSView: NSView {
             plan: renderPlan,
             effectPrewarmPlans: usesPausedFrame ? effectPrewarmPlans : [],
             resources: resources,
+            wallpaperRevision: wallpaperRevision,
             canvasSize: semanticScene.canvasSize,
             destinationPixelSize: destinationPixelSize,
             colorProfile: colorProfile,

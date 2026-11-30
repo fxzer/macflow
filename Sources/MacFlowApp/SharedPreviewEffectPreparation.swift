@@ -51,6 +51,7 @@ extension SharedRenderedPreviewNSView {
     /// no GPU wait and no retained collection of high-resolution output frames.
     nonisolated func scheduleEffectPreparation(
         for job: PreviewRenderJob,
+        resources: SharedFrameRenderResources,
         context: CIContext,
         device: MTLDevice,
         index: Int = 0
@@ -63,14 +64,14 @@ extension SharedRenderedPreviewNSView {
                   self.queueColorContract == job.colorContract else { return }
             let plan = job.effectPrewarmPlans[index]
             let signature = PreviewEffectPrewarmSignature(
-                plan: plan, resources: job.resources, size: job.destinationPixelSize)
+                plan: plan, resources: resources, size: job.destinationPixelSize)
             if !self.queuePreparedEffectSignatures.contains(signature) {
                 // Bound metadata too. Changing many effects must not grow a
                 // lifetime history of graph signatures in the preview view.
                 if self.queuePreparedEffectSignatures.count >= 16 {
                     self.queuePreparedEffectSignatures.removeAll(keepingCapacity: true)
                 }
-                if Self.prepareEffect(plan: plan, job: job, context: context, device: device,
+                if Self.prepareEffect(plan: plan, resources: resources, job: job, context: context, device: device,
                                       isCurrent: {
                     job.generation == self.renderGeneration
                         && job.presentationEpochID == self.presentationEpochID
@@ -78,18 +79,21 @@ extension SharedRenderedPreviewNSView {
                     self.queuePreparedEffectSignatures.insert(signature)
                 }
             }
-            self.scheduleEffectPreparation(for: job, context: context, device: device, index: index + 1)
+            self.scheduleEffectPreparation(
+                for: job, resources: resources, context: context, device: device, index: index + 1
+            )
         }
     }
 
     nonisolated private static func prepareEffect(
         plan: FrameRenderPlan,
+        resources: SharedFrameRenderResources,
         job: PreviewRenderJob,
         context: CIContext,
         device: MTLDevice,
         isCurrent: () -> Bool
     ) -> Bool {
-        guard let rendered = SharedPreviewFramePipeline.render(plan: plan, resources: job.resources),
+        guard let rendered = SharedPreviewFramePipeline.render(plan: plan, resources: resources),
               isCurrent() else { return false }
         let width = max(Int(job.destinationPixelSize.width.rounded()), 2)
         let height = max(Int(job.destinationPixelSize.height.rounded()), 2)

@@ -25,6 +25,7 @@ struct PreviewRenderJob: @unchecked Sendable {
     /// paused idle, at the selected full raster size, without another decoder.
     let effectPrewarmPlans: [FrameRenderPlan]
     let resources: SharedFrameRenderResources
+    let wallpaperRevision: UInt64
     let canvasSize: CompositionSize
     /// Actual on-screen drawable size. The editor may display a 4K project in
     /// a 900-point canvas; rendering the authored 4K size and then multiplying
@@ -217,18 +218,12 @@ struct PreviewPreparedBackgroundCache {
     private struct Key: Equatable {
         let scene: FrameBackgroundScene
         let canvasSize: CompositionSize
-        let wallpaperRevision: UInt64
     }
 
-    private struct BlurredWallpaperKey: Equatable {
-        let wallpaperRevision: UInt64
-        /// 量化为 0.5px 壁纸像素等效模糊半径，拖动边距改变画布宽高比时不重复执行 5K 高斯模糊。
-        let quantizedWallpaperBlur: Int
-    }
-
+    private var wallpaperRevision: UInt64?
     private var key: Key?
     private var value: CIImage?
-    private var blurredWallpaperKey: BlurredWallpaperKey?
+    private var quantizedWallpaperBlur: Int?
     private var blurredWallpaper: CIImage?
     private(set) var wallpaperBlurComputeCount = 0
 
@@ -238,6 +233,10 @@ struct PreviewPreparedBackgroundCache {
         wallpaperSource: CIImage?,
         wallpaperRevision: UInt64
     ) -> CIImage? {
+        if self.wallpaperRevision != wallpaperRevision {
+            reset()
+            self.wallpaperRevision = wallpaperRevision
+        }
         if scene.isAnimated {
             key = nil
             value = nil
@@ -255,8 +254,7 @@ struct PreviewPreparedBackgroundCache {
         }
         let nextKey = Key(
             scene: scene,
-            canvasSize: canvasSize,
-            wallpaperRevision: wallpaperRevision
+            canvasSize: canvasSize
         )
         if key == nextKey, let value {
             return value
@@ -272,8 +270,7 @@ struct PreviewPreparedBackgroundCache {
             nextValue = preparedWallpaperBackground(
                 scene: scene,
                 canvasRect: canvasRect,
-                wallpaperSource: wallpaperSource,
-                wallpaperRevision: wallpaperRevision
+                wallpaperSource: wallpaperSource
             )
         } else {
             nextValue = SharedFrameRenderer.backgroundImage(
@@ -290,8 +287,7 @@ struct PreviewPreparedBackgroundCache {
     private mutating func preparedWallpaperBackground(
         scene: FrameBackgroundScene,
         canvasRect: CGRect,
-        wallpaperSource: CIImage,
-        wallpaperRevision: UInt64
+        wallpaperSource: CIImage
     ) -> CIImage {
         let sourceExtent = wallpaperSource.extent
         let normalizedSource = (sourceExtent.minX == 0 && sourceExtent.minY == 0)
@@ -307,12 +303,9 @@ struct PreviewPreparedBackgroundCache {
         if scene.blurRadius > 0 {
             let aspectFillScale = max(canvasRect.width / sourceWidth, canvasRect.height / sourceHeight)
             let wallpaperBlur = scene.blurRadius / max(aspectFillScale, 0.000_1)
+            // 量化为 0.5px 壁纸像素，画布尺寸变化时仍可复用相同半径的模糊壁纸。
             let quantizedBlurKey = max(1, Int((wallpaperBlur * 2).rounded()))
-            let nextBlurredKey = BlurredWallpaperKey(
-                wallpaperRevision: wallpaperRevision,
-                quantizedWallpaperBlur: quantizedBlurKey
-            )
-            if let cached = blurredWallpaper, blurredWallpaperKey == nextBlurredKey {
+            if let cached = blurredWallpaper, quantizedWallpaperBlur == quantizedBlurKey {
                 preparedWallpaper = cached
             } else {
                 let workingScale = SharedGaussianBlur.scale(
@@ -334,7 +327,7 @@ struct PreviewPreparedBackgroundCache {
                     bounds: workingBounds,
                     clampsEdges: true
                 ).insertingIntermediate(cache: true)
-                blurredWallpaperKey = nextBlurredKey
+                quantizedWallpaperBlur = quantizedBlurKey
                 blurredWallpaper = blurred
                 wallpaperBlurComputeCount += 1
                 preparedWallpaper = blurred
@@ -364,9 +357,10 @@ struct PreviewPreparedBackgroundCache {
     }
 
     mutating func reset() {
+        wallpaperRevision = nil
         key = nil
         value = nil
-        blurredWallpaperKey = nil
+        quantizedWallpaperBlur = nil
         blurredWallpaper = nil
     }
 }
