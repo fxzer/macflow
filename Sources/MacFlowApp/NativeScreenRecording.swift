@@ -1009,7 +1009,10 @@ enum NativeScreenRecordingFinalizer {
     static func muxSystemAudio(
         _ audio: NativeSystemAudioCaptureResult,
         videoStartedAtHostTime: TimeInterval,
-        into videoURL: URL
+        into videoURL: URL,
+        replaceVideo: @Sendable (URL, URL) throws -> Void = {
+            _ = try FileManager.default.replaceItemAt($0, withItemAt: $1)
+        }
     ) async throws {
         let videoAsset = AVURLAsset(url: videoURL)
         let audioAsset = AVURLAsset(url: audio.outputURL)
@@ -1075,7 +1078,9 @@ enum NativeScreenRecordingFinalizer {
         )
         defer { try? FileManager.default.removeItem(at: temporaryURL) }
         try await exporter.export(to: temporaryURL, as: .mp4)
-        _ = try FileManager.default.replaceItemAt(videoURL, withItemAt: temporaryURL)
+        try replaceVideo(videoURL, temporaryURL)
+        // 主视频替换完成前，独立音轨是唯一可恢复的系统声音文件。
+        try? FileManager.default.removeItem(at: audio.outputURL)
         let message = "muxed independent system audio offset="
             + "\(String(format: "%.4f", rawOffset))s "
             + "duration=\(String(format: "%.3f", maximumDuration))s "

@@ -280,7 +280,7 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
         if configuration.recordsSystemAudio {
             if #available(macOS 15.0, *) {
                 let audioURL = outputURL.deletingLastPathComponent().appendingPathComponent(
-                    ".independent-system-audio-\(UUID().uuidString).m4a"
+                    "independent-system-audio-\(UUID().uuidString).m4a"
                 )
                 nativeSystemAudioOutput = try NativeSystemAudioCaptureOutput(
                     outputURL: audioURL
@@ -853,7 +853,6 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
 
     private func performStop(stream: SCStream, run: ScreenRecorderRunToken) async throws -> URL? {
         let nativeAudioTemporaryURL = nativeSystemAudioOutput?.outputURL
-        var preservesIndependentAudio = false
         let expectedNativeSystemAudio = nativeSystemAudioOutput != nil
         let nativeAudioDiagnosticsBeforeStop = await nativeSystemAudioOutput?
             .currentDiagnostics()
@@ -920,6 +919,8 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
         }
         measurementTask?.cancel()
         measurementTask = nil
+        var warnings: [String] = []
+        var didMuxIndependentAudio = false
         defer {
             self.endPerformanceActivity()
             self.stream = nil
@@ -941,12 +942,14 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
             isCapturing = false
             isPaused = false
             firstFrameStartedAt = nil
-            if !preservesIndependentAudio, let nativeAudioTemporaryURL {
+            if nativeAudioResult == nil, let nativeAudioTemporaryURL {
                 try? FileManager.default.removeItem(at: nativeAudioTemporaryURL)
+            } else if nativeAudioResult != nil, !didMuxIndependentAudio {
+                warnings.append(appLocalized("系统声音已单独保存在项目文件夹内。"))
             }
+            lastStopWarning = warnings.isEmpty ? nil : warnings.joined(separator: appLocalized("；"))
             _ = runSafety.end(run)
         }
-        var warnings: [String] = []
         if let failure = editorWindowRefresh.failureMessage { warnings.append(failure) }
         if let streamStopError {
             warnings.append(appErrorDescription(streamStopError))
@@ -955,6 +958,9 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
             warnings.append(String(format: appLocalized("系统声音保存失败，已为你保留录屏画面：%@"), appErrorDescription(nativeAudioFinishError)))
         } else if expectedNativeSystemAudio, nativeAudioResult == nil {
             warnings.append(appLocalized("没有录到系统声音，已为你保留录屏画面"))
+        }
+        if let nativeAudioResult, nativeAudioResult.droppedSampleCount > 0 {
+            warnings.append(String(format: appLocalized("系统声音写入过慢，有 %ld 段声音未能录全"), nativeAudioResult.droppedSampleCount))
         }
 
         if usesNativeRecordingOutput {
@@ -972,57 +978,28 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
             )
             warnings.append(contentsOf: result.warnings)
             if result.canMuxAudio, let nativeAudioResult {
-                if let nativeFirstFrameHostTime {
-                    do {
-                        try await NativeScreenRecordingFinalizer.muxSystemAudio(
-                            nativeAudioResult,
-                            videoStartedAtHostTime: nativeFirstFrameHostTime,
-                            into: finalURL
-                        )
-                    } catch {
-                        warnings.append(String(format: appLocalized("系统声音合并失败，已为你保留录屏画面：%@"), appErrorDescription(error)))
-                    }
-                } else {
-                    warnings.append(appLocalized("系统声音无法对齐画面时间，已为你保留录屏画面"))
-                }
-                if nativeAudioResult.droppedSampleCount > 0 {
-                    warnings.append(String(format: appLocalized("系统声音写入过慢，有 %ld 段声音未能录全"), nativeAudioResult.droppedSampleCount))
-                }
-            }
-            if !result.canMuxAudio, nativeAudioResult != nil {
-                preservesIndependentAudio = true
-                warnings.append(appLocalized("系统声音已单独保存在项目文件夹内。"))
+                didMuxIndependentAudio = await mergeIndependentSystemAudio(
+                    nativeAudioResult, into: finalURL, warnings: &warnings
+                )
             }
             lastMeasurement = try? await NativeScreenRecordingFinalizer.measurement(
                 at: finalURL,
                 target: requestedFrameRate
             )
             liveMeasurement = lastMeasurement
-            lastStopWarning = warnings.isEmpty ? nil : warnings.joined(separator: appLocalized("；"))
             return finalURL
         }
 
         guard let captureOutput else { throw ScreenRecorderError.cannotCreateWriter }
         lastMeasurement = try await captureOutput.finish()
-        lastSystemAudioDiagnostics = await captureOutput.currentAudioDiagnostics()
+        if lastSystemAudioDiagnostics == nil {
+            lastSystemAudioDiagnostics = await captureOutput.currentAudioDiagnostics()
+        }
         liveMeasurement = lastMeasurement
         if let nativeAudioResult {
-            if #available(macOS 15.0, *), let nativeFirstFrameHostTime {
-                do {
-                    try await NativeScreenRecordingFinalizer.muxSystemAudio(
-                        nativeAudioResult,
-                        videoStartedAtHostTime: nativeFirstFrameHostTime,
-                        into: captureOutput.outputURL
-                    )
-                } catch {
-                    warnings.append(String(format: appLocalized("系统声音合并失败，已为你保留录屏画面：%@"), appErrorDescription(error)))
-                }
-            } else {
-                warnings.append(appLocalized("系统声音无法对齐画面时间，已为你保留录屏画面"))
-            }
-            if nativeAudioResult.droppedSampleCount > 0 {
-                warnings.append(String(format: appLocalized("系统声音写入过慢，有 %ld 段声音未能录全"), nativeAudioResult.droppedSampleCount))
-            }
+            didMuxIndependentAudio = await mergeIndependentSystemAudio(
+                nativeAudioResult, into: captureOutput.outputURL, warnings: &warnings
+            )
         }
         let droppedAudioSamples = await captureOutput.droppedAudioSamples()
         if let secondaryStreamTerminalError {
@@ -1031,8 +1008,27 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
         if droppedAudioSamples > 0 {
             warnings.append(String(format: appLocalized("系统声音写入过慢，有 %ld 段声音未能录全"), droppedAudioSamples))
         }
-        lastStopWarning = warnings.isEmpty ? nil : warnings.joined(separator: appLocalized("；"))
         return captureOutput.outputURL
+    }
+
+    private func mergeIndependentSystemAudio(
+        _ audio: NativeSystemAudioCaptureResult,
+        into videoURL: URL,
+        warnings: inout [String]
+    ) async -> Bool {
+        guard #available(macOS 15.0, *), let nativeFirstFrameHostTime else {
+            warnings.append(appLocalized("系统声音无法对齐画面时间，已为你保留录屏画面"))
+            return false
+        }
+        do {
+            try await NativeScreenRecordingFinalizer.muxSystemAudio(
+                audio, videoStartedAtHostTime: nativeFirstFrameHostTime, into: videoURL
+            )
+            return true
+        } catch {
+            warnings.append(String(format: appLocalized("系统声音合并失败，已为你保留录屏画面：%@"), appErrorDescription(error)))
+            return false
+        }
     }
 
     func systemAudioDiagnostics() async -> AudioCaptureDiagnostics? {

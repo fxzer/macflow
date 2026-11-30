@@ -114,6 +114,56 @@ final class RecordingRecoveryRegressionTests: XCTestCase {
         }
     }
 
+    func testIndependentSystemAudioSurvivesFailedVideoReplacement() async throws {
+        guard #available(macOS 15.0, *) else { throw XCTSkip("需要苹果原生录制后端") }
+        let (root, session) = try makeSession()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let videoURL = session.screenRecordingURL
+        try await writeLifecycleTestVideo(to: videoURL)
+        let audio = try writeIndependentAudio(beside: videoURL)
+        let originalVideo = try Data(contentsOf: videoURL)
+
+        do {
+            try await NativeScreenRecordingFinalizer.muxSystemAudio(
+                audio, videoStartedAtHostTime: 10, into: videoURL
+            ) { _, stagedVideo in
+                guard FileManager.default.fileExists(atPath: stagedVideo.path) else {
+                    throw CocoaError(.fileNoSuchFile)
+                }
+                throw CocoaError(.fileWriteOutOfSpace)
+            }
+            XCTFail("主视频替换失败应报告错误")
+        } catch let error as CocoaError {
+            XCTAssertEqual(error.code, .fileWriteOutOfSpace)
+        }
+
+        XCTAssertEqual(try Data(contentsOf: videoURL), originalVideo)
+        let recoveredAudio = try AVAudioFile(forReading: audio.outputURL)
+        XCTAssertGreaterThan(recoveredAudio.length, 0)
+        let remainingFiles = try FileManager.default.contentsOfDirectory(
+            atPath: videoURL.deletingLastPathComponent().path
+        )
+        XCTAssertEqual(Set(remainingFiles), [videoURL.lastPathComponent, audio.outputURL.lastPathComponent])
+    }
+
+    func testIndependentSystemAudioIsRemovedAfterSuccessfulMux() async throws {
+        guard #available(macOS 15.0, *) else { throw XCTSkip("需要苹果原生录制后端") }
+        let (root, session) = try makeSession()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let videoURL = session.screenRecordingURL
+        try await writeLifecycleTestVideo(to: videoURL)
+        let audio = try writeIndependentAudio(beside: videoURL)
+
+        try await NativeScreenRecordingFinalizer.muxSystemAudio(audio, videoStartedAtHostTime: 10, into: videoURL)
+
+        let result = AVURLAsset(url: videoURL)
+        let videoTracks = try await result.loadTracks(withMediaType: .video)
+        let audioTracks = try await result.loadTracks(withMediaType: .audio)
+        XCTAssertEqual(videoTracks.count, 1)
+        XCTAssertEqual(audioTracks.count, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: audio.outputURL.path))
+    }
+
     func testRecoveryCheckpointSurvivesPerformanceLogWriteFailure() async throws {
         let (root, session) = try makeSession()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -153,6 +203,23 @@ final class RecordingRecoveryRegressionTests: XCTestCase {
         XCTAssertFalse(clock.accepts(time(121.99)))
         XCTAssertEqual(clock.removedDuration.seconds, 5, accuracy: 0.0001)
         XCTAssertEqual((time(122.02) - videoOrigin - clock.removedDuration).seconds, 17.02, accuracy: 0.0001)
+    }
+
+    private func writeIndependentAudio(beside videoURL: URL) throws -> NativeSystemAudioCaptureResult {
+        let audioURL = videoURL.deletingLastPathComponent().appendingPathComponent("independent-system-audio.m4a")
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 24_000))
+        buffer.frameLength = buffer.frameCapacity
+        try XCTUnwrap(buffer.floatChannelData?[0]).initialize(repeating: 0.1, count: Int(buffer.frameLength))
+        let writer = try AVAudioFile(forWriting: audioURL, settings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: format.sampleRate, AVNumberOfChannelsKey: 1,
+        ])
+        try writer.write(from: buffer)
+        return NativeSystemAudioCaptureResult(
+            outputURL: audioURL,
+            firstRawPresentationTime: 10,
+            diagnostics: AudioCaptureDiagnostics(receivedSampleBuffers: 1, appendedSampleBuffers: 1, elapsed: 0.5)
+        )
     }
 
     private func makeSession() throws -> (root: URL, session: RecordingSession) {
