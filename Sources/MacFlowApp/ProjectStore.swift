@@ -1440,10 +1440,6 @@ enum ProjectStore {
         )
     }
 
-    static func recentProjectSummaries(limit: Int = 8) -> [RecentProjectSummary] {
-        recentProjectURLs(limit: limit).map { projectSummary(at: $0) }
-    }
-
     @MainActor
     static func renamePackage(at currentURL: URL, toTitle newTitle: String) throws -> URL {
         let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -211,36 +211,30 @@ final class ProjectHistoryAndStatusMenuTests: XCTestCase {
             phase: .setup,
             hasActiveEditor: false,
             isManualGuideActive: false,
-            showsPermissionGate: false,
-            hasRecentProject: true
+            showsPermissionGate: false
         )
         XCTAssertTrue(setupPolicy.canStartRecording)
         XCTAssertTrue(setupPolicy.canOpenProjectHistory)
-        XCTAssertTrue(setupPolicy.canOpenLastProject)
         XCTAssertFalse(setupPolicy.showsCurrentWindowFocusItem)
 
         let recordingPolicy = RecorderStatusMenuPolicy(
             phase: .recording,
             hasActiveEditor: false,
             isManualGuideActive: false,
-            showsPermissionGate: false,
-            hasRecentProject: true
+            showsPermissionGate: false
         )
         XCTAssertFalse(recordingPolicy.canStartRecording)
         XCTAssertFalse(recordingPolicy.canOpenProjectHistory)
-        XCTAssertFalse(recordingPolicy.canOpenLastProject)
         XCTAssertFalse(recordingPolicy.canToggleAudioDefaults)
 
         let editorPolicy = RecorderStatusMenuPolicy(
             phase: .editor,
             hasActiveEditor: true,
             isManualGuideActive: false,
-            showsPermissionGate: false,
-            hasRecentProject: false
+            showsPermissionGate: false
         )
         XCTAssertTrue(editorPolicy.canStartRecording)
         XCTAssertTrue(editorPolicy.canOpenProjectHistory)
-        XCTAssertFalse(editorPolicy.canOpenLastProject)
         XCTAssertTrue(editorPolicy.showsCurrentWindowFocusItem)
 
         let keyEquiv = RecorderStatusMenuController.menuKeyEquivalent(for: .standard)
@@ -249,7 +243,7 @@ final class ProjectHistoryAndStatusMenuTests: XCTestCase {
     }
 
     @MainActor
-    func testStatusMenuDoesNotDuplicateStopOrCancelItemDuringRecordingAndPreparing() {
+    func testStatusMenuDoesNotDuplicateStopOrCancelItemDuringRecordingAndPreparing() throws {
         _ = NSApplication.shared
         let model = AppModel(workspace: ProjectWorkspace(), purpose: .editing)
         let controller = RecorderStatusMenuController(
@@ -276,8 +270,18 @@ final class ProjectHistoryAndStatusMenuTests: XCTestCase {
         XCTAssertEqual(cancelItems.count, 1)
         XCTAssertEqual(cancelItems.first?.keyEquivalent, "r")
 
+        let recent = try makeProjectPackage(in: tempRoot, name: "Recent", title: "菜单测试项目",
+            modificationDate: Date())
+        model.recentProjects = [recent]
         model.phase = .setup
         controller.rebuildMenu(menu)
+        XCTAssertFalse(menu.items.contains { $0.representedObject is URL || $0.title == appLocalized("最近项目") })
+        let groups = menu.items.split(whereSeparator: { $0.isSeparatorItem }).map { $0.map(\.title) }
+        XCTAssertEqual(groups.count, 4)
+        XCTAssertEqual(groups.first, ["新建录制…", "录制显示器", "录制窗口", "录制区域", "录制 iOS 设备"].map { appLocalized($0) })
+        XCTAssertEqual(groups.dropFirst().first, ["系统声音", "麦克风"].map { appLocalized($0) })
+        XCTAssertEqual(groups.dropFirst(2).first?.suffix(3).map { $0 },
+            ["打开项目…", "显示录制历史…", "打开成品文件夹"].map { appLocalized($0) })
         XCTAssertEqual(menu.items.filter { $0.title == appLocalized("新建录制…") }.count, 1)
         XCTAssertEqual(menu.items.filter { $0.title == appLocalized("结束录制") }.count, 0)
         XCTAssertEqual(menu.items.filter { $0.title == appLocalized("使用引导…") }.count, 0)

@@ -1,18 +1,13 @@
 import AppKit
 import Foundation
 
-/// Shared recent-projects and export-folder actions for both the Dock menu and
-/// the status-bar menu so neither exposes `.macflowproject` suffixes or duplicates
-/// menu-construction logic.
+/// Dock 最近项目菜单及两个菜单共用的成品目录操作。
 @MainActor
 enum RecorderRecentMenuBuilder {
     nonisolated static let inlineLimit = 3
     nonisolated static let totalLimit = 12
 
-    static func resolvedEntries(
-        model: AppModel?,
-        cachedSummaries: [RecentProjectSummary] = []
-    ) -> [RecentProjectSummary] {
+    static func resolvedEntries(model: AppModel?) -> [RecentProjectSummary] {
         var entries: [RecentProjectSummary] = []
         var seenPaths: Set<String> = []
 
@@ -37,10 +32,6 @@ enum RecorderRecentMenuBuilder {
                 appendUnique(fallbackSummary(for: url))
                 if entries.count >= totalLimit { return entries }
             }
-        }
-        for summary in cachedSummaries {
-            appendUnique(summary)
-            if entries.count >= totalLimit { return entries }
         }
         for path in ProjectStore.rememberedRecentProjectPaths() {
             let url = URL(fileURLWithPath: path, isDirectory: true)
