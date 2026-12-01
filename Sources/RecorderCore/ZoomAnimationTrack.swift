@@ -129,7 +129,8 @@ public struct ZoomAnimationTrack: Equatable, Sendable {
                 } else {
                     inherited = ZoomSample(scale: previous.scale,
                         focus: ZoomInterpolator.automaticTargetFocus(for: previous,
-                            automaticFocus: previousFocus), framingProgress: 1)
+                            automaticFocus: previousFocus), framingProgress: 1,
+                        isAutomaticFocus: previous.origin == .automatic)
                 }
             }
         }

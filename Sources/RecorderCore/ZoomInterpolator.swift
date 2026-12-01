@@ -88,7 +88,8 @@ public enum ZoomInterpolator {
                     framingProgress: 1,
                     targetScale: interpolate(inheritedStart.scale, clip.scale, progress),
                     viewportTransition: .blend(from: inheritedStart,
-                        to: ZoomSample(scale: clip.scale, focus: targetFocus, framingProgress: 1),
+                        to: ZoomSample(scale: clip.scale, focus: targetFocus, framingProgress: 1,
+                            isAutomaticFocus: clip.origin == .automatic),
                         progress: progress))
             }
             if time <= clip.endTime { return entrySample(zoomProgress) }
@@ -104,7 +105,8 @@ public enum ZoomInterpolator {
             // focus from the centre created the old centre-first zoom-and-slide.
             focus: targetFocus,
             framingProgress: zoomProgress,
-            targetScale: clip.scale
+            targetScale: clip.scale,
+            isAutomaticFocus: clip.origin == .automatic
         )
     }
 

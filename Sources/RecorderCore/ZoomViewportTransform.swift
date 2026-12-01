@@ -10,6 +10,7 @@ public struct ZoomSample: Equatable, Sendable {
     public var focus: NormalizedPoint
     public var framingProgress: Double
     public var targetScale: Double
+    public var isAutomaticFocus: Bool
     public var viewportTransition: ZoomViewportTransition?
 
     public init(
@@ -17,6 +18,7 @@ public struct ZoomSample: Equatable, Sendable {
         focus: NormalizedPoint,
         framingProgress: Double? = nil,
         targetScale: Double? = nil,
+        isAutomaticFocus: Bool = false,
         viewportTransition: ZoomViewportTransition? = nil
     ) {
         self.scale = scale
@@ -26,6 +28,7 @@ public struct ZoomSample: Equatable, Sendable {
             1
         )
         self.targetScale = max(targetScale ?? scale, 1)
+        self.isAutomaticFocus = isAutomaticFocus
         self.viewportTransition = viewportTransition
     }
 }
@@ -71,7 +74,7 @@ public struct ZoomViewportTransform: Equatable, Sendable {
     }
 
     /// `visibleRect` is the canvas in unzoomed, crop-local screen coordinates.
-    /// Supply it only when the base screen already covers the entire canvas.
+    /// 适用于完整包含画布或完整位于画布内的基础录屏矩形。
     public static func make(
         from sample: ZoomSample,
         crop: NormalizedCrop = .full,
@@ -95,41 +98,38 @@ public struct ZoomViewportTransform: Equatable, Sendable {
             x: min(max((sample.focus.x - safeCrop.x) / safeCrop.width, 0), 1),
             y: min(max((sample.focus.y - safeCrop.y) / safeCrop.height, 0), 1)
         ).constrained(to: focusEdgeInset)
-        let destination = localFocus.constrained(to: framingTargetInset)
         let progress = min(max(sample.framingProgress, 0), 1)
-        let desiredPoint = NormalizedPoint(
-            x: localFocus.x + (destination.x - localFocus.x) * progress,
-            y: localFocus.y + (destination.y - localFocus.y) * progress
-        )
-        let scaledPoint = NormalizedPoint(
-            x: 0.5 + scale * (localFocus.x - 0.5),
-            y: 0.5 + scale * (localFocus.y - 0.5)
-        )
-
-        // Scale and camera travel share one progress value. This starts from
-        // the manually selected anchor, finishes on a readable safe framing,
-        // and remains continuous when two clips touch.
-        var translation = NormalizedPoint(
-            x: desiredPoint.x - scaledPoint.x,
-            y: desiredPoint.y - scaledPoint.y
-        )
         if let visibleRect {
-            // The transformed source spans [0.5 - scale/2 + translation,
-            // 0.5 + scale/2 + translation]. When the zoomed card is wider than
-            // the canvas (scale >= visibleRect.width), keep both canvas edges
-            // covered so no asymmetric background void appears; while it still
-            // fits inside the canvas (scale < visibleRect.width), keep it within
-            // the canvas bounds instead of clipping one side off-screen.
-            let minXBound = visibleRect.x + visibleRect.width - 0.5 - scale / 2
-            let maxXBound = visibleRect.x - 0.5 + scale / 2
-            let minYBound = visibleRect.y + visibleRect.height - 0.5 - scale / 2
-            let maxYBound = visibleRect.y - 0.5 + scale / 2
-            translation = NormalizedPoint(
-                x: min(max(translation.x, min(minXBound, maxXBound)), max(minXBound, maxXBound)),
-                y: min(max(translation.y, min(minYBound, maxYBound)), max(minYBound, maxYBound))
-            )
+            // 只在终点求边界，再与大小共用同一进度。逐帧夹取会在刚好铺满
+            // 画布时把可用位移压到零，使同一次推镜出现两次方向反转。
+            let targetScale = min(max(sample.targetScale, 1), 6)
+            func travel(focus: Double, origin: Double, extent: Double) -> Double {
+                let near = origin - 0.5 + targetScale / 2
+                let far = origin + extent - 0.5 - targetScale / 2
+                func endpoint(_ anchor: Double) -> Double {
+                    let framed = min(max(anchor, framingTargetInset), 1 - framingTargetInset)
+                    let desired = framed - (0.5 + targetScale * (anchor - 0.5))
+                    return min(max(desired, min(near, far)), max(near, far))
+                }
+                guard sample.isAutomaticFocus else { return endpoint(focus) * progress }
+                // 鼠标连续穿越构图安全区时，向可达边缘平滑减速。两侧在中心
+                // 共用斜率，偏心画布也不会在穿越中心时突然改变速度。
+                let center = endpoint(0.5)
+                let left = endpoint(0) - center
+                let right = center - endpoint(1)
+                let u = abs(2 * focus - 1)
+                let span = focus < 0.5 ? left : right
+                let centerSlope = 1.5 * min(left, right)
+                let distance = span * u * u * (3 - 2 * u) + centerSlope * u * (1 - u) * (1 - u)
+                return (center + (focus < 0.5 ? distance : -distance)) * progress
+            }
+            return ZoomViewportTransform(scale: scale, translation: NormalizedPoint(
+                x: travel(focus: localFocus.x, origin: visibleRect.x, extent: visibleRect.width),
+                y: travel(focus: localFocus.y, origin: visibleRect.y, extent: visibleRect.height)))
         }
-        return ZoomViewportTransform(scale: scale, translation: translation)
+        let destination = localFocus.constrained(to: framingTargetInset)
+        return ZoomViewportTransform(scale: scale, translation: NormalizedPoint(
+            x: (0.5 - localFocus.x) * (scale - 1) + (destination.x - localFocus.x) * progress,
+            y: (0.5 - localFocus.y) * (scale - 1) + (destination.y - localFocus.y) * progress))
     }
 }
-

@@ -314,11 +314,7 @@ public enum CompositionSceneEvaluator {
                 targetScale: 1
             )
         }
-        // A screen without mockup/3D motion zooms inside the canvas bounds:
-        // when the zoomed screen is smaller than the canvas it stays within the
-        // frame without clipping one side off-screen; once it grows past the
-        // canvas it covers the viewport cleanly without exposing lopsided
-        // background gaps on the opposite edge.
+        // 普通录屏的终点构图受画布边界约束，过渡帧沿起止构图之间的路径移动。
         let coverageTolerance = max(width, height) * 0.000_000_001
         let allowsCanvasBoundedZoom = effectiveScreenFrame == .none
             && resolvedScreenMotionTrack.activeClip(at: sampleTime) == nil

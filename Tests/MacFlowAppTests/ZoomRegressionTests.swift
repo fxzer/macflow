@@ -3,6 +3,47 @@ import XCTest
 @testable import MacFlowApp
 
 final class ZoomRegressionTests: XCTestCase {
+    func testPaddedZoomDoesNotReverseWhenScreenCrossesCanvasSize() {
+        let clip = ZoomAnimationClip(startTime: 0.388, endTime: 2.933, scale: 1.6,
+            focus: .init(x: 0.06, y: 0.06), origin: .automatic, easing: .spring)
+        let track = ZoomAnimationTrack([clip])
+        // 原片有边距，放大途中录屏宽高都会经过刚好填满画布的尺寸。
+        let canvas = CompositionRect(x: -0.087, y: -0.087, width: 1.174, height: 1.174)
+        let held = ZoomViewportTransform.make(from: track.sample(at: 2), covering: canvas)
+        XCTAssertGreaterThan(held.translation.x, 0.2)
+        XCTAssertGreaterThan(held.translation.y, 0.2)
+        for frame in 0...218 {
+            let sample = track.sample(at: Double(frame) / 60)
+            let viewport = ZoomViewportTransform.make(from: sample, covering: canvas)
+            XCTAssertEqual(viewport.translation.x, held.translation.x * sample.framingProgress,
+                accuracy: 0.000_001, "第 \(frame) 帧水平位移偏离缩放进度")
+            XCTAssertEqual(viewport.translation.y, held.translation.y * sample.framingProgress,
+                accuracy: 0.000_001, "第 \(frame) 帧垂直位移偏离缩放进度")
+        }
+    }
+
+    func testAutomaticFollowSlowsAtEdgeAndHandsOffSameViewport() {
+        let clip = ZoomAnimationClip(startTime: 0, endTime: 2, scale: 1.6,
+            focus: .init(x: 0.06, y: 0.06), origin: .automatic)
+        let manual = ZoomAnimationClip(startTime: 2, endTime: 4, scale: 2, origin: .manual)
+        let track = ZoomAnimationTrack([clip, manual])
+        let canvas = CompositionRect(x: -0.087, y: -0.087, width: 1.174, height: 1.174)
+        // 匀速向左移动焦点，镜头靠近边缘时仍在前进，并在端点减速。
+        var positions: [Double] = []
+        for i in 0...50 {
+            let focus = NormalizedPoint(x: Double(50 - i) / 100, y: 0.5)
+            let sample = track.sample(at: 1, automaticFocus: focus)
+            positions.append(ZoomViewportTransform.make(from: sample, covering: canvas).translation.x)
+        }
+        let steps = zip(positions, positions.dropFirst()).map { $1 - $0 }
+        XCTAssertTrue(steps.allSatisfy { $0 > 0 })
+        XCTAssertLessThan(steps.last!, steps.first! / 10)
+        let held = track.sample(at: 1.99, automaticFocus: clip.focus)
+        let next = track.sample(at: 2, inheritedAutomaticFocus: clip.focus)
+        XCTAssertEqual(ZoomViewportTransform.make(from: held, covering: canvas),
+            ZoomViewportTransform.make(from: next, covering: canvas))
+    }
+
     func testAdjacentGapNeverReturnsToIdentity() {
         let first = ZoomAnimationClip(startTime: 0, endTime: 2, scale: 2)
         let second = ZoomAnimationClip(startTime: 2.008, endTime: 4, scale: 3)
