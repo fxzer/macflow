@@ -223,7 +223,7 @@ func pointerCaptureFrame(
     for configuration: CaptureConfiguration,
     availableWindows: [CaptureWindowInfo]
 ) throws -> CGRect {
-    func screenFrame(_ displayID: UInt32?) throws -> CGRect {
+    func captureScreen(_ displayID: UInt32?) throws -> NSScreen {
         guard let screen = AppKitCaptureDisplayResolver.resolveScreen(
             requestedID: displayID
         ) else {
@@ -232,21 +232,21 @@ func pointerCaptureFrame(
             }
             throw RecordingPlanError.invalidDisplay
         }
-        return screen.frame
+        return screen
     }
 
     switch configuration.source {
     case .display:
-        return try screenFrame(configuration.displayID)
+        return try captureScreen(configuration.displayID).frame
     case .area:
-        let screen = try screenFrame(configuration.displayID)
-        guard let area = configuration.area?.constrained() else { return screen }
-        return CGRect(
-            x: screen.minX + area.x * screen.width,
-            y: screen.minY + (1 - area.y - area.height) * screen.height,
-            width: area.width * screen.width,
-            height: area.height * screen.height
-        )
+        let screen = try captureScreen(configuration.displayID)
+        guard let area = configuration.area,
+              let geometry = CaptureAreaGeometry(
+                  area: area,
+                  displaySize: screen.frame.size,
+                  pointPixelScale: max(screen.backingScaleFactor, 1)
+              ) else { throw RecordingPlanError.invalidArea }
+        return geometry.pointerFrame(in: screen.frame)
     case .window:
         guard let windowID = configuration.windowID,
               availableWindows.contains(where: { $0.id == windowID }),
